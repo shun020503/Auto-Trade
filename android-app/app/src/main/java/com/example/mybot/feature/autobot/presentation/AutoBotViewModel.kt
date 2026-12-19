@@ -12,6 +12,7 @@ import com.example.mybot.core.contracts.PortfolioRepository
 import com.example.mybot.core.logging.AppLogger
 import com.example.mybot.feature.autobot.domain.SaveAutoBotConfigUseCase
 import com.example.mybot.feature.autobot.domain.ToggleAutoBotUseCase
+import com.example.mybot.feature.autobot.domain.TradingDisciplineGuard
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -42,14 +43,26 @@ class AutoBotViewModel(
         marketRepository.session,
         autoBotRepository.status,
         portfolioRepository.accountSummary,
+        portfolioRepository.history,
         marketRepository.isScanning
-    ) { sess, status, account, scanning ->
+    ) { sess, status, account, history, scanning ->
+        val budget = status.config.resolveCapitalBudget(
+            walletEquityUsd = maxOf(account.totalEquity, account.walletBalance),
+            walletAvailableUsd = account.availableBalance,
+            openMarginUsedUsd = account.marginUsed
+        )
+        val discipline = TradingDisciplineGuard.evaluate(
+            history = history,
+            config = status.config,
+            effectiveEquityUsd = budget.effectiveEquityUsd
+        )
         AutoBotUiState(
             platform = sess.platform,
             env = sess.env,
             marketMode = sess.marketMode,
             status = status,
             account = account,
+            discipline = discipline,
             isScanning = scanning
         )
     }.stateIn(

@@ -147,6 +147,32 @@ object UiExtensions {
         }
     }
 
+    fun applyExnessChartPill(view: TextView, isLiveFeed: Boolean) {
+        val ctx = view.context
+        if (isLiveFeed) {
+            view.text = "⚡ Exness API"
+            view.setBackgroundResource(R.drawable.bg_pill_gold)
+            view.setTextColor(ContextCompat.getColor(ctx, R.color.binance_gold))
+        } else {
+            view.text = "⚡ Exness Demo"
+            view.setBackgroundResource(R.drawable.bg_pill_info)
+            view.setTextColor(ContextCompat.getColor(ctx, R.color.info_blue))
+        }
+    }
+
+    fun timeframeStyleLabel(timeframe: String): String = when (timeframe.trim().lowercase(Locale.US)) {
+        "1m" -> "Scalp 1M"
+        "3m" -> "Scalp 3M"
+        "5m" -> "Scalp 5M"
+        "15m" -> "Intraday 15M"
+        "30m" -> "Intraday 30M"
+        "1h" -> "Intraday 1H"
+        "4h" -> "Swing 4H"
+        "1d" -> "Macro 1D"
+        "1w" -> "Macro 1W"
+        else -> "Swing ${timeframe.trim().uppercase(Locale.US).ifBlank { "4H" }}"
+    }
+
     fun pnlColor(context: Context, value: Double): Int = when {
         !value.isFinite() -> ContextCompat.getColor(context, R.color.text_secondary)
         value > 0.0001 -> ContextCompat.getColor(context, R.color.bull_green)

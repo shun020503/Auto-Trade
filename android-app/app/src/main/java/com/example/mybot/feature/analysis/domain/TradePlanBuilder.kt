@@ -36,6 +36,111 @@ object TradePlanBuilder {
     private const val RR_TP3_STRONG = 4.2
     private const val RR_TP3_NORMAL = 3.6
 
+    data class TimeframePlanProfile(
+        val timeframe: String,
+        val atrSlMult: Double,
+        val minSlAtr: Double,
+        val maxSlAtr: Double,
+        val rrTp1: Double,
+        val rrTp2Strong: Double,
+        val rrTp2Normal: Double,
+        val rrTp3Strong: Double,
+        val rrTp3Normal: Double,
+        val styleLabel: String,
+        val minAtrFloorPct: Double,
+        val minStepFloorPct: Double
+    )
+
+    fun resolveTimeframeProfile(timeframe: String): TimeframePlanProfile {
+        val tf = timeframe.trim().lowercase(Locale.US)
+        return when (tf) {
+            "1m" -> TimeframePlanProfile(
+                timeframe = "1m",
+                atrSlMult = 1.35,
+                minSlAtr = 1.05,
+                maxSlAtr = 2.40,
+                rrTp1 = 1.30,
+                rrTp2Strong = 2.00,
+                rrTp2Normal = 1.80,
+                rrTp3Strong = 3.00,
+                rrTp3Normal = 2.60,
+                styleLabel = "Scalp 1M",
+                minAtrFloorPct = 0.0004,
+                minStepFloorPct = 0.0003
+            )
+            "3m", "5m" -> TimeframePlanProfile(
+                timeframe = tf,
+                atrSlMult = 1.50,
+                minSlAtr = 1.15,
+                maxSlAtr = 2.65,
+                rrTp1 = 1.40,
+                rrTp2Strong = 2.20,
+                rrTp2Normal = 1.95,
+                rrTp3Strong = 3.30,
+                rrTp3Normal = 2.90,
+                styleLabel = "Scalp ${tf.uppercase(Locale.US)}",
+                minAtrFloorPct = 0.0006,
+                minStepFloorPct = 0.0005
+            )
+            "15m", "30m" -> TimeframePlanProfile(
+                timeframe = tf,
+                atrSlMult = 1.65,
+                minSlAtr = 1.25,
+                maxSlAtr = 3.00,
+                rrTp1 = 1.50,
+                rrTp2Strong = 2.40,
+                rrTp2Normal = 2.15,
+                rrTp3Strong = 3.75,
+                rrTp3Normal = 3.25,
+                styleLabel = "Intraday ${tf.uppercase(Locale.US)}",
+                minAtrFloorPct = 0.0010,
+                minStepFloorPct = 0.0008
+            )
+            "1h" -> TimeframePlanProfile(
+                timeframe = "1h",
+                atrSlMult = 1.75,
+                minSlAtr = 1.30,
+                maxSlAtr = 3.20,
+                rrTp1 = 1.55,
+                rrTp2Strong = 2.50,
+                rrTp2Normal = 2.25,
+                rrTp3Strong = 4.00,
+                rrTp3Normal = 3.45,
+                styleLabel = "Intraday 1H",
+                minAtrFloorPct = 0.0012,
+                minStepFloorPct = 0.0010
+            )
+            "1d", "1w" -> TimeframePlanProfile(
+                timeframe = tf,
+                atrSlMult = 2.00,
+                minSlAtr = 1.50,
+                maxSlAtr = 3.80,
+                rrTp1 = 1.70,
+                rrTp2Strong = 2.85,
+                rrTp2Normal = 2.50,
+                rrTp3Strong = 4.60,
+                rrTp3Normal = 4.00,
+                styleLabel = "Macro ${tf.uppercase(Locale.US)}",
+                minAtrFloorPct = 0.0015,
+                minStepFloorPct = 0.0012
+            )
+            else -> TimeframePlanProfile(
+                timeframe = if (tf.isBlank()) "4h" else tf,
+                atrSlMult = ATR_SL_MULTIPLIER,
+                minSlAtr = 1.35,
+                maxSlAtr = 3.30,
+                rrTp1 = RR_TP1,
+                rrTp2Strong = RR_TP2_STRONG,
+                rrTp2Normal = RR_TP2_NORMAL,
+                rrTp3Strong = RR_TP3_STRONG,
+                rrTp3Normal = RR_TP3_NORMAL,
+                styleLabel = "Swing ${tf.ifBlank { "4h" }.uppercase(Locale.US)}",
+                minAtrFloorPct = 0.0015,
+                minStepFloorPct = 0.0012
+            )
+        }
+    }
+
     private val USD_BASE_FX_SUFFIXES = listOf(
         "/JPY", "/CAD", "/CHF", "/CNH", "/SGD", "/HKD", "/MXN", "/ZAR", "/NOK", "/SEK"
     )
@@ -180,13 +285,15 @@ object TradePlanBuilder {
     ): TradeRecommendation {
         val safeCurrPrice = if (snap.currentPrice.isFinite() && snap.currentPrice > 0.0) snap.currentPrice else 1.0
         val marketEntry = formatPlanPrice(symbol, safeCurrPrice).let { if (it > 0.0) it else safeCurrPrice }
+        val profile = resolveTimeframeProfile(timeframe)
 
         val slRes = buildStopLoss(
             symbol = symbol,
             s = snap,
             side = signal.recommendedSide,
             marketMode = marketMode,
-            marketEntry = marketEntry
+            marketEntry = marketEntry,
+            profile = profile
         )
         val slDistance = abs(marketEntry - slRes.stopLoss)
 
@@ -205,7 +312,8 @@ object TradePlanBuilder {
             s = snap,
             side = signal.recommendedSide,
             slDistance = slDistance,
-            marketEntry = entryRes.marketEntry
+            marketEntry = entryRes.marketEntry,
+            profile = profile
         )
 
         val sizingSlDist = abs(safeCurrPrice - slRes.stopLoss).let { if (it > 0.0) it else slDistance }
@@ -334,13 +442,14 @@ object TradePlanBuilder {
         s: IndicatorSnapshot,
         side: TradeSide,
         marketMode: MarketMode,
-        marketEntry: Double
+        marketEntry: Double,
+        profile: TimeframePlanProfile
     ): StopLossResult {
-        val atrMult = if (marketMode == MarketMode.SPOT) ATR_SL_MULTIPLIER + 0.25 else ATR_SL_MULTIPLIER
+        val atrMult = if (marketMode == MarketMode.SPOT) profile.atrSlMult + 0.25 else profile.atrSlMult
         val minTick = inferMinTick(symbol, marketEntry)
-        val effAtr = max(s.atrVal, max(marketEntry * 0.0015, minTick * 6.0))
-        val minSlDist = max(1.35 * effAtr, minTick * 6.0)
-        val maxSlDist = max(minSlDist + minTick * 4.0, 3.30 * effAtr)
+        val effAtr = max(s.atrVal, max(marketEntry * profile.minAtrFloorPct, minTick * 6.0))
+        val minSlDist = max(profile.minSlAtr * effAtr, minTick * 6.0)
+        val maxSlDist = max(minSlDist + minTick * 4.0, profile.maxSlAtr * effAtr)
         val ict = s.ict
 
         val stopLoss: Double
@@ -456,7 +565,8 @@ object TradePlanBuilder {
         }
 
         val slPct = if (s.currentPrice > 0.0) (abs(s.currentPrice - stopLoss) / s.currentPrice) * 100.0 else 0.0
-        return StopLossResult(stopLoss = stopLoss, slPct = slPct, slReason = slReason)
+        val taggedSlReason = "[${profile.styleLabel}] $slReason"
+        return StopLossResult(stopLoss = stopLoss, slPct = slPct, slReason = taggedSlReason)
     }
 
     private fun buildEntryPlan(
@@ -666,14 +776,16 @@ object TradePlanBuilder {
         s: IndicatorSnapshot,
         side: TradeSide,
         slDistance: Double,
-        marketEntry: Double
+        marketEntry: Double,
+        profile: TimeframePlanProfile
     ): TakeProfitResult {
-        val rrTp1 = RR_TP1
-        val rrTp2 = if (s.adxVal >= 23.0) RR_TP2_STRONG else RR_TP2_NORMAL
-        val rrTp3 = if (s.adxVal >= 23.0) RR_TP3_STRONG else RR_TP3_NORMAL
+        val rrTp1 = profile.rrTp1
+        val rrTp2 = if (s.adxVal >= 23.0) profile.rrTp2Strong else profile.rrTp2Normal
+        val rrTp3 = if (s.adxVal >= 23.0) profile.rrTp3Strong else profile.rrTp3Normal
 
         val minTick = inferMinTick(symbol, marketEntry)
-        val minStep = max(s.atrVal * 0.45, max(s.currentPrice * 0.0012, minTick))
+        val minStep = max(s.atrVal * 0.45, max(s.currentPrice * profile.minStepFloorPct, minTick))
+        val dolMaxRr = max(profile.rrTp2Strong, profile.rrTp3Normal - 0.2)
         val ict = s.ict
 
         val tp1Price: Double
@@ -686,7 +798,7 @@ object TradePlanBuilder {
             var rawTp3 = marketEntry + slDistance * rrTp3
 
             val dolPrice = if (ict.dolSide == "BSL" && ict.dolPrice > 0.0) ict.dolPrice else ict.eqhPrice
-            if (dolPrice > marketEntry && (dolPrice - marketEntry) in (1.6 * slDistance)..(3.4 * slDistance)) {
+            if (dolPrice > marketEntry && (dolPrice - marketEntry) in (rrTp1 * slDistance)..(dolMaxRr * slDistance)) {
                 if (abs(dolPrice - rawTp2) <= abs(dolPrice - rawTp3)) {
                     rawTp2 = 0.40 * rawTp2 + 0.60 * dolPrice
                 } else {
@@ -715,7 +827,7 @@ object TradePlanBuilder {
             var rawTp3 = max(marketEntry * 0.05, marketEntry - slDistance * rrTp3)
 
             val dolPrice = if (ict.dolSide == "SSL" && ict.dolPrice > 0.0) ict.dolPrice else ict.eqlPrice
-            if (dolPrice > 0.0 && dolPrice < marketEntry && (marketEntry - dolPrice) in (1.6 * slDistance)..(3.4 * slDistance)) {
+            if (dolPrice > 0.0 && dolPrice < marketEntry && (marketEntry - dolPrice) in (rrTp1 * slDistance)..(dolMaxRr * slDistance)) {
                 if (abs(dolPrice - rawTp2) <= abs(dolPrice - rawTp3)) {
                     rawTp2 = 0.40 * rawTp2 + 0.60 * dolPrice
                 } else {
@@ -745,7 +857,7 @@ object TradePlanBuilder {
         val tp2Pct = if (s.currentPrice > 0.0) roundDecimals((abs(tp2Price - s.currentPrice) / denom) * 100.0, 2) else 0.0
         val tp3Pct = if (s.currentPrice > 0.0) roundDecimals((abs(tp3Price - s.currentPrice) / denom) * 100.0, 2) else 0.0
 
-        val tpStrategyGuide = "① Chốt 40% tại TP1 (${displayPrice(symbol, tp1Price)}, +$tp1Pct%) và dời SL về Entry (${displayPrice(symbol, marketEntry)}) để bảo toàn vốn • " +
+        val tpStrategyGuide = "[${profile.styleLabel}] ① Chốt 40% tại TP1 (${displayPrice(symbol, tp1Price)}, +$tp1Pct%) và dời SL về Entry (${displayPrice(symbol, marketEntry)}) để bảo toàn vốn • " +
             "② Chốt 40% tại TP2 (${displayPrice(symbol, tp2Price)}, +$tp2Pct%, R:R 1:$rrTp2) • " +
             "③ Gồng 20% cuối tới TP3 (${displayPrice(symbol, tp3Price)}, +$tp3Pct%) hoặc trượt theo đường Supertrend (${displayPrice(symbol, s.stLine)})."
 

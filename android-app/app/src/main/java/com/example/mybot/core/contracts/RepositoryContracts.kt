@@ -36,6 +36,7 @@ interface AnalysisEnginePort {
 
     fun classifyTier(symbol: String, volumeUsdt: Double = 0.0): Pair<Int, String>
     fun isStablecoin(symbol: String): Boolean
+    fun isNonCryptoStockOrIndex(symbol: String): Boolean = false
     fun rankAutoScore(rec: TradeRecommendation): Double
     fun attachRank(rec: TradeRecommendation): TradeRecommendation
     fun isDowntrend(rec: TradeRecommendation): Boolean
@@ -69,6 +70,16 @@ interface AnalysisEnginePort {
     ): MultiTimeframeAnalysis = MultiTimeframeAnalysis(executionTimeframe = executionTimeframe)
 
     fun resolveHigherTimeframes(executionTimeframe: String): List<String> = emptyList()
+
+    fun convertMt5OpenTimeToVn(
+        rawMt5Time: String,
+        serverOffsetOverride: Int? = null
+    ): Mt5ConvertedOpenTime? = null
+
+    fun formatVietnamTime(
+        utcEpochMs: Long,
+        pattern: String = "dd/MM HH:mm:ss"
+    ): String = ""
 }
 
 interface PositionEnginePort {
@@ -183,6 +194,8 @@ interface MarketRepository {
 
     fun startRealtimeLoops()
     fun stopRealtimeLoops()
+    fun forceReconnectRealtimeStreams() {}
+    fun getLastRealtimeTickMs(): Long = 0L
     suspend fun refreshNow(forceOhlcv: Boolean = false): AppResult<Unit>
 
     suspend fun switchPlatform(
@@ -249,7 +262,8 @@ interface PortfolioRepository {
         reason: String = "Đặt lệnh tay",
         symbolOverride: String? = null,
         tp1Override: Double = 0.0,
-        tp3Override: Double = 0.0
+        tp3Override: Double = 0.0,
+        entryTimeframeOverride: String? = null
     ): AppResult<PositionItem>
 
     suspend fun closePosition(

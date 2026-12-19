@@ -192,6 +192,9 @@ class DefaultMarketRepository(
     @Volatile
     private var lastBgPricePollMs: Long = 0L
 
+    @Volatile
+    private var lastAnyTickMs: Long = 0L
+
     private var fastLoopJob: Job? = null
     private var marketLoopJob: Job? = null
     private var scanJob: Job? = null
@@ -366,6 +369,22 @@ class DefaultMarketRepository(
         scanJob = null
         wsManager.disconnect()
     }
+
+    override fun forceReconnectRealtimeStreams() {
+        if (!loopsRunning.get()) {
+            startRealtimeLoops()
+            return
+        }
+        logger.i(
+            FEATURE,
+            "WATCHDOG",
+            "Kết nối lại luồng giá realtime cho ${_session.value.platform.shortBadge}"
+        )
+        reconnectStreamForCurrentState()
+    }
+
+    override fun getLastRealtimeTickMs(): Long =
+        maxOf(lastAnyTickMs, maxOf(lastWsTickMs, lastTickerRefreshMs))
 
     override suspend fun refreshNow(forceOhlcv: Boolean): AppResult<Unit> = withContext(dispatchers.io) {
         val activeRes = refreshActiveMarket(forceOhlcv = forceOhlcv)
@@ -1012,6 +1031,8 @@ class DefaultMarketRepository(
 
         if (gen != sessionGeneration.get()) return AppResult.Success(Unit)
 
+        val syncNowMs = System.currentTimeMillis()
+        lastAnyTickMs = syncNowMs
         _candles.value = syncedCandles
         _recommendation.value = rec
         _narrative.value = narrative
@@ -1035,7 +1056,7 @@ class DefaultMarketRepository(
                         if (strategy.isExnessLiveFeedActive()) "⚡ EXNESS MT5 LIVE" else "MT5 LIVE FEED"
                     else -> "LIVE (${sess.platform.shortBadge})"
                 },
-                lastSyncTime = formatClock(System.currentTimeMillis())
+                lastSyncTime = formatClock(syncNowMs)
             )
         }
         onSymbolCandlesUpdated?.invoke(sess.activeSymbol, syncedCandles, resolvedPrice, sess.marketMode, sess.timeframe)
@@ -1047,7 +1068,9 @@ class DefaultMarketRepository(
         val gen = sessionGeneration.get()
         val tickers = strategyRegistry.get(sess.platform).fetchAllTickers(sess.marketMode).getOrNull().orEmpty()
         if (gen != sessionGeneration.get() || tickers.isEmpty()) return
-        lastTickerRefreshMs = System.currentTimeMillis()
+        val refreshedAt = System.currentTimeMillis()
+        lastTickerRefreshMs = refreshedAt
+        lastAnyTickMs = refreshedAt
         for (t in tickers) {
             if (t.price > 0.0 && !t.symbol.equals(sess.activeSymbol, ignoreCase = true)) {
                 latestPrices[t.symbol] = t.price
@@ -1239,6 +1262,9 @@ class DefaultMarketRepository(
             val held = heldAssetsProvider()
                 .filter { it.total > 0.0 && it.tradeSymbol.isNotBlank() }
                 .map { it.tradeSymbol }
+                .filter { sym ->
+                    platform != TradingPlatform.BINANCE || !analysisEngine.isNonCryptoStockOrIndex(sym)
+                }
                 .distinct()
             if (held.isNotEmpty()) return held.take(maxCoins.coerceIn(1, 40))
         }
@@ -1255,9 +1281,14 @@ class DefaultMarketRepository(
         }
 
         val cap = maxCoins.coerceIn(1, 40)
+        val excludeBinanceNonCrypto = platform == TradingPlatform.BINANCE
         if (allowedSymbols.isNotEmpty()) {
             return allowedSymbols
                 .map { analysisEngine.normalizeSymbol(it, platform) }
+                .filter { sym ->
+                    sym.isNotBlank() &&
+                        (!excludeBinanceNonCrypto || !analysisEngine.isNonCryptoStockOrIndex(sym))
+                }
                 .distinct()
                 .take(cap)
         }
@@ -1273,10 +1304,29 @@ class DefaultMarketRepository(
             emptyMap()
         }
 
+        val sortedTickers = if (excludeBinanceNonCrypto || applyHardLiquidity) {
+            tickers.sortedByDescending { it.volumeUsdt }
+        } else {
+            tickers
+        }
+
         val ordered = LinkedHashSet<String>(cap + 8)
+        if (excludeBinanceNonCrypto && sortedTickers.isNotEmpty()) {
+            // Binance pure-crypto high-liquidity priority: deepest 24h volume coins first
+            for (t in sortedTickers) {
+                if (ordered.size >= cap) break
+                if (analysisEngine.isStablecoin(t.symbol)) continue
+                if (analysisEngine.isNonCryptoStockOrIndex(t.symbol)) continue
+                if (applyHardLiquidity && t.volumeUsdt < minVolume24hUsd) continue
+                ordered.add(t.symbol)
+            }
+        }
+
         for (coin in analysisEngine.priorityCryptoCoins) {
+            if (ordered.size >= cap) break
             val pair = if (coin.contains("/")) coin else "$coin/USDT"
             if (analysisEngine.isStablecoin(pair)) continue
+            if (excludeBinanceNonCrypto && analysisEngine.isNonCryptoStockOrIndex(pair)) continue
             if (applyHardLiquidity) {
                 val knownVol = tickerVolBySym[pair.uppercase(Locale.US)]
                 val (tier, _) = analysisEngine.classifyTier(pair, knownVol ?: 0.0)
@@ -1287,23 +1337,20 @@ class DefaultMarketRepository(
                 if (!passes) continue
             }
             ordered.add(pair)
-            if (ordered.size >= cap) break
-        }
-        val sortedTickers = if (applyHardLiquidity) {
-            tickers.sortedByDescending { it.volumeUsdt }
-        } else {
-            tickers
         }
         for (t in sortedTickers) {
             if (ordered.size >= cap) break
             if (analysisEngine.isStablecoin(t.symbol)) continue
+            if (excludeBinanceNonCrypto && analysisEngine.isNonCryptoStockOrIndex(t.symbol)) continue
             if (applyHardLiquidity && t.volumeUsdt < minVolume24hUsd) continue
             ordered.add(t.symbol)
         }
         if (ordered.isEmpty() && sortedTickers.isNotEmpty()) {
             for (t in sortedTickers) {
                 if (ordered.size >= minOf(cap, 10)) break
-                if (!analysisEngine.isStablecoin(t.symbol)) {
+                if (!analysisEngine.isStablecoin(t.symbol) &&
+                    (!excludeBinanceNonCrypto || !analysisEngine.isNonCryptoStockOrIndex(t.symbol))
+                ) {
                     ordered.add(t.symbol)
                 }
             }
@@ -1330,6 +1377,7 @@ class DefaultMarketRepository(
         if (sess.platform != TradingPlatform.BINANCE) return
         val now = System.currentTimeMillis()
         lastWsTickMs = now
+        lastAnyTickMs = now
         if (!symbol.equals(sess.activeSymbol, ignoreCase = true)) return
         lastWsActiveAggTradeMs = now
         applyLivePriceUpdate(symbol, price, fromWebSocket = true)
@@ -1342,6 +1390,7 @@ class DefaultMarketRepository(
 
         val now = System.currentTimeMillis()
         lastWsTickMs = now
+        lastAnyTickMs = now
 
         for ((sym, tick) in batch) {
             if (tick.price.isFinite() && tick.price > 0.0) {
@@ -1454,8 +1503,11 @@ class DefaultMarketRepository(
         }
 
         val updated = if (isClosed || openedNewBar) analysisEngine.enrichCandles(mutable) else mutable
+        val klineNowMs = System.currentTimeMillis()
+        lastWsTickMs = klineNowMs
+        lastAnyTickMs = klineNowMs
         _candles.value = updated
-        _livePrice.update { it.copy(lastSyncTime = formatClock(System.currentTimeMillis())) }
+        _livePrice.update { it.copy(lastSyncTime = formatClock(klineNowMs)) }
         if (isClosed) {
             val liveP = latestPrices[sess.activeSymbol]?.takeIf { it.isFinite() && it > 0.0 }
                 ?: candle.close
@@ -1471,6 +1523,7 @@ class DefaultMarketRepository(
     private fun applyLivePriceUpdate(symbol: String, price: Double, fromWebSocket: Boolean) {
         latestPrices[symbol] = price
         val now = System.currentTimeMillis()
+        lastAnyTickMs = now
         if (fromWebSocket && now - lastWsUiPushMs < WS_ACTIVE_UI_THROTTLE_MS) {
             return
         }

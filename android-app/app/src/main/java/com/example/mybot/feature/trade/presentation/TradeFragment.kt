@@ -76,9 +76,9 @@ class TradeFragment : Fragment() {
     private var fullscreenDialogOpen: Boolean = false
 
     private var latestState: TradeUiState = TradeUiState()
-    private var lastRenderedSymbol: String = ""
+    private var lastRenderedSymbolTf: String = ""
     private var isProgrammaticTicketUpdate: Boolean = false
-    private var userEditedTicketForSymbol: String? = null
+    private var userEditedTicketForKey: String? = null
 
     private val leverageOptions = listOf(1, 3, 5, 10, 20, 50)
 
@@ -106,6 +106,7 @@ class TradeFragment : Fragment() {
 
     private fun setupHeaderActions() {
         binding.btnSymbolPicker.setOnClickListener {
+            clearTicketInputFocus()
             SymbolPickerDialog().show(childFragmentManager, SymbolPickerDialog.TAG)
         }
         binding.btnModeFutures.setOnClickListener {
@@ -144,6 +145,7 @@ class TradeFragment : Fragment() {
             "1d" to binding.chipTf1d
         ).forEach { (tf, chip) ->
             chip.setOnClickListener {
+                clearTicketInputFocus()
                 viewModel.onEvent(TradeUiEvent.SelectTimeframe(tf))
             }
         }
@@ -157,7 +159,7 @@ class TradeFragment : Fragment() {
             fullscreenDialogOpen = false
             val returnedMode = bundle.getString(FullscreenChartDialog.EXTRA_CHART_MODE)
                 ?.let { ChartRenderMode.fromId(it) }
-            if (returnedMode != null) {
+            if (returnedMode != null && !latestState.platform.isMt5) {
                 viewModel.onEvent(TradeUiEvent.SetChartMode(returnedMode))
                 latestState = latestState.copy(chartMode = returnedMode)
             }
@@ -166,7 +168,20 @@ class TradeFragment : Fragment() {
             }
         }
         binding.btnChartModeToggle.setOnClickListener {
-            viewModel.onEvent(TradeUiEvent.ToggleChartMode)
+            if (latestState.platform.isMt5) {
+                if (!latestState.isExnessLiveFeed) {
+                    viewModel.onEvent(TradeUiEvent.OpenMt5Settings)
+                } else {
+                    viewModel.onEvent(TradeUiEvent.ToggleChartMode)
+                }
+            } else {
+                viewModel.onEvent(TradeUiEvent.ToggleChartMode)
+            }
+        }
+        binding.tvChartSourceBadge.setOnClickListener {
+            if (latestState.platform.isMt5 && !latestState.isExnessLiveFeed) {
+                viewModel.onEvent(TradeUiEvent.OpenMt5Settings)
+            }
         }
         binding.btnEnableTvFromChart.setOnClickListener {
             viewModel.onEvent(TradeUiEvent.EnableTradingViewChart)
@@ -177,7 +192,8 @@ class TradeFragment : Fragment() {
             }
             fullscreenDialogOpen = true
             destroyLazyWebView()
-            FullscreenChartDialog.newInstance(latestState.chartMode)
+            val modeToOpen = if (latestState.platform.isMt5) ChartRenderMode.BOT_STRUCTURE else latestState.chartMode
+            FullscreenChartDialog.newInstance(modeToOpen)
                 .show(parentFragmentManager, FullscreenChartDialog.TAG)
         }
     }
@@ -188,7 +204,8 @@ class TradeFragment : Fragment() {
         binding.btnSelectTp3.setOnClickListener { viewModel.onEvent(TradeUiEvent.SelectTpTier(3)) }
         binding.btnApplyBotPlan.setOnClickListener {
             latestState.recommendation?.let { rec ->
-                userEditedTicketForSymbol = null
+                userEditedTicketForKey = null
+                lastRenderedSymbolTf = ticketKey(latestState.platform, rec.symbol, rec.timeframe)
                 applyRecommendationToTicket(rec, latestState.selectedTpTier)
             }
         }
@@ -198,13 +215,32 @@ class TradeFragment : Fragment() {
     }
 
     private fun setupOrderTicket() {
+        listOf(
+            "1m" to binding.chipOrderTf1m,
+            "5m" to binding.chipOrderTf5m,
+            "15m" to binding.chipOrderTf15m,
+            "30m" to binding.chipOrderTf30m,
+            "1h" to binding.chipOrderTf1h,
+            "4h" to binding.chipOrderTf4h,
+            "1d" to binding.chipOrderTf1d
+        ).forEach { (tf, chip) ->
+            chip.setOnClickListener {
+                clearTicketInputFocus()
+                viewModel.onEvent(TradeUiEvent.SelectManualOrderTimeframe(tf))
+            }
+        }
+
         val watcher = object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
                 if (_binding == null) return
                 if (!isProgrammaticTicketUpdate) {
-                    userEditedTicketForSymbol = latestState.activeSymbol
+                    userEditedTicketForKey = ticketKey(
+                        latestState.platform,
+                        latestState.activeSymbol,
+                        latestState.timeframe
+                    )
                 }
                 recalculateRiskPreview()
             }
@@ -300,8 +336,15 @@ class TradeFragment : Fragment() {
                                 UiExtensions.showQuantSnackbar(binding.root, effect.message, effect.isError)
                             }
                             is TradeUiEffect.ApplyPlanToTicket -> {
-                                if (!hasAnyTicketFocus()) {
-                                    userEditedTicketForSymbol = null
+                                val newKey = ticketKey(
+                                    latestState.platform,
+                                    effect.recommendation.symbol,
+                                    effect.recommendation.timeframe
+                                )
+                                val frameChanged = newKey != lastRenderedSymbolTf
+                                if (frameChanged || !hasAnyTicketFocus()) {
+                                    userEditedTicketForKey = null
+                                    lastRenderedSymbolTf = newKey
                                     applyRecommendationToTicket(effect.recommendation, effect.tpTier)
                                 }
                             }
@@ -319,6 +362,16 @@ class TradeFragment : Fragment() {
         val b = _binding ?: return false
         return b.etAmount.hasFocus() || b.etStopLoss.hasFocus() || b.etTakeProfit.hasFocus()
     }
+
+    private fun clearTicketInputFocus() {
+        val b = _binding ?: return
+        b.etAmount.clearFocus()
+        b.etStopLoss.clearFocus()
+        b.etTakeProfit.clearFocus()
+    }
+
+    private fun ticketKey(platform: TradingPlatform, symbol: String, timeframe: String): String =
+        "${platform.id}|${symbol.trim().uppercase(Locale.US)}|${timeframe.trim().lowercase(Locale.US)}"
 
     private fun render(state: TradeUiState) {
         val ctx = requireContext()
@@ -423,30 +476,45 @@ class TradeFragment : Fragment() {
             }
             binding.tvTradeVolumeFlowStrip.setTextColor(ContextCompat.getColor(ctx, stripColorRes))
             renderMtfStrip(rec.mtf)
+            renderPlaybookStrip(rec)
             binding.tvQuickTp1.text = "${PriceFormatter.formatSmartPrice(rec.tp1Price)} (${UiExtensions.formatSignedPct(rec.tp1Pct)})"
             binding.tvQuickTp2.text = "${PriceFormatter.formatSmartPrice(rec.tp2Price)} (${UiExtensions.formatSignedPct(rec.tp2Pct)})"
             binding.tvQuickTp3.text = "${PriceFormatter.formatSmartPrice(rec.tp3Price)} (${UiExtensions.formatSignedPct(rec.tp3Pct)})"
 
-            if (lastRenderedSymbol != rec.symbol &&
+            val currentKey = ticketKey(state.platform, rec.symbol, rec.timeframe)
+            if (lastRenderedSymbolTf != currentKey &&
                 !hasAnyTicketFocus() &&
-                userEditedTicketForSymbol != rec.symbol &&
-                binding.etAmount.text.isNullOrBlank() &&
-                binding.etStopLoss.text.isNullOrBlank() &&
-                binding.etTakeProfit.text.isNullOrBlank()
+                userEditedTicketForKey != currentKey
             ) {
                 applyRecommendationToTicket(rec, state.selectedTpTier)
+                lastRenderedSymbolTf = currentKey
             }
-            lastRenderedSymbol = rec.symbol
         } else {
-            binding.tvPlanVerdict.text = "Đang phân tích 8 Lớp & Smart Money ICT cho ${state.activeSymbol}..."
+            binding.tvPlanVerdict.text = "Đang phân tích 8 Lớp & Smart Money ICT cho ${state.activeSymbol} (${state.timeframe.uppercase(Locale.US)})..."
             binding.tvPlanEntryMeta.text = "Vui lòng đợi tín hiệu hoàn tất trong giây lát."
             binding.tvTradeVolumeFlowStrip.text = "📊 Đang đồng bộ Volume Mua/Bán, dòng tiền CMF/MFI & thanh khoản..."
             binding.tvTradeVolumeFlowStrip.setTextColor(ContextCompat.getColor(ctx, R.color.text_muted))
             binding.tvTradeMtfStrip.visibility = View.GONE
+            binding.tvTradePlaybookStrip.visibility = View.GONE
+            binding.tvQuickTp1.text = "--"
+            binding.tvQuickTp2.text = "--"
+            binding.tvQuickTp3.text = "--"
         }
         updateTpSelectionVisuals(state.selectedTpTier)
 
-        // 4. Order Ticket (Clean label-above-input)
+        // 4. Order Ticket (Clean label-above-input + inline timeframe selector across all 5 platforms)
+        listOf(
+            "1m" to binding.chipOrderTf1m,
+            "5m" to binding.chipOrderTf5m,
+            "15m" to binding.chipOrderTf15m,
+            "30m" to binding.chipOrderTf30m,
+            "1h" to binding.chipOrderTf1h,
+            "4h" to binding.chipOrderTf4h,
+            "1d" to binding.chipOrderTf1d
+        ).forEach { (tf, chip) ->
+            UiExtensions.applySelectablePill(chip, state.timeframe.equals(tf, ignoreCase = true))
+        }
+        renderManualOrderTfSuggestionHint(state, rec)
         val isLot = state.marketLimits.isLotUnit || state.platform.isMt5
         val amountLabel = if (isLot) "Khối lượng (Lot)" else "Khối lượng (${state.platform.unitLabel})"
         if (binding.tvAmountLabel.text?.toString() != amountLabel) {
@@ -508,7 +576,11 @@ class TradeFragment : Fragment() {
         binding.tvLegendEma50.text = "● E50: ${PriceFormatter.formatSmartPrice(e50)}"
         binding.tvLegendEma200.text = "● E200: ${PriceFormatter.formatSmartPrice(e200)}"
 
-        UiExtensions.applyChartModePill(binding.btnChartModeToggle, state.chartMode)
+        if (state.platform.isMt5) {
+            UiExtensions.applyExnessChartPill(binding.btnChartModeToggle, state.isExnessLiveFeed)
+        } else {
+            UiExtensions.applyChartModePill(binding.btnChartModeToggle, state.chartMode)
+        }
         renderTradingViewChart(state, e21, e50, e200)
     }
 
@@ -519,25 +591,46 @@ class TradeFragment : Fragment() {
         ema50: Double,
         ema200: Double
     ) {
-        val syncSource = when (state.platform) {
-            TradingPlatform.BINANCE -> "Đồng bộ 100% Binance"
-            TradingPlatform.MT5 -> {
-                val exnessLive = requireContext().appContainer.exchangeStrategyRegistry
-                    .get(TradingPlatform.MT5)
-                    .isExnessLiveFeedActive()
-                if (exnessLive) "⚡ Exness MT5 Live" else "MT5 Demo Feed"
+        val isMt5 = state.platform.isMt5
+        val effectiveMode = if (isMt5) ChartRenderMode.BOT_STRUCTURE else state.chartMode
+        val exnessQuote = if (isMt5) state.exnessQuote else null
+
+        if (isMt5) {
+            val tfUpper = state.timeframe.uppercase(Locale.US)
+            binding.tvChartSourceBadge.text = when {
+                state.isExnessLiveFeed && exnessQuote != null &&
+                    exnessQuote.bid > 0.0 && exnessQuote.ask > 0.0 ->
+                    "⚡ Exness MT5 • ${state.activeSymbol} $tfUpper • Bid ${PriceFormatter.formatSmartPrice(exnessQuote.bid)} / Ask ${PriceFormatter.formatSmartPrice(exnessQuote.ask)}"
+                state.isExnessLiveFeed ->
+                    "⚡ Exness MT5 • ${state.activeSymbol} $tfUpper"
+                else ->
+                    "⚡ Biểu Đồ Exness MT5 • ${state.activeSymbol} $tfUpper (Chạm kết nối Bridge)"
             }
-            else -> "Đồng bộ ${state.platform.shortBadge}"
-        }
-        binding.tvChartSourceBadge.text = if (state.chartMode == ChartRenderMode.BOT_STRUCTURE) {
-            "📊 ${state.activeSymbol} • ${state.timeframe.uppercase(Locale.US)} ($syncSource)"
         } else {
-            "📊 ${state.tradingViewSymbol} ($syncSource)"
+            val syncSource = when (state.platform) {
+                TradingPlatform.BINANCE -> "Đồng bộ 100% Binance"
+                else -> "Đồng bộ ${state.platform.shortBadge}"
+            }
+            binding.tvChartSourceBadge.text = if (effectiveMode == ChartRenderMode.BOT_STRUCTURE) {
+                "📊 ${state.activeSymbol} • ${state.timeframe.uppercase(Locale.US)} ($syncSource)"
+            } else {
+                "📊 ${state.tradingViewSymbol} ($syncSource)"
+            }
         }
 
         if (!state.tradingViewAllowed) {
             binding.tradingViewContainer.visibility = View.GONE
             binding.layoutRamSaverChart.visibility = View.VISIBLE
+            binding.tvRamSaverTitle.text = if (isMt5) {
+                "⚡ Chế Độ Tiết Kiệm RAM (Biểu Đồ Exness MT5 Tạm Tắt)"
+            } else {
+                "⚡ Chế Độ Tiết Kiệm RAM (TradingView Tạm Tắt)"
+            }
+            binding.btnEnableTvFromChart.text = if (isMt5) {
+                "⚡ Bật Lại Biểu Đồ Exness MT5"
+            } else {
+                "📈 Bật Lại Biểu Đồ TradingView"
+            }
             destroyLazyWebView()
 
             binding.tvRamSaverPriceEma.text =
@@ -592,7 +685,7 @@ class TradeFragment : Fragment() {
             lazyWebView = this
         }
 
-        if (state.chartMode == ChartRenderMode.BOT_STRUCTURE) {
+        if (effectiveMode == ChartRenderMode.BOT_STRUCTURE) {
             lastTvKey = ""
             if (loadedMode != ChartRenderMode.BOT_STRUCTURE) {
                 loadedMode = ChartRenderMode.BOT_STRUCTURE
@@ -608,7 +701,8 @@ class TradeFragment : Fragment() {
                     candles = state.candles,
                     livePrice = state.livePrice,
                     recommendation = state.recommendation,
-                    activePosition = activePos
+                    activePosition = activePos,
+                    exnessQuote = exnessQuote
                 )
                 val html = TradingViewLightweightHtml.buildHtml(requireContext(), initialJson)
                 web.loadDataWithBaseURL(
@@ -622,6 +716,7 @@ class TradeFragment : Fragment() {
                 pushBotStructureToWebView(web, state)
             }
         } else {
+            // Non-MT5 platforms only (Binance, Bybit, OKX, Bitget)
             botHtmlReady = false
             lastStructureFullKey = ""
             lastStructureTickKey = ""
@@ -657,6 +752,7 @@ class TradeFragment : Fragment() {
         }
         val rec = state.recommendation
         val lastCandle = state.candles.lastOrNull()
+        val exnessQuote = if (state.platform.isMt5) state.exnessQuote else null
 
         val recKey = if (rec == null) {
             "none"
@@ -672,12 +768,17 @@ class TradeFragment : Fragment() {
         } else {
             "${activePos.id}|${activePos.side.id}|${activePos.entryPrice}|${activePos.takeProfit}"
         }
-        val fullKey = "${state.activeSymbol}|${state.timeframe}|${state.candles.size}|" +
+        val fullKey = "${state.platform.id}|${state.isExnessLiveFeed}|${state.activeSymbol}|${state.timeframe}|${state.candles.size}|" +
             "${lastCandle?.timestampMs ?: 0L}|$recKey|$posKey"
+        val exnessKey = if (exnessQuote != null && exnessQuote.isLiveExness) {
+            "${PriceFormatter.formatRawPrice(exnessQuote.bid)}|${PriceFormatter.formatRawPrice(exnessQuote.ask)}"
+        } else {
+            "none"
+        }
         val tickKey = "${PriceFormatter.formatRawPrice(state.livePrice)}|" +
             "${PriceFormatter.formatRawPrice(activePos?.stopLoss ?: 0.0)}|" +
             "${activePos?.breakevenActivated ?: false}|${activePos?.trailingActivated ?: false}|" +
-            "${activePos?.trailingReason.orEmpty()}"
+            "${activePos?.trailingReason.orEmpty()}|$exnessKey"
 
         if (fullKey != lastStructureFullKey) {
             lastStructureFullKey = fullKey
@@ -688,7 +789,8 @@ class TradeFragment : Fragment() {
                 candles = state.candles,
                 livePrice = state.livePrice,
                 recommendation = rec,
-                activePosition = activePos
+                activePosition = activePos,
+                exnessQuote = exnessQuote
             )
             val safeJson = TradingViewLightweightHtml.sanitizeJsonForJs(json)
             web.evaluateJavascript("window.quantSetFullData && window.quantSetFullData($safeJson);", null)
@@ -698,7 +800,8 @@ class TradeFragment : Fragment() {
                 candles = state.candles,
                 livePrice = state.livePrice,
                 recommendation = rec,
-                activePosition = activePos
+                activePosition = activePos,
+                exnessQuote = exnessQuote
             )
             val safeTickJson = TradingViewLightweightHtml.sanitizeJsonForJs(tickJson)
             web.evaluateJavascript("window.quantUpdateLiveTick && window.quantUpdateLiveTick($safeTickJson);", null)
@@ -761,6 +864,68 @@ class TradeFragment : Fragment() {
             "BEARISH", "DOWN", "SHORT" -> "$tfUpper ▼ Giảm"
             else -> "$tfUpper ▬ ${snap.trendLabelVi.ifBlank { "Đi ngang" }}"
         }
+    }
+
+    private fun renderPlaybookStrip(rec: TradeRecommendation) {
+        val ctx = requireContext()
+        val pb = rec.playbook
+        if (pb.summaryVi.isBlank()) {
+            binding.tvTradePlaybookStrip.visibility = View.GONE
+            return
+        }
+        val srPart = if (pb.hardSupport > 0.0 && pb.hardResistance > 0.0) {
+            " • Cản cứng ${PriceFormatter.formatSmartPrice(pb.hardSupport)} / ${PriceFormatter.formatSmartPrice(pb.hardResistance)}"
+        } else {
+            ""
+        }
+        val ma200Part = if (pb.ma200DynamicZoneVi.isNotBlank()) " • ${pb.ma200DynamicZoneVi}" else ""
+        val firstWarn = pb.warningsVi.firstOrNull()
+        val text = if (firstWarn != null && (pb.isM1EarlySignalOnly || pb.isFakeBreakTrapFor(rec.recommendedSide) || pb.chartPattern == "BROADENING_LOA")) {
+            "📘 ${pb.summaryVi}$srPart\n$firstWarn"
+        } else {
+            "📘 Playbook: ${pb.summaryVi}$srPart$ma200Part"
+        }
+        binding.tvTradePlaybookStrip.visibility = View.VISIBLE
+        binding.tvTradePlaybookStrip.text = text
+        val colorRes = when {
+            pb.isFakeBreakTrapFor(rec.recommendedSide) || (pb.chartPattern == "BROADENING_LOA" && !pb.patternCompleted) -> R.color.bear_red
+            pb.isM1EarlySignalOnly || pb.isMidRangeChop -> R.color.binance_gold
+            pb.hasDinosaurVolume || pb.candleSignalType.startsWith("REVERSAL_") || pb.candleSignalType.startsWith("CONTINUATION_") -> R.color.bull_green
+            else -> R.color.text_secondary
+        }
+        binding.tvTradePlaybookStrip.setTextColor(ContextCompat.getColor(ctx, colorRes))
+    }
+
+    private fun renderManualOrderTfSuggestionHint(state: TradeUiState, rec: TradeRecommendation?) {
+        val ctx = requireContext()
+        val tfUpper = state.timeframe.uppercase(Locale.US)
+        if (rec == null) {
+            binding.tvTicketTfSuggestionHint.text = "⏳ Đang tính SL/TP theo khung $tfUpper..."
+            binding.tvTicketTfSuggestionHint.setTextColor(ContextCompat.getColor(ctx, R.color.text_muted))
+            return
+        }
+        val (tpLabel, tpPrice, tpPct) = when (state.selectedTpTier) {
+            1 -> Triple("TP1", rec.tp1Price, rec.tp1Pct)
+            3 -> Triple("TP3", rec.tp3Price, rec.tp3Pct)
+            else -> Triple("TP2", rec.tp2Price, rec.tp2Pct)
+        }
+        val style = UiExtensions.timeframeStyleLabel(rec.timeframe)
+        val slPctAbs = abs(rec.slPct)
+        val tpPctAbs = abs(tpPct)
+        val rrDisplay = if (slPctAbs > 0.0001) tpPctAbs / slPctAbs else rec.rrRatio
+        binding.tvTicketTfSuggestionHint.text = String.format(
+            Locale.US,
+            "✨ Gợi ý khung %s (%s): SL %s (-%.2f%%) • %s %s (+%.2f%%) • R:R 1:%.2f",
+            tfUpper,
+            style,
+            PriceFormatter.formatSmartPrice(rec.stopLoss),
+            slPctAbs,
+            tpLabel,
+            PriceFormatter.formatSmartPrice(tpPrice),
+            tpPctAbs,
+            rrDisplay
+        )
+        binding.tvTicketTfSuggestionHint.setTextColor(ContextCompat.getColor(ctx, R.color.binance_gold))
     }
 
     private fun updateTpSelectionVisuals(tier: Int) {
@@ -840,7 +1005,11 @@ class TradeFragment : Fragment() {
         isProgrammaticTicketUpdate = true
         try {
             binding.etAmount.setText(PriceFormatter.formatAmount(floored, isLot))
-            userEditedTicketForSymbol = latestState.activeSymbol
+            userEditedTicketForKey = ticketKey(
+                latestState.platform,
+                latestState.activeSymbol,
+                latestState.timeframe
+            )
         } finally {
             isProgrammaticTicketUpdate = false
         }
@@ -868,10 +1037,26 @@ class TradeFragment : Fragment() {
         val risk = if (amount > 0.0 && price > 0.0 && sl > 0.0) abs(price - sl) * amount * vpp else 0.0
         val reward = if (amount > 0.0 && price > 0.0 && tp > 0.0) abs(tp - price) * amount * vpp else 0.0
         val rr = if (risk > 0.0001) reward / risk else 0.0
+        val isLot = limits.isLotUnit || state.platform.isMt5
 
         binding.tvPreviewMargin.text = "${PriceFormatter.formatUsdt(margin)} $quote"
-        binding.tvPreviewRisk.text = if (risk > 0.0) "-${PriceFormatter.formatUsdt(risk)} $quote" else "--"
-        binding.tvPreviewReward.text = if (reward > 0.0) "+${PriceFormatter.formatUsdt(reward)} $quote" else "--"
+        if (isLot && price > 0.0) {
+            val slPips = if (sl > 0.0) PriceFormatter.priceDeltaToPips(state.activeSymbol, abs(price - sl)) else 0.0
+            val tpPips = if (tp > 0.0) PriceFormatter.priceDeltaToPips(state.activeSymbol, abs(tp - price)) else 0.0
+            binding.tvPreviewRisk.text = if (risk > 0.0) {
+                "-${PriceFormatter.formatUsdt(risk)} $quote (${PriceFormatter.formatPips(-slPips)})"
+            } else {
+                "--"
+            }
+            binding.tvPreviewReward.text = if (reward > 0.0) {
+                "+${PriceFormatter.formatUsdt(reward)} $quote (${PriceFormatter.formatPips(tpPips)})"
+            } else {
+                "--"
+            }
+        } else {
+            binding.tvPreviewRisk.text = if (risk > 0.0) "-${PriceFormatter.formatUsdt(risk)} $quote" else "--"
+            binding.tvPreviewReward.text = if (reward > 0.0) "+${PriceFormatter.formatUsdt(reward)} $quote" else "--"
+        }
         binding.tvPreviewRr.text = if (rr > 0.0) String.format(Locale.US, "1 : %.2f", rr) else "--"
     }
 
@@ -903,6 +1088,7 @@ class TradeFragment : Fragment() {
                 title = "⚠️ Xác Nhận Giao Dịch TIỀN THẬT (MAINNET)",
                 message = "Bạn đang ở môi trường ${state.env.labelFor(state.platform)}.\n\n" +
                     "• Cặp: ${state.activeSymbol} (${state.marketMode.id} ${state.leverage}x)\n" +
+                    "• Khung thời gian: ${state.timeframe.uppercase(Locale.US)}\n" +
                     "• Chiều: $sideText\n" +
                     "• Khối lượng: ${PriceFormatter.formatAmount(amount, isLot)} $unitLabel\n" +
                     "• Stop-Loss: ${if (sl > 0.0) PriceFormatter.formatSmartPrice(sl) else "Không đặt"}\n" +

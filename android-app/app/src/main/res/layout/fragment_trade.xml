@@ -483,6 +483,7 @@
                         tools:visibility="gone">
 
                         <TextView
+                            android:id="@+id/tvRamSaverTitle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="⚡ Chế Độ Tiết Kiệm RAM (TradingView Tạm Tắt)"
@@ -637,6 +638,23 @@
                     android:textSize="11sp"
                     android:visibility="gone"
                     tools:text="🧭 Đa khung (MTF): 1H ▲ Tăng • 4H ▲ Tăng | ✅ Đồng pha khung lớn • Scalp nhanh (5M)"
+                    tools:visibility="visible" />
+
+                <TextView
+                    android:id="@+id/tvTradePlaybookStrip"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="5dp"
+                    android:background="@drawable/bg_input_box"
+                    android:lineSpacingMultiplier="1.2"
+                    android:paddingStart="8dp"
+                    android:paddingTop="5dp"
+                    android:paddingEnd="8dp"
+                    android:paddingBottom="5dp"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp"
+                    android:visibility="gone"
+                    tools:text="📘 Playbook: MA 7/34/89 ▲ Tăng • Sideway Up • Cản cứng 88,200 / 91,400"
                     tools:visibility="visible" />
 
                 <!-- 3 Selectable TP Tiers -->
@@ -806,6 +824,139 @@
                     android:textSize="11.5sp"
                     tools:text="Khả dụng: 10,000.00 USDT" />
 
+                <!-- Inline Manual Order Timeframe Selector (All 5 Platforms) -->
+                <TextView
+                    android:id="@+id/tvTicketTimeframeLabel"
+                    style="@style/QuantInputLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="⏱️ Khung đánh lệnh tay (Tự tính SL/TP theo khung):" />
+
+                <HorizontalScrollView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:scrollbars="none">
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/chipOrderTf1m"
+                            android:layout_width="wrap_content"
+                            android:layout_height="28dp"
+                            android:layout_marginEnd="6dp"
+                            android:background="@drawable/bg_pill_surface"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:paddingStart="11dp"
+                            android:paddingEnd="11dp"
+                            android:text="1m"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/chipOrderTf5m"
+                            android:layout_width="wrap_content"
+                            android:layout_height="28dp"
+                            android:layout_marginEnd="6dp"
+                            android:background="@drawable/bg_pill_surface"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:paddingStart="11dp"
+                            android:paddingEnd="11dp"
+                            android:text="5m"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/chipOrderTf15m"
+                            android:layout_width="wrap_content"
+                            android:layout_height="28dp"
+                            android:layout_marginEnd="6dp"
+                            android:background="@drawable/bg_pill_surface"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:paddingStart="11dp"
+                            android:paddingEnd="11dp"
+                            android:text="15m"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/chipOrderTf30m"
+                            android:layout_width="wrap_content"
+                            android:layout_height="28dp"
+                            android:layout_marginEnd="6dp"
+                            android:background="@drawable/bg_pill_surface"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:paddingStart="11dp"
+                            android:paddingEnd="11dp"
+                            android:text="30m"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/chipOrderTf1h"
+                            android:layout_width="wrap_content"
+                            android:layout_height="28dp"
+                            android:layout_marginEnd="6dp"
+                            android:background="@drawable/bg_pill_surface"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:paddingStart="11dp"
+                            android:paddingEnd="11dp"
+                            android:text="1h"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/chipOrderTf4h"
+                            android:layout_width="wrap_content"
+                            android:layout_height="28dp"
+                            android:layout_marginEnd="6dp"
+                            android:background="@drawable/bg_pill_gold"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:paddingStart="11dp"
+                            android:paddingEnd="11dp"
+                            android:text="4h"
+                            android:textColor="@color/binance_gold"
+                            android:textSize="11.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/chipOrderTf1d"
+                            android:layout_width="wrap_content"
+                            android:layout_height="28dp"
+                            android:background="@drawable/bg_pill_surface"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:paddingStart="11dp"
+                            android:paddingEnd="11dp"
+                            android:text="1d"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11.5sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </HorizontalScrollView>
+
                 <!-- Unit-Aware Amount Input -->
                 <TextView
                     android:id="@+id/tvAmountLabel"
@@ -950,6 +1101,24 @@
                             tools:text="91520.00" />
                     </LinearLayout>
                 </LinearLayout>
+
+                <!-- Frame-Matched SL/TP Suggestion Strip -->
+                <TextView
+                    android:id="@+id/tvTicketTfSuggestionHint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_input_box"
+                    android:fontFamily="monospace"
+                    android:lineSpacingMultiplier="1.2"
+                    android:paddingStart="9dp"
+                    android:paddingTop="6dp"
+                    android:paddingEnd="9dp"
+                    android:paddingBottom="6dp"
+                    android:text="⏳ Đang tính SL/TP theo khung..."
+                    android:textColor="@color/binance_gold"
+                    android:textSize="11sp"
+                    tools:text="✨ Gợi ý khung 5M (Scalp 5M): SL 89,120 (-0.34%) • TP2 90,150 (+0.82%) • R:R 1:2.20" />
 
                 <!-- Live Risk Preview Strip (2x2 Grid) -->
                 <LinearLayout

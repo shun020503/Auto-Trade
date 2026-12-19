@@ -440,7 +440,8 @@ class DefaultPortfolioRepository(
         reason: String,
         symbolOverride: String?,
         tp1Override: Double,
-        tp3Override: Double
+        tp3Override: Double,
+        entryTimeframeOverride: String?
     ): AppResult<PositionItem> = withContext(dispatchers.io) {
         val sess = marketRepository.session.value
         val slot = resolveForegroundSlot(sess.platform, sess.env)
@@ -518,7 +519,9 @@ class DefaultPortfolioRepository(
         }
         val resolvedTp1 = if (tp1Override > 0.0) tp1Override else (scannerRec?.tp1Price ?: rec?.tp1Price ?: 0.0)
         val resolvedTp3 = if (tp3Override > 0.0) tp3Override else (scannerRec?.tp3Price ?: rec?.tp3Price ?: 0.0)
-        val resolvedEntryTimeframe = scannerRec?.timeframe?.takeIf { it.isNotBlank() }
+        val normalizedTfOverride = entryTimeframeOverride?.trim()?.lowercase(Locale.US)?.takeIf { it.isNotBlank() }
+        val resolvedEntryTimeframe = normalizedTfOverride
+            ?: scannerRec?.timeframe?.takeIf { it.isNotBlank() }
             ?: rec?.timeframe?.takeIf { it.isNotBlank() }
             ?: sess.timeframe
 

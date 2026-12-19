@@ -129,7 +129,11 @@ class SymbolPickerDialog : DialogFragment() {
             val item = getItem(position)
             val b = holder.binding
             b.tvPickSymbol.text = item.symbol
-            b.tvPickTier.text = item.capTierLabel
+            b.tvPickTier.text = if (item.volumeUsdt.isFinite() && item.volumeUsdt > 0.0) {
+                "${item.capTierLabel} • KL \$${PriceFormatter.formatCompactUsd(item.volumeUsdt)}"
+            } else {
+                item.capTierLabel
+            }
             b.tvPickPrice.text = PriceFormatter.formatSmartPrice(item.price)
             b.tvPickChange.text = UiExtensions.formatSignedPct(item.change24h)
             b.tvPickChange.setTextColor(UiExtensions.pnlColor(b.root.context, item.change24h))

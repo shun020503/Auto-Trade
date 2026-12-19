@@ -61,8 +61,44 @@ object MarketCapRanker {
 
     val STABLECOIN_BASES: Set<String> = USD_STABLECOIN_BASES + FIAT_PEGGED_BASES
 
+    /**
+     * Equities, TradFi stocks/ETFs, indices, metals/commodities, tokenized gold/silver, and
+     * composite index perps strictly excluded from Binance pure-crypto trading lists.
+     * NEVER applied to MetaTrader 5 (where XAU/USD, XAG/USD, US30, NAS100, SPX500, WTI/USD are primary).
+     */
+    val BINANCE_NON_CRYPTO_STOCK_OR_INDEX_BASES: Set<String> = linkedSetOf(
+        // Equities & TradFi Stocks / ETFs
+        "TSLA", "NVDA", "AAPL", "AMZN", "MSFT", "GOOGL", "GOOG", "META", "NFLX",
+        "COIN", "MSTR", "INTC", "AMD", "PLTR", "HOOD", "CRCL", "BABA", "DIS",
+        "PYPL", "UBER", "SQ", "XYZ", "SPY", "QQQ", "GME", "AMC", "MARA", "RIOT",
+        "CLSK", "ARM", "AVGO", "TSM", "ORCL", "CRM", "JPM", "GS", "V", "MA",
+        "WMT", "COST", "KO", "PEP", "MCD", "NKE", "SBUX", "BA", "GE", "F", "GM",
+        "RIVN", "LCID", "NIO", "XPEV", "LI", "SNAP", "ROKU", "SHOP", "SPOT",
+        "SNOW", "NET", "CRWD", "PANW", "MU", "QCOM", "TXN", "ASML", "SMCI",
+        "DELL", "HPE", "IBM", "CSCO", "ADBE", "INTU", "NOW", "WDAY", "TEAM",
+        "ZM", "DOCU", "TWLO", "OKTA", "DDOG", "MDB", "U", "RBLX", "ABNB",
+        "BKNG", "EXPE", "DAL", "UAL", "AAL", "CCL", "RCL", "XOM", "CVX", "OXY",
+        "SLB", "JNJ", "PFE", "MRNA", "UNH", "LLY", "NVO", "ABBV", "MRK", "BMY",
+        "AMGN", "GILD",
+        // TradFi Indices, Commodities, Metals & Tokenized Gold/Silver
+        "SPX", "SPX500", "NDX", "NAS100", "US30", "DJI", "USTEC", "US500", "US100",
+        "RUT", "VIX", "DXY", "XAU", "XAG", "XPT", "XPD", "PAXG", "XAUT",
+        "WTI", "USOIL", "UKOIL", "BRENT", "NGAS", "COPPER", "HG",
+        // Composite Binance Index Perps
+        "BTCDOM", "DEFI", "FOOTBALL", "BLUEBIRD", "ALL"
+    )
+
+    private val LEVERAGED_TOKEN_UNDERLYINGS: Set<String> = setOf(
+        "BTC", "ETH", "BNB", "SOL", "XRP", "ADA", "DOGE", "LINK", "DOT", "LTC",
+        "TRX", "UNI", "AAVE", "SUI", "AVAX", "EOS", "BCH", "SUSHI", "FIL",
+        "1INCH", "YFI", "XLM"
+    )
+
+    private val LEVERAGED_TOKEN_SUFFIXES: List<String> = listOf("UP", "DOWN", "BULL", "BEAR")
+    private val STOCK_STYLE_SUFFIX_REGEX = Regex("""(\.US|[-_]STOCK|STOCK)$""")
+
     private val SECONDARY_WATCH_COINS: List<String> = listOf(
-        "PAXG", "SHIB", "APT", "PEPE", "ICP", "ARB", "FET", "OP", "FIL",
+        "SHIB", "APT", "PEPE", "ICP", "ARB", "FET", "OP", "FIL",
         "INJ", "STX", "ATOM", "IMX", "WLD", "TIA", "RENDER", "TRUMP",
         "BONK", "WIF", "ONDO", "ENA", "PENDLE", "TAO", "ORDI", "JUP",
         "SEI", "S", "EUR", "USDC", "FDUSD"
@@ -126,6 +162,48 @@ object MarketCapRanker {
         }
         val base = extractBaseCoin(clean)
         return base.isNotEmpty() && base in STABLECOIN_BASES
+    }
+
+    /**
+     * Returns `true` if [symbol] represents a non-crypto equity/stock, TradFi index, tokenized
+     * commodity/metal (`PAXG`, `XAU`, `XAG`, `WTI`, ...), composite index perp (`BTCDOM`, `DEFI`),
+     * or leveraged token (`BTCUP`, `ETHBEAR`).
+     *
+     * Must ONLY be applied on crypto exchanges (e.g. Binance) and NEVER on MetaTrader 5.
+     */
+    fun isNonCryptoStockOrIndex(symbol: String): Boolean {
+        val raw = symbol.trim().uppercase(Locale.US)
+        if (raw.isEmpty()) return false
+        val clean = raw.substringBefore(":").trim()
+        val base = when {
+            "/" in clean -> clean.substringBefore("/").trim()
+            clean.endsWith("USDT") && clean.length > 4 -> clean.dropLast(4).trim()
+            clean.endsWith("USDC") && clean.length > 4 -> clean.dropLast(4).trim()
+            clean.endsWith("FDUSD") && clean.length > 5 -> clean.dropLast(5).trim()
+            clean.endsWith("BUSD") && clean.length > 4 -> clean.dropLast(4).trim()
+            else -> extractBaseCoin(clean)
+        }
+        if (base.isEmpty()) return false
+        if (base in BINANCE_NON_CRYPTO_STOCK_OR_INDEX_BASES) return true
+        if (STOCK_STYLE_SUFFIX_REGEX.containsMatchIn(base)) return true
+
+        val unprefixed = when {
+            base.startsWith("10000") && base.length > 5 -> base.drop(5)
+            base.startsWith("1000") && base.length > 4 -> base.drop(4)
+            base.startsWith("1M") && base.length > 2 -> base.drop(2)
+            else -> ""
+        }
+        if (unprefixed.isNotEmpty() && unprefixed in BINANCE_NON_CRYPTO_STOCK_OR_INDEX_BASES) {
+            return true
+        }
+
+        for (suffix in LEVERAGED_TOKEN_SUFFIXES) {
+            if (base.endsWith(suffix) && base.length > suffix.length) {
+                val underlying = base.dropLast(suffix.length)
+                if (underlying in LEVERAGED_TOKEN_UNDERLYINGS) return true
+            }
+        }
+        return false
     }
 
     fun classifyTier(symbol: String, volumeUsdt: Double = 0.0): Pair<Int, String> {

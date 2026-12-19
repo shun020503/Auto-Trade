@@ -9,6 +9,7 @@ import com.example.mybot.core.contracts.AccountEnv
 import com.example.mybot.core.contracts.AnalysisEnginePort
 import com.example.mybot.core.contracts.Candle
 import com.example.mybot.core.contracts.ExchangeStrategy
+import com.example.mybot.core.contracts.ExnessQuoteSnapshot
 import com.example.mybot.core.contracts.MarketDataPort
 import com.example.mybot.core.contracts.MarketLimits
 import com.example.mybot.core.contracts.MarketMode
@@ -83,6 +84,7 @@ class Mt5ExchangeStrategy(
     private val cachedHighs = ConcurrentHashMap<String, Double>()
     private val cachedLows = ConcurrentHashMap<String, Double>()
     private val bridgeTickerCacheMs = ConcurrentHashMap<String, Long>()
+    private val cachedExnessQuotes = ConcurrentHashMap<String, ExnessQuoteSnapshot>()
 
     companion object {
         private const val FEATURE = "EXCHANGE"
@@ -169,17 +171,25 @@ class Mt5ExchangeStrategy(
         activeExnessSuffix = cleanSuffix
         if (changed) {
             bridgeTickerCacheMs.clear()
+            cachedExnessQuotes.clear()
             exnessLiveFeedFlag = false
         }
         if (normalized.isBlank()) {
             bridgeConnected = false
             lastBridgeUrl = ""
+            cachedExnessQuotes.clear()
             exnessLiveFeedFlag = false
         }
     }
 
     override fun isExnessLiveFeedActive(): Boolean =
         exnessLiveFeedFlag && bridgeConnected && activeBridgeUrl.isNotBlank()
+
+    override fun getExnessQuoteSnapshot(symbol: String): ExnessQuoteSnapshot? {
+        val canonical = analysisEngine.normalizeSymbol(symbol, TradingPlatform.MT5)
+        val snap = cachedExnessQuotes[canonical] ?: return null
+        return if (isExnessLiveFeedActive()) snap else snap.copy(isLiveExness = false)
+    }
 
     override suspend fun fetchCandles(
         symbol: String,
@@ -421,6 +431,24 @@ class Mt5ExchangeStrategy(
                     val econ = analysisEngine.resolveUnitEconomics(canonical, mark, TradingPlatform.MT5, usdJpyRate)
                     val lev = o.optInt("leverage", 100).coerceIn(1, 500)
                     val notional = amount * econ.marginPerUnit
+                    val rawOpenTimeStr = o.optString("openTime", "")
+                        .ifBlank { o.optString("time_open", "") }
+                        .ifBlank { o.optString("entryTime", "") }
+                        .trim()
+                    val rawOpenEpoch = o.optLong("time", o.optLong("openTimestamp", 0L))
+                    val convertedFromStr = if (rawOpenTimeStr.isNotBlank()) {
+                        analysisEngine.convertMt5OpenTimeToVn(rawOpenTimeStr)
+                    } else {
+                        null
+                    }
+                    val resolvedOpenTsMs = when {
+                        convertedFromStr != null -> convertedFromStr.utcEpochMs
+                        rawOpenEpoch > 0L -> if (rawOpenEpoch < 10_000_000_000L) rawOpenEpoch * 1000L else rawOpenEpoch
+                        else -> nowMs
+                    }
+                    val resolvedEntryTime = convertedFromStr?.vnShortText
+                        ?: analysisEngine.formatVietnamTime(resolvedOpenTsMs, "dd/MM HH:mm:ss")
+                            .ifBlank { SimpleDateFormat("dd/MM HH:mm:ss", Locale.US).format(Date(resolvedOpenTsMs)) }
                     out.add(
                         PositionItem(
                             id = "exch_mt5_${o.optString("ticket", "$i")}",
@@ -444,8 +472,8 @@ class Mt5ExchangeStrategy(
                             quoteCurrency = "USD",
                             isLotUnit = true,
                             entryOrderId = "MT5_BRIDGE",
-                            entryTime = SimpleDateFormat("dd/MM HH:mm:ss", Locale.US).format(Date(nowMs)),
-                            entryTimestampMs = nowMs,
+                            entryTime = resolvedEntryTime,
+                            entryTimestampMs = resolvedOpenTsMs,
                             syncedFromExchange = true
                         )
                     )
@@ -864,6 +892,19 @@ class Mt5ExchangeStrategy(
                     ?: optFiniteField(obj, "last", "close")
                     ?: optFiniteField(obj, "ask", "mark")
                 if (price != null && price > 0.0) {
+                    val bid = optFiniteField(obj, "bid", "price")?.takeIf { it > 0.0 } ?: price
+                    val ask = optFiniteField(obj, "ask", "mark")?.takeIf { it > 0.0 } ?: price
+                    val computedSpread = if (bid > 0.0 && ask > 0.0) max(0.0, ask - bid) else 0.0
+                    val rawSpread = optFiniteField(obj, "spread", "spreadPrice")?.takeIf { it >= 0.0 }
+                    val spread = rawSpread?.takeIf { it > 0.0 || computedSpread == 0.0 } ?: computedSpread
+                    cachedExnessQuotes[canonical] = ExnessQuoteSnapshot(
+                        symbol = canonical,
+                        bid = bid,
+                        ask = ask,
+                        spread = spread,
+                        timestampMs = System.currentTimeMillis(),
+                        isLiveExness = true
+                    )
                     optFiniteField(obj, "change24h", "changePct")?.let { chg ->
                         cachedChanges[canonical] = chg
                     }

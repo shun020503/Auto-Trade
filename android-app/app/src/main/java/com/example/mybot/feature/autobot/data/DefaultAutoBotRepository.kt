@@ -13,6 +13,7 @@ import com.example.mybot.core.contracts.AppNavigationBus
 import com.example.mybot.core.contracts.AutoBotConfig
 import com.example.mybot.core.contracts.AutoBotRepository
 import com.example.mybot.core.contracts.AutoBotStatus
+import com.example.mybot.core.contracts.ExchangeStrategyRegistry
 import com.example.mybot.core.contracts.MarketMode
 import com.example.mybot.core.contracts.MarketRepository
 import com.example.mybot.core.contracts.PortfolioRepository
@@ -47,7 +48,8 @@ class DefaultAutoBotRepository(
     private val featureFlags: FeatureFlags,
     private val navigationBus: AppNavigationBus,
     private val dispatchers: DispatcherProvider,
-    private val logger: AppLogger
+    private val logger: AppLogger,
+    private val strategyRegistry: ExchangeStrategyRegistry? = null
 ) : AutoBotRepository {
 
     companion object {
@@ -127,6 +129,12 @@ class DefaultAutoBotRepository(
             minRvol = (config.minRvol.takeIf { it.isFinite() && it >= 0.0 }
                 ?: AutoBotConfig.DEFAULT_MIN_RVOL).coerceIn(0.0, 5.0),
             enforceLiquidityFilter = config.enforceLiquidityFilter,
+            enforcePlaybookGuards = config.enforcePlaybookGuards,
+            enforceStreakCooldown = config.enforceStreakCooldown,
+            dailyProfitTargetPct = (config.dailyProfitTargetPct.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0)
+                .coerceIn(0.0, 100.0),
+            dailyMaxLossPct = (config.dailyMaxLossPct.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0)
+                .coerceIn(0.0, 50.0),
             allowedSymbols = if (config.allowedSymbols.isEmpty()) {
                 emptyList()
             } else {
@@ -235,6 +243,21 @@ class DefaultAutoBotRepository(
                     snap
                 }
 
+                val liveSpreadMap: Map<String, Double> = if (sess.platform.isMt5 && strategyRegistry != null) {
+                    val mt5 = strategyRegistry.get(TradingPlatform.MT5)
+                    HashMap<String, Double>(candidates.size).apply {
+                        for (c in candidates) {
+                            val q = mt5.getExnessQuoteSnapshot(c.symbol)
+                            if (q != null && q.isLiveExness && q.spread.isFinite() && q.spread > 0.0) {
+                                put(c.symbol, q.spread)
+                                put(c.symbol.uppercase(Locale.US), q.spread)
+                            }
+                        }
+                    }
+                } else {
+                    emptyMap()
+                }
+
                 val eval = engine.evaluate(
                     scannerResults = candidates,
                     openPositions = openPositions,
@@ -246,7 +269,9 @@ class DefaultAutoBotRepository(
                     availableBalanceUsd = account.availableBalance,
                     limitsProvider = { sym, ref -> marketRepository.getMarketLimits(sym, ref, sess.marketMode) },
                     cooldownBySymbol = cooldownSnapshot,
-                    autoEnabled = effectiveEnabled
+                    autoEnabled = effectiveEnabled,
+                    recentHistory = portfolioRepository.history.value,
+                    liveSpreadBySymbol = liveSpreadMap
                 )
 
                 var openedCount = 0
@@ -267,7 +292,8 @@ class DefaultAutoBotRepository(
                             reason = order.reason,
                             symbolOverride = targetSymbol,
                             tp1Override = order.tp1Price,
-                            tp3Override = order.tp3Price
+                            tp3Override = order.tp3Price,
+                            entryTimeframeOverride = order.recommendation.timeframe.takeIf { it.isNotBlank() }
                         )
                         if (res is AppResult.Success) {
                             val pos = res.data

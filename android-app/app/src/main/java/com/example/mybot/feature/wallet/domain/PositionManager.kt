@@ -528,7 +528,8 @@ class PositionManager(
             entryTime = pos.entryTime,
             closeTime = formatTimestamp(nowMs),
             reason = reason,
-            slHistory = pos.slHistory
+            slHistory = pos.slHistory,
+            closeTimestampMs = nowMs
         )
         history.add(0, item)
         while (history.size > MAX_HISTORY_ITEMS) {

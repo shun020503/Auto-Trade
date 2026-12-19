@@ -101,7 +101,22 @@ class PositionAdapter(
         val color = UiExtensions.pnlColor(ctx, pnl)
         b.tvPosPnl.text = "${PriceFormatter.formatUsdt(pnl, signed = true)} ${pos.quoteCurrency}"
         b.tvPosPnl.setTextColor(color)
-        b.tvPosRoe.text = String.format(Locale.US, "ROE %s", UiExtensions.formatSignedPct(roe))
+        if (pos.isLotUnit && pos.entryPrice > 0.0 && pos.markPrice > 0.0) {
+            val priceDelta = if (pos.side == TradeSide.LONG) {
+                pos.markPrice - pos.entryPrice
+            } else {
+                pos.entryPrice - pos.markPrice
+            }
+            val pips = PriceFormatter.priceDeltaToPips(pos.symbol, priceDelta)
+            b.tvPosRoe.text = String.format(
+                Locale.US,
+                "ROE %s • %s",
+                UiExtensions.formatSignedPct(roe),
+                PriceFormatter.formatPips(pips, signed = true)
+            )
+        } else {
+            b.tvPosRoe.text = String.format(Locale.US, "ROE %s", UiExtensions.formatSignedPct(roe))
+        }
         b.tvPosRoe.setTextColor(color)
 
         val unit = if (pos.isLotUnit) "Lot" else "Coin"

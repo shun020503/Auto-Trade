@@ -62,6 +62,9 @@ class BinanceExchangeStrategy(
 
     private val cachedPrices = ConcurrentHashMap<String, Double>()
     internal val lotFilters = ConcurrentHashMap<String, SymbolLotFilter>()
+    internal val nonCryptoSymbolsCache: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    internal val inactiveSymbolsByMode: ConcurrentHashMap<MarketMode, MutableSet<String>> =
+        ConcurrentHashMap()
     private val exchangeInfoLoaded = ConcurrentHashMap<String, AtomicBoolean>()
     private val exchangeInfoLastAttemptMs = ConcurrentHashMap<String, Long>()
     private val serverTimeOffsetMsByHost = ConcurrentHashMap<String, Long>()
@@ -108,6 +111,10 @@ class BinanceExchangeStrategy(
             "USDT", "USDC", "FDUSD", "BUSD", "BTC", "ETH", "BNB", "SOL", "XRP",
             "ADA", "DOGE", "DOT", "MATIC", "POL", "AVAX", "LINK", "TRX", "LTC",
             "ATOM", "NEAR", "UNI", "ARB", "OP", "SUI", "APT", "PEPE", "SHIB"
+        )
+        private val NON_CRYPTO_SUBTYPE_KEYWORDS = listOf(
+            "tradfi", "stock", "equity", "commodity", "index",
+            "gold", "silver", "precious metal", "metal", "forex", "etf"
         )
 
         private val API_KEY_PERM_CODE_REGEX = Regex("""(?:"code"\s*:\s*|\[)(-2015|-2014|-2008)\b""")
@@ -290,6 +297,12 @@ class BinanceExchangeStrategy(
 
     override suspend fun fetchAllTickers(marketMode: MarketMode): AppResult<List<MarketPairTicker>> =
         withContext(dispatchers.io) {
+            if (marketMode == MarketMode.FUTURES) {
+                // Best-effort preload of Binance Futures exchangeInfo to populate nonCryptoSymbolsCache
+                // (TradFi stocks, indices, commodities, non-perpetual contracts) before filtering tickers.
+                ensureLotFiltersLoaded(MarketMode.FUTURES, isTestnet = false, targetSym = "")
+            }
+
             val candidates = if (marketMode == MarketMode.FUTURES) {
                 FUTURES_MIRRORS.map { "$it/fapi/v1/ticker/24hr" } +
                     SPOT_MIRRORS.map { "$it/api/v3/ticker/24hr" }
@@ -304,7 +317,8 @@ class BinanceExchangeStrategy(
                     lastError = bodyResult.error.technicalMessage
                     continue
                 }
-                val parsed = parseTickers((bodyResult as AppResult.Success).data)
+                val mirrorMode = if (url.contains("/fapi/")) MarketMode.FUTURES else MarketMode.SPOT
+                val parsed = parseTickers((bodyResult as AppResult.Success).data, mirrorMode)
                 if (parsed.isNotEmpty()) {
                     for (t in parsed) {
                         cachedPrices[t.symbol] = t.price
@@ -1755,7 +1769,7 @@ class BinanceExchangeStrategy(
     override fun getAvailableSymbols(): List<String> =
         analysisEngine.priorityCryptoCoins
             .map { "$it/USDT" }
-            .filter { !analysisEngine.isStablecoin(it) }
+            .filter { !analysisEngine.isStablecoin(it) && !analysisEngine.isNonCryptoStockOrIndex(it) }
 
     private fun estimateUsdValue(asset: String, amount: Double): Double {
         if (asset == "USDT" || asset == "USDC" || asset == "BUSD" || asset == "FDUSD" ||
@@ -2007,8 +2021,43 @@ class BinanceExchangeStrategy(
             var parsedCount = 0
             for (i in 0 until symbols.length()) {
                 val symObj = symbols.optJSONObject(i) ?: continue
-                val rawSym = symObj.optString("symbol", "").uppercase(Locale.US)
+                val rawSym = symObj.optString("symbol", "").trim().uppercase(Locale.US)
                 if (rawSym.isBlank()) continue
+
+                val status = symObj.optString("status", "").trim().uppercase(Locale.US)
+                val contractType = symObj.optString("contractType", "").trim().uppercase(Locale.US)
+                val underlyingType = symObj.optString("underlyingType", "").trim().uppercase(Locale.US)
+                val subTypes = symObj.optJSONArray("underlyingSubType")
+                var hasNonCryptoSubType = false
+                if (subTypes != null) {
+                    for (k in 0 until subTypes.length()) {
+                        val sub = subTypes.optString(k, "").trim().lowercase(Locale.US)
+                        if (sub.isNotEmpty() && NON_CRYPTO_SUBTYPE_KEYWORDS.any { kw -> sub.contains(kw) }) {
+                            hasNonCryptoSubType = true
+                            break
+                        }
+                    }
+                }
+                val isNonTrading = status.isNotEmpty() && status != "TRADING"
+                val isNonPerpetualFutures = marketMode == MarketMode.FUTURES &&
+                    contractType.isNotEmpty() &&
+                    contractType != "PERPETUAL"
+                val isNonCoinUnderlying = underlyingType.isNotEmpty() && underlyingType != "COIN"
+                val isNonCrypto = isNonCoinUnderlying || hasNonCryptoSubType
+                if (isNonCrypto) {
+                    nonCryptoSymbolsCache.add(rawSym)
+                } else if (underlyingType == "COIN") {
+                    nonCryptoSymbolsCache.remove(rawSym)
+                }
+                val modeInactiveSet = inactiveSymbolsByMode.computeIfAbsent(marketMode) {
+                    ConcurrentHashMap.newKeySet()
+                }
+                if (isNonTrading || isNonPerpetualFutures) {
+                    modeInactiveSet.add(rawSym)
+                } else if (status == "TRADING") {
+                    modeInactiveSet.remove(rawSym)
+                }
+
                 val filters = symObj.optJSONArray("filters") ?: continue
 
                 var lotStep: BigDecimal? = null
@@ -2163,18 +2212,26 @@ class BinanceExchangeStrategy(
         }
     }
 
-    private fun parseTickers(jsonText: String): List<MarketPairTicker> {
+    private fun parseTickers(
+        jsonText: String,
+        marketMode: MarketMode = MarketMode.FUTURES
+    ): List<MarketPairTicker> {
         val trimmed = jsonText.trim()
         if (trimmed.isEmpty() || !trimmed.startsWith("[")) return emptyList()
+        val modeInactive = inactiveSymbolsByMode[marketMode]
         return try {
             val arr = JSONArray(trimmed)
             val list = ArrayList<MarketPairTicker>(256)
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
-                val rawSym = o.optString("symbol", "")
-                if (!rawSym.endsWith("USDT") || rawSym.length <= 4) continue
-                val canonical = toCanonicalSymbol(rawSym)
+                val rawSym = o.optString("symbol", "").trim()
+                val rawUpper = rawSym.uppercase(Locale.US)
+                if (!rawUpper.endsWith("USDT") || rawUpper.length <= 4) continue
+                if (rawUpper in nonCryptoSymbolsCache) continue
+                if (modeInactive != null && rawUpper in modeInactive) continue
+                val canonical = toCanonicalSymbol(rawUpper)
                 if (analysisEngine.isStablecoin(canonical)) continue
+                if (analysisEngine.isNonCryptoStockOrIndex(canonical)) continue
 
                 val price = o.optString("lastPrice", "").toDoubleOrNull() ?: continue
                 val quoteVol = o.optString("quoteVolume", "").toDoubleOrNull() ?: 0.0
@@ -2200,8 +2257,8 @@ class BinanceExchangeStrategy(
                 )
             }
             list.sortedWith(
-                compareBy<MarketPairTicker> { it.capTier }
-                    .thenByDescending { it.volumeUsdt }
+                compareByDescending<MarketPairTicker> { it.volumeUsdt }
+                    .thenBy { it.capTier }
             )
         } catch (t: Throwable) {
             logger.w(FEATURE, LAYER, "Failed parsing Binance 24h tickers array", throwable = t)

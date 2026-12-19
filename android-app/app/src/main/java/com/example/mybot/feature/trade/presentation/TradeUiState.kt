@@ -5,6 +5,7 @@ import com.example.mybot.core.contracts.AccountSummary
 import com.example.mybot.core.contracts.BackgroundSessionSummary
 import com.example.mybot.core.contracts.Candle
 import com.example.mybot.core.contracts.ChartRenderMode
+import com.example.mybot.core.contracts.ExnessQuoteSnapshot
 import com.example.mybot.core.contracts.MarketLimits
 import com.example.mybot.core.contracts.MarketMode
 import com.example.mybot.core.contracts.PositionItem
@@ -36,6 +37,8 @@ data class TradeUiState(
     val tradingViewAllowed: Boolean = true,
     val tradingViewSymbol: String = "BINANCE:BTCUSDT.P",
     val chartMode: ChartRenderMode = ChartRenderMode.BOT_STRUCTURE,
+    val exnessQuote: ExnessQuoteSnapshot? = null,
+    val isExnessLiveFeed: Boolean = false,
     val allocatedCapitalUsd: Double = 0.0,
     val effectiveAvailableUsd: Double = 10000.0
 )
@@ -43,6 +46,7 @@ data class TradeUiState(
 sealed interface TradeUiEvent {
     data class SelectSymbol(val symbol: String) : TradeUiEvent
     data class SelectTimeframe(val timeframe: String) : TradeUiEvent
+    data class SelectManualOrderTimeframe(val timeframe: String) : TradeUiEvent
     data class SelectMarketMode(val mode: MarketMode) : TradeUiEvent
     data class SelectLeverage(val leverage: Int) : TradeUiEvent
     data object RefreshChart : TradeUiEvent

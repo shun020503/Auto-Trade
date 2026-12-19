@@ -6,6 +6,7 @@ import com.example.mybot.core.contracts.AutoBotConfig
 import com.example.mybot.core.contracts.AutoBotStatus
 import com.example.mybot.core.contracts.MarketMode
 import com.example.mybot.core.contracts.TradingPlatform
+import com.example.mybot.feature.autobot.domain.DisciplineSnapshot
 
 data class AutoBotUiState(
     val platform: TradingPlatform = TradingPlatform.BINANCE,
@@ -13,6 +14,7 @@ data class AutoBotUiState(
     val marketMode: MarketMode = MarketMode.FUTURES,
     val status: AutoBotStatus = AutoBotStatus(),
     val account: AccountSummary = AccountSummary(),
+    val discipline: DisciplineSnapshot = DisciplineSnapshot(),
     val isScanning: Boolean = false
 )
 

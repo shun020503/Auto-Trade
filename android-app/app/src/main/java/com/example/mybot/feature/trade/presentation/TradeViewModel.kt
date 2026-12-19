@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 class TradeViewModel(
     private val marketRepository: MarketRepository,
@@ -76,7 +77,7 @@ class TradeViewModel(
     }
 
     private val controls = MutableStateFlow(LocalTradeControls())
-    private var pendingAutoFillSymbol: String? = null
+    private var pendingAutoFillKey: Pair<String, String?>? = null
 
     private val _effects = MutableSharedFlow<TradeUiEffect>(extraBufferCapacity = 12)
     val effects: SharedFlow<TradeUiEffect> = _effects.asSharedFlow()
@@ -114,12 +115,23 @@ class TradeViewModel(
             openMarginUsedUsd = account.marginUsed
         )
         val ticker = m.tickers.firstOrNull { it.symbol.equals(m.session.activeSymbol, ignoreCase = true) }
-        val rec = m.recommendation?.takeIf { it.symbol.equals(m.session.activeSymbol, ignoreCase = true) }
+        val rec = m.recommendation?.takeIf {
+            it.symbol.equals(m.session.activeSymbol, ignoreCase = true) &&
+                it.timeframe.equals(m.session.timeframe, ignoreCase = true)
+        }
         val price = when {
             m.live.price > 0.0 -> m.live.price
             ticker != null && ticker.price > 0.0 -> ticker.price
             rec != null && rec.currentPrice > 0.0 -> rec.currentPrice
             else -> 0.0
+        }
+        val isMt5 = m.session.platform.isMt5
+        val effectiveChartMode = if (isMt5) ChartRenderMode.BOT_STRUCTURE else ctrl.chartMode
+        val isExnessLive = if (isMt5) resolveTradeChartSymbolUseCase.isExnessLiveFeedActive() else false
+        val exnessQuote = if (isMt5) {
+            resolveTradeChartSymbolUseCase.getExnessQuoteSnapshot(m.session.activeSymbol)
+        } else {
+            null
         }
         val tvAllowed = flags.isEnabled(FeatureFlagKey.TRADINGVIEW_WEBVIEW_ENABLED)
         val tvSym = resolveTradeChartSymbolUseCase.toTradingViewSymbol(
@@ -156,7 +168,9 @@ class TradeViewModel(
             marketLimits = limits,
             tradingViewAllowed = tvAllowed,
             tradingViewSymbol = tvSym,
-            chartMode = ctrl.chartMode,
+            chartMode = effectiveChartMode,
+            exnessQuote = exnessQuote,
+            isExnessLiveFeed = isExnessLive,
             allocatedCapitalUsd = budget.allocatedCapUsd,
             effectiveAvailableUsd = budget.effectiveAvailableUsd
         )
@@ -177,12 +191,16 @@ class TradeViewModel(
                     val tier = cmd.tpTier.coerceIn(1, 3)
                     controls.value = controls.value.copy(selectedTpTier = tier)
                     if (cmd.autoFillPlan) {
+                        val activeTf = marketRepository.session.value.timeframe.lowercase(Locale.US)
                         val currentRec = marketRepository.recommendation.value
-                        if (currentRec != null && currentRec.symbol.equals(cmd.symbol, ignoreCase = true)) {
+                        if (currentRec != null &&
+                            currentRec.symbol.equals(cmd.symbol, ignoreCase = true) &&
+                            currentRec.timeframe.equals(activeTf, ignoreCase = true)
+                        ) {
+                            pendingAutoFillKey = null
                             _effects.emit(TradeUiEffect.ApplyPlanToTicket(currentRec, tier))
-                            pendingAutoFillSymbol = null
                         } else {
-                            pendingAutoFillSymbol = cmd.symbol
+                            pendingAutoFillKey = cmd.symbol.uppercase(Locale.US) to null
                         }
                     }
                     navigationBus.consumePendingTradePlan()
@@ -192,10 +210,14 @@ class TradeViewModel(
 
         viewModelScope.launch(exceptionHandler) {
             marketRepository.recommendation.collect { rec ->
-                val target = pendingAutoFillSymbol
-                if (target != null && rec != null && rec.symbol.equals(target, ignoreCase = true)) {
-                    pendingAutoFillSymbol = null
-                    _effects.emit(TradeUiEffect.ApplyPlanToTicket(rec, controls.value.selectedTpTier))
+                val target = pendingAutoFillKey
+                if (target != null && rec != null) {
+                    val symbolMatches = rec.symbol.equals(target.first, ignoreCase = true)
+                    val tfMatches = target.second == null || rec.timeframe.equals(target.second, ignoreCase = true)
+                    if (symbolMatches && tfMatches) {
+                        pendingAutoFillKey = null
+                        _effects.emit(TradeUiEffect.ApplyPlanToTicket(rec, controls.value.selectedTpTier))
+                    }
                 }
             }
         }
@@ -211,14 +233,8 @@ class TradeViewModel(
                     }
                 }
             }
-            is TradeUiEvent.SelectTimeframe -> {
-                viewModelScope.launch(exceptionHandler) {
-                    val res = selectTradingSettingsUseCase(timeframe = event.timeframe)
-                    if (res is AppResult.Failure) {
-                        _effects.emit(TradeUiEffect.ShowMessage(res.error.userMessage, true))
-                    }
-                }
-            }
+            is TradeUiEvent.SelectTimeframe -> handleSelectTimeframe(event.timeframe)
+            is TradeUiEvent.SelectManualOrderTimeframe -> handleSelectTimeframe(event.timeframe)
             is TradeUiEvent.SelectMarketMode -> {
                 viewModelScope.launch(exceptionHandler) {
                     val lev = if (event.mode == MarketMode.SPOT) 1 else null
@@ -246,14 +262,23 @@ class TradeViewModel(
             }
             TradeUiEvent.EnableTradingViewChart -> {
                 featureFlags.setFlag(FeatureFlagKey.TRADINGVIEW_WEBVIEW_ENABLED, true)
-                _effects.tryEmit(
-                    TradeUiEffect.ShowMessage(
-                        "📈 Đã bật lại biểu đồ TradingView trực tiếp.",
-                        false
-                    )
-                )
+                val msg = if (marketRepository.session.value.platform.isMt5) {
+                    "⚡ Đã bật lại biểu đồ Exness MT5 trực tiếp."
+                } else {
+                    "📈 Đã bật lại biểu đồ TradingView trực tiếp."
+                }
+                _effects.tryEmit(TradeUiEffect.ShowMessage(msg, false))
             }
             TradeUiEvent.ToggleChartMode -> {
+                if (marketRepository.session.value.platform.isMt5) {
+                    _effects.tryEmit(
+                        TradeUiEffect.ShowMessage(
+                            "⚡ MetaTrader 5 sử dụng biểu đồ nến trực tiếp từ Exness MT5 API (không dùng TradingView).",
+                            false
+                        )
+                    )
+                    return
+                }
                 val next = if (controls.value.chartMode == ChartRenderMode.BOT_STRUCTURE) {
                     ChartRenderMode.TV_WEB
                 } else {
@@ -262,6 +287,18 @@ class TradeViewModel(
                 controls.value = controls.value.copy(chartMode = next)
             }
             is TradeUiEvent.SetChartMode -> {
+                if (marketRepository.session.value.platform.isMt5 && event.mode == ChartRenderMode.TV_WEB) {
+                    _effects.tryEmit(
+                        TradeUiEffect.ShowMessage(
+                            "⚡ MetaTrader 5 sử dụng biểu đồ nến trực tiếp từ Exness MT5 API (không dùng TradingView).",
+                            false
+                        )
+                    )
+                    if (controls.value.chartMode != ChartRenderMode.BOT_STRUCTURE) {
+                        controls.value = controls.value.copy(chartMode = ChartRenderMode.BOT_STRUCTURE)
+                    }
+                    return
+                }
                 if (controls.value.chartMode != event.mode) {
                     controls.value = controls.value.copy(chartMode = event.mode)
                 }
@@ -269,18 +306,26 @@ class TradeViewModel(
             is TradeUiEvent.SelectTpTier -> {
                 val tier = event.tier.coerceIn(1, 3)
                 controls.value = controls.value.copy(selectedTpTier = tier)
-                marketRepository.recommendation.value?.let { rec ->
-                    _effects.tryEmit(TradeUiEffect.ApplyTpOnlyToTicket(rec, tier))
-                }
+                val sess = marketRepository.session.value
+                marketRepository.recommendation.value
+                    ?.takeIf {
+                        it.symbol.equals(sess.activeSymbol, ignoreCase = true) &&
+                            it.timeframe.equals(sess.timeframe, ignoreCase = true)
+                    }
+                    ?.let { rec ->
+                        _effects.tryEmit(TradeUiEffect.ApplyTpOnlyToTicket(rec, tier))
+                    }
             }
             is TradeUiEvent.PlaceOrder -> {
+                val activeTf = marketRepository.session.value.timeframe.trim().lowercase(Locale.US).ifBlank { "4h" }
                 viewModelScope.launch(exceptionHandler) {
                     val res = placeManualOrderUseCase(
                         side = event.side,
                         amount = event.amount,
                         stopLoss = event.stopLoss,
                         takeProfit = event.takeProfit,
-                        reason = "Đặt lệnh tay (${event.side.id}) trên Quant Android"
+                        reason = "Đặt lệnh tay (${event.side.id} • ${activeTf.uppercase(Locale.US)}) trên Quant Android",
+                        entryTimeframeOverride = activeTf
                     )
                     when (res) {
                         is AppResult.Success -> {
@@ -341,6 +386,45 @@ class TradeViewModel(
             }
             TradeUiEvent.OpenMt5Settings -> {
                 navigationBus.emit(AppNavCommand.OpenSettings(focusPlatform = TradingPlatform.MT5))
+            }
+        }
+    }
+
+    private fun handleSelectTimeframe(rawTimeframe: String) {
+        val tf = rawTimeframe.trim().lowercase(Locale.US).ifBlank { return }
+        val curSess = marketRepository.session.value
+        val curSym = curSess.activeSymbol
+        val curRec = marketRepository.recommendation.value
+
+        if (curSess.timeframe.equals(tf, ignoreCase = true) &&
+            curRec != null &&
+            curRec.symbol.equals(curSym, ignoreCase = true) &&
+            curRec.timeframe.equals(tf, ignoreCase = true)
+        ) {
+            pendingAutoFillKey = null
+            _effects.tryEmit(TradeUiEffect.ApplyPlanToTicket(curRec, controls.value.selectedTpTier))
+            return
+        }
+
+        pendingAutoFillKey = curSym.uppercase(Locale.US) to tf
+        viewModelScope.launch(exceptionHandler) {
+            val res = selectTradingSettingsUseCase(timeframe = tf)
+            if (res is AppResult.Failure) {
+                if (pendingAutoFillKey?.second == tf) {
+                    pendingAutoFillKey = null
+                }
+                _effects.emit(TradeUiEffect.ShowMessage(res.error.userMessage, true))
+            } else {
+                val latestRec = marketRepository.recommendation.value
+                val target = pendingAutoFillKey
+                if (target != null &&
+                    latestRec != null &&
+                    latestRec.symbol.equals(target.first, ignoreCase = true) &&
+                    (target.second == null || latestRec.timeframe.equals(target.second, ignoreCase = true))
+                ) {
+                    pendingAutoFillKey = null
+                    _effects.emit(TradeUiEffect.ApplyPlanToTicket(latestRec, controls.value.selectedTpTier))
+                }
             }
         }
     }

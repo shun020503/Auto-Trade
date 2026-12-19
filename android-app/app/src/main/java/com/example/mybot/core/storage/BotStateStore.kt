@@ -351,6 +351,16 @@ class BotStateStore(
             cfg.minRvol.takeIf { it.isFinite() && it >= 0.0 } ?: AutoBotConfig.DEFAULT_MIN_RVOL
         )
         put("enforceLiquidityFilter", cfg.enforceLiquidityFilter)
+        put("enforcePlaybookGuards", cfg.enforcePlaybookGuards)
+        put("enforceStreakCooldown", cfg.enforceStreakCooldown)
+        put(
+            "dailyProfitTargetPct",
+            cfg.dailyProfitTargetPct.takeIf { it.isFinite() && it >= 0.0 }?.coerceAtMost(100.0) ?: 0.0
+        )
+        put(
+            "dailyMaxLossPct",
+            cfg.dailyMaxLossPct.takeIf { it.isFinite() && it >= 0.0 }?.coerceAtMost(50.0) ?: 0.0
+        )
     }
 
     private fun parseAutoConfig(obj: JSONObject?): AutoBotConfig {
@@ -383,6 +393,18 @@ class BotStateStore(
         } else {
             AutoBotConfig.DEFAULT_MIN_RVOL
         }
+        val rawDailyTarget = obj.optDouble("dailyProfitTargetPct", 0.0)
+        val safeDailyTarget = if (rawDailyTarget.isFinite() && rawDailyTarget >= 0.0) {
+            rawDailyTarget.coerceIn(0.0, 100.0)
+        } else {
+            0.0
+        }
+        val rawDailyMaxLoss = obj.optDouble("dailyMaxLossPct", 0.0)
+        val safeDailyMaxLoss = if (rawDailyMaxLoss.isFinite() && rawDailyMaxLoss >= 0.0) {
+            rawDailyMaxLoss.coerceIn(0.0, 50.0)
+        } else {
+            0.0
+        }
         return AutoBotConfig(
             maxPositions = obj.optInt("maxPositions", 2).coerceIn(1, 20),
             maxCoins = obj.optInt("maxCoins", 40).coerceIn(1, 100),
@@ -396,7 +418,11 @@ class BotStateStore(
             mtfFilterMode = mtfMode,
             minVolume24hUsd = safeMinVol,
             minRvol = safeMinRvol,
-            enforceLiquidityFilter = obj.optBoolean("enforceLiquidityFilter", true)
+            enforceLiquidityFilter = obj.optBoolean("enforceLiquidityFilter", true),
+            enforcePlaybookGuards = obj.optBoolean("enforcePlaybookGuards", true),
+            enforceStreakCooldown = obj.optBoolean("enforceStreakCooldown", true),
+            dailyProfitTargetPct = safeDailyTarget,
+            dailyMaxLossPct = safeDailyMaxLoss
         )
     }
 
@@ -510,6 +536,7 @@ class BotStateStore(
                 put("closeTime", h.closeTime)
                 put("reason", h.reason)
                 put("slHistory", serializeSlHistory(h.slHistory))
+                put("closeTimestampMs", h.closeTimestampMs)
             })
         }
     }
@@ -540,7 +567,8 @@ class BotStateStore(
                     entryTime = o.optString("entryTime", ""),
                     closeTime = o.optString("closeTime", ""),
                     reason = o.optString("reason", ""),
-                    slHistory = parseSlHistory(o.optJSONArray("slHistory"))
+                    slHistory = parseSlHistory(o.optJSONArray("slHistory")),
+                    closeTimestampMs = o.optLong("closeTimestampMs", 0L).coerceAtLeast(0L)
                 )
             )
         }

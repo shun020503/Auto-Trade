@@ -272,6 +272,17 @@ object AdvisorNarrativeGenerator {
         } else {
             ""
         }
+        val pb = rec.playbook
+        val playbookLine = if (pb.summaryVi.isNotBlank()) {
+            val srDetail = if (pb.hardSupport > 0.0 && pb.hardResistance > 0.0) {
+                " Cản cứng: hỗ trợ ${PriceFormatter.formatSmartPrice(pb.hardSupport)} / kháng cự ${PriceFormatter.formatSmartPrice(pb.hardResistance)}."
+            } else {
+                ""
+            }
+            "• Cấu trúc & Price Action chuẩn Playbook (${pb.tradingStyleLabelVi}): ${pb.summaryVi}.$srDetail"
+        } else {
+            ""
+        }
 
         val trendBody = buildString {
             appendLine(leadParagraph)
@@ -283,6 +294,12 @@ object AdvisorNarrativeGenerator {
             }
             if (mtfLine.isNotEmpty()) {
                 appendLine(mtfLine)
+            }
+            if (playbookLine.isNotEmpty()) {
+                appendLine(playbookLine)
+            }
+            for (w in pb.warningsVi) {
+                appendLine("• $w")
             }
             appendLine("• Góc nhìn Dòng Tiền Tổ Chức (ICT): Trong cấu trúc Dealing Range $swingLowStr ~ $swingHighStr, giá đang nằm ở $ictZonePlain. $ictSweepPlain, lực hút thanh khoản (DOL) hướng về $ictDolLabel tại $ictDolStr.")
             append("• Dư địa chạy tiếp: $heatPlainText Tổng hợp 5 trụ cột định lượng đạt ${rec.confluenceScore}/100 (Hạng ${rec.signalGrade}), xác suất đi đúng kịch bản ~${rec.winProbability}%.")
@@ -330,6 +347,16 @@ object AdvisorNarrativeGenerator {
                     appendLine("   • Nhịp 2 (45%): Treo Limit $secondHalfAmt $baseCoin (~$secondHalfMargin $quoteUnit) đón giá $dirWaitWord mốc $pullbackStr.")
                 }
                 appendLine("• Điểm hội tụ ICT: Vùng OTE 0.62–0.79 nằm tại $ictOteLowStr ~ $ictOteHighStr kết hợp $ictFvgText, hướng về bể thanh khoản $ictDolStr.")
+                if (pb.ma200DynamicZoneVi.isNotBlank()) {
+                    appendLine("• ${pb.ma200DynamicZoneVi}.")
+                }
+                if (pb.hasUnfilledGap && pb.gapLow > 0.0 && pb.gapHigh > 0.0) {
+                    val gapType = if (pb.gapDirection == "BULL_GAP") "Gap Tăng" else "Gap Giảm"
+                    appendLine("• $gapType chưa lấp: ${PriceFormatter.formatSmartPrice(pb.gapLow)} ~ ${PriceFormatter.formatSmartPrice(pb.gapHigh)} (coi như cản tĩnh — xóa khi đã lấp).")
+                }
+                if (pb.tradingStyle == "SWING") {
+                    appendLine("• Kỷ luật Vol Swing: Đánh khung lớn bắt buộc đi khối lượng nhỏ hơn Scalp để chịu được rung lắc và gồng hết sóng.")
+                }
                 append("3️⃣ Điểm gãy kịch bản (Tuyệt đối không vào): Nếu giá xuyên thủng thẳng qua mốc bảo hiểm $slStr với lực mạnh thì xu hướng dự kiến đã gãy — đứng ngoài hoàn toàn.")
             }
         }
@@ -361,7 +388,7 @@ object AdvisorNarrativeGenerator {
             appendLine()
             appendLine("⏳ Tình huống 2 — Giá đi ngang hoặc âm nhẹ quanh điểm vào: Trên khung $tfLabel, độ rung lắc tự nhiên mỗi nến của $sym khoảng ±$atrNoiseStr $quoteUnit (~$atrNoisePct%). Việc giá dao động quanh $pullbackStr ~ $priceStr vài nến trước khi chạy là hoàn toàn bình thường — chưa chạm SL $slStr thì không cần hoảng loạn cắt sớm.")
             appendLine()
-            append("🛡️ Tình huống 3 — Thị trường đảo chiều chạm Cắt Lỗ ($slStr): Mốc SL (-${rec.slPct}%) đã có đệm chống quét râu cấu trúc. Nếu chạm mốc này nghĩa là xu hướng đã thực sự đổi chiều; để hệ thống cắt lỗ tự động gọn trong -$maxLossStr $quoteUnit. Tuyệt đối không nới SL ra xa và không nhồi lệnh gồng lỗ!")
+            append("🛡️ Tình huống 3 — Thị trường đảo chiều chạm Cắt Lỗ ($slStr): Mốc SL (-${rec.slPct}%) đã có đệm chống quét râu cấu trúc. Nếu chạm mốc này nghĩa là xu hướng đã thực sự đổi chiều; để hệ thống cắt lỗ tự động gọn trong -$maxLossStr $quoteUnit. Tuyệt đối KHÔNG DCA âm (nhồi lệnh gồng lỗ); nếu có DCA dương khi xu hướng rõ thì Vol DCA phải ≤ Vol lệnh chính, và nghỉ ngắn sau chuỗi thắng/thua liên tiếp để giữ tâm lý vững.")
         }
 
         return AdvisorNarrative(

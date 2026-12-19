@@ -360,6 +360,52 @@ data class ScoredSignal(
     val reasons: List<String> = emptyList()
 )
 
+data class PlaybookAnalysis(
+    val ma7: Double = 0.0,
+    val ma34: Double = 0.0,
+    val ma89: Double = 0.0,
+    val maAlignment: String = "NEUTRAL",
+    val ma200DynamicZoneVi: String = "",
+    val marketStructurePhase: String = "SW_RANGE",
+    val marketStructureLabelVi: String = "",
+    val tradingStyle: String = "SWING",
+    val tradingStyleLabelVi: String = "",
+    val isM1EarlySignalOnly: Boolean = false,
+    val hardSupport: Double = 0.0,
+    val hardSupportTouches: Int = 0,
+    val hardResistance: Double = 0.0,
+    val hardResistanceTouches: Int = 0,
+    val candleSignalType: String = "NONE",
+    val candleSignalLabelVi: String = "",
+    val hasDinosaurVolume: Boolean = false,
+    val volumeConfirmed: Boolean = false,
+    val chartPattern: String = "NONE",
+    val chartPatternLabelVi: String = "",
+    val patternCompleted: Boolean = false,
+    val patternTargetPrice: Double = 0.0,
+    val hasUnfilledGap: Boolean = false,
+    val gapDirection: String = "NONE",
+    val gapLow: Double = 0.0,
+    val gapHigh: Double = 0.0,
+    val fvgGapHtfReliable: Boolean = false,
+    val isMidRangeChop: Boolean = false,
+    val warningsVi: List<String> = emptyList(),
+    val summaryVi: String = ""
+) {
+    fun isFakeBreakTrapFor(side: TradeSide): Boolean = when (side) {
+        TradeSide.LONG -> candleSignalType == "FAKE_BREAK_BULL_TRAP"
+        TradeSide.SHORT -> candleSignalType == "FAKE_BREAK_BEAR_TRAP"
+    }
+}
+
+data class Mt5ConvertedOpenTime(
+    val utcEpochMs: Long,
+    val vnFullText: String,
+    val vnShortText: String,
+    val serverOffsetHours: Int,
+    val hoursAddedToVn: Int
+)
+
 data class TradeRecommendation(
     val symbol: String,
     val timeframe: String,
@@ -430,6 +476,7 @@ data class TradeRecommendation(
     val ict: IctAnalysis = IctAnalysis(),
     val volumeFlow: VolumeFlowAnalysis = VolumeFlowAnalysis(),
     val mtf: MultiTimeframeAnalysis = MultiTimeframeAnalysis(),
+    val playbook: PlaybookAnalysis = PlaybookAnalysis(),
     val reasons: List<String> = emptyList()
 )
 
@@ -510,7 +557,8 @@ data class TradeHistoryItem(
     val entryTime: String,
     val closeTime: String,
     val reason: String,
-    val slHistory: List<StopLossHistoryEntry> = emptyList()
+    val slHistory: List<StopLossHistoryEntry> = emptyList(),
+    val closeTimestampMs: Long = 0L
 )
 
 data class WalletAsset(
@@ -568,7 +616,11 @@ data class AutoBotConfig(
     val mtfFilterMode: MtfFilterMode = MtfFilterMode.STRICT_HTF_ALIGN,
     val minVolume24hUsd: Double = DEFAULT_MIN_VOLUME_24H_USD,
     val minRvol: Double = DEFAULT_MIN_RVOL,
-    val enforceLiquidityFilter: Boolean = true
+    val enforceLiquidityFilter: Boolean = true,
+    val enforcePlaybookGuards: Boolean = true,
+    val enforceStreakCooldown: Boolean = true,
+    val dailyProfitTargetPct: Double = 0.0,
+    val dailyMaxLossPct: Double = 0.0
 ) {
     companion object {
         const val FOLLOW_CHART_TIMEFRAME = "FOLLOW_CHART"
@@ -827,6 +879,15 @@ data class BackgroundSessionSummary(
     val label: String
         get() = "${platform.shortBadge} • ${if (platform.isMt5 && env.isTestnet) "DEMO" else env.id}"
 }
+
+data class ExnessQuoteSnapshot(
+    val symbol: String,
+    val bid: Double,
+    val ask: Double,
+    val spread: Double,
+    val timestampMs: Long = 0L,
+    val isLiveExness: Boolean = false
+)
 
 data class LivePriceState(
     val symbol: String = "BTC/USDT",

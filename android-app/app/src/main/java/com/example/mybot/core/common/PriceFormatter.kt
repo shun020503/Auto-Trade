@@ -142,4 +142,48 @@ object PriceFormatter {
             }
         }
     }
+
+    /**
+     * Exact PIP unit size per trading playbook conventions:
+     * - Gold (`XAU/USD`): 1.0 price = 10 PIPs (`pipSize = 0.1`, 0.01 lot × 10 PIPs = $1)
+     * - Silver (`XAG/USD`) & WTI (`WTI/USD`): `pipSize = 0.01`
+     * - JPY Forex crosses (`USD/JPY`, `EUR/JPY`, `GBP/JPY`): `pipSize = 0.01`
+     * - Standard Forex majors (`EUR/USD`, `GBP/USD`, `AUD/USD`, `USD/CAD`, `USD/CHF`, `NZD/USD`): `pipSize = 0.0001`
+     * - US Indices (`US30`, `NAS100`, `SPX500`) & Crypto CFDs: `pipSize = 1.0`
+     */
+    fun pipSizeFor(symbol: String): Double {
+        val upper = symbol.trim().uppercase(Locale.US)
+        return when {
+            upper == "XAU/USD" || upper.startsWith("XAUUSD") -> 0.1
+            upper == "XAG/USD" || upper.startsWith("XAGUSD") || upper == "WTI/USD" -> 0.01
+            upper.endsWith("/JPY") || (upper.length >= 6 && upper.endsWith("JPY")) -> 0.01
+            upper.startsWith("EUR/") || upper.startsWith("GBP/") || upper.startsWith("AUD/") ||
+                upper.startsWith("NZD/") || upper.startsWith("USD/CAD") || upper.startsWith("USD/CHF") -> 0.0001
+            upper == "US30" || upper == "NAS100" || upper == "SPX500" -> 1.0
+            else -> 0.1
+        }
+    }
+
+    fun priceDeltaToPips(symbol: String, priceDelta: Double): Double {
+        if (!priceDelta.isFinite()) return 0.0
+        val pip = pipSizeFor(symbol)
+        if (!pip.isFinite() || pip <= 0.0) return 0.0
+        val raw = priceDelta / pip
+        return if (raw.isFinite()) round(raw * 10.0) / 10.0 else 0.0
+    }
+
+    fun formatPips(pips: Double, signed: Boolean = true): String {
+        if (!pips.isFinite()) return "-- PIP"
+        val rounded = round(pips * 10.0) / 10.0
+        val absStr = if (abs(rounded - round(rounded)) < 0.05) {
+            String.format(Locale.US, "%.0f", abs(rounded))
+        } else {
+            String.format(Locale.US, "%.1f", abs(rounded))
+        }
+        return when {
+            signed && rounded > 0.05 -> "+$absStr PIP"
+            rounded < -0.05 -> "-$absStr PIP"
+            else -> "0 PIP"
+        }
+    }
 }

@@ -2,6 +2,7 @@ package com.example.mybot.core.ui
 
 import com.example.mybot.core.common.PriceFormatter
 import com.example.mybot.core.contracts.Candle
+import com.example.mybot.core.contracts.ExnessQuoteSnapshot
 import com.example.mybot.core.contracts.PositionItem
 import com.example.mybot.core.contracts.TradeRecommendation
 import com.example.mybot.core.contracts.TradeSide
@@ -62,7 +63,8 @@ object ChartStructureOverlayBuilder {
         candles: List<Candle>,
         livePrice: Double,
         recommendation: TradeRecommendation?,
-        activePosition: PositionItem?
+        activePosition: PositionItem?,
+        exnessQuote: ExnessQuoteSnapshot? = null
     ): String {
         val safeSymbol = symbol.trim().ifBlank { "BTC/USDT" }
         val safeTimeframe = timeframe.trim().ifBlank { "4h" }
@@ -136,8 +138,8 @@ object ChartStructureOverlayBuilder {
 
         val markersArr = buildStructureMarkersJson(normalized, zigZagPoints, recommendation)
         val zonesArr = buildPullbackZonesJson(normalized, recommendation)
-        val priceLinesArr = buildPriceLinesJson(recommendation, activePosition)
-        val hudSummary = buildHudSummary(normalized, recommendation)
+        val priceLinesArr = buildPriceLinesJson(recommendation, activePosition, exnessQuote)
+        val hudSummary = buildHudSummary(normalized, recommendation, exnessQuote)
 
         return JSONObject()
             .put("symbol", safeSymbol)
@@ -164,7 +166,8 @@ object ChartStructureOverlayBuilder {
         candles: List<Candle>,
         livePrice: Double,
         recommendation: TradeRecommendation?,
-        activePosition: PositionItem?
+        activePosition: PositionItem?,
+        exnessQuote: ExnessQuoteSnapshot? = null
     ): String {
         val normalized = normalizeCandles(candles, livePrice)
         val lastBar = normalized.lastOrNull()
@@ -179,8 +182,8 @@ object ChartStructureOverlayBuilder {
         val root = JSONObject()
             .putFinite("livePrice", effectivePrice)
             .put("livePriceText", PriceFormatter.formatSmartPrice(effectivePrice))
-            .put("hudSummary", buildHudSummary(normalized, recommendation))
-            .put("priceLines", buildPriceLinesJson(recommendation, activePosition))
+            .put("hudSummary", buildHudSummary(normalized, recommendation, exnessQuote))
+            .put("priceLines", buildPriceLinesJson(recommendation, activePosition, exnessQuote))
 
         if (lastBar != null) {
             root.put(
@@ -546,7 +549,8 @@ object ChartStructureOverlayBuilder {
 
     private fun buildPriceLinesJson(
         recommendation: TradeRecommendation?,
-        activePosition: PositionItem?
+        activePosition: PositionItem?,
+        exnessQuote: ExnessQuoteSnapshot? = null
     ): JSONArray {
         val arr = JSONArray()
 
@@ -651,14 +655,36 @@ object ChartStructureOverlayBuilder {
             }
         }
 
+        if (exnessQuote != null && exnessQuote.isLiveExness) {
+            val bid = exnessQuote.bid
+            val ask = exnessQuote.ask
+            if (bid.isFinite() && ask.isFinite() && bid > 0.0 && ask > 0.0 && abs(ask - bid) > 0.0) {
+                addLine(
+                    title = "Exness Bid",
+                    price = bid,
+                    color = "#38BDF8",
+                    lineStyle = "dashed",
+                    lineWidth = 1
+                )
+                addLine(
+                    title = "Exness Ask",
+                    price = ask,
+                    color = "#F0B90B",
+                    lineStyle = "dashed",
+                    lineWidth = 1
+                )
+            }
+        }
+
         return arr
     }
 
     fun buildHudSummary(
         bars: List<NormalizedBar>,
-        recommendation: TradeRecommendation?
+        recommendation: TradeRecommendation?,
+        exnessQuote: ExnessQuoteSnapshot? = null
     ): String {
-        if (recommendation != null) {
+        val baseSummary = if (recommendation != null) {
             val parts = mutableListOf<String>()
             val trend = recommendation.trendStatus.ifBlank { recommendation.recommendedSide.id }
             parts.add("Xu hướng: $trend")
@@ -668,26 +694,47 @@ object ChartStructureOverlayBuilder {
             if (recommendation.ict.priceZoneLabel.isNotBlank()) {
                 parts.add(recommendation.ict.priceZoneLabel)
             }
-            return parts.joinToString(" • ")
+            parts.joinToString(" • ")
+        } else {
+            val last = bars.lastOrNull()
+            if (last == null) {
+                "Đang đồng bộ cấu trúc xu hướng & nhịp hồi..."
+            } else {
+                val e21 = last.ema21
+                val e50 = last.ema50
+                val e200 = last.ema200
+                when {
+                    e21.isFinite() && e50.isFinite() && e200.isFinite() &&
+                        e21 > e50 && e50 > e200 && e200 > 0.0 ->
+                        "Xu hướng: Tăng cấu trúc (EMA21 > EMA50 > EMA200)"
+                    e21.isFinite() && e50.isFinite() && e200.isFinite() &&
+                        e21 < e50 && e50 < e200 && e21 > 0.0 ->
+                        "Xu hướng: Giảm cấu trúc (EMA21 < EMA50 < EMA200)"
+                    e21.isFinite() && e50.isFinite() && e21 > e50 && e50 > 0.0 ->
+                        "Xu hướng: Hồi tăng ngắn hạn (EMA21 > EMA50)"
+                    e21.isFinite() && e50.isFinite() && e21 < e50 && e21 > 0.0 ->
+                        "Xu hướng: Hồi giảm ngắn hạn (EMA21 < EMA50)"
+                    else -> "Đang đồng bộ cấu trúc xu hướng & nhịp hồi..."
+                }
+            }
         }
 
-        val last = bars.lastOrNull() ?: return "Đang đồng bộ cấu trúc xu hướng & nhịp hồi..."
-        val e21 = last.ema21
-        val e50 = last.ema50
-        val e200 = last.ema200
-        return when {
-            e21.isFinite() && e50.isFinite() && e200.isFinite() &&
-                e21 > e50 && e50 > e200 && e200 > 0.0 ->
-                "Xu hướng: Tăng cấu trúc (EMA21 > EMA50 > EMA200)"
-            e21.isFinite() && e50.isFinite() && e200.isFinite() &&
-                e21 < e50 && e50 < e200 && e21 > 0.0 ->
-                "Xu hướng: Giảm cấu trúc (EMA21 < EMA50 < EMA200)"
-            e21.isFinite() && e50.isFinite() && e21 > e50 && e50 > 0.0 ->
-                "Xu hướng: Hồi tăng ngắn hạn (EMA21 > EMA50)"
-            e21.isFinite() && e50.isFinite() && e21 < e50 && e21 > 0.0 ->
-                "Xu hướng: Hồi giảm ngắn hạn (EMA21 < EMA50)"
-            else -> "Đang đồng bộ cấu trúc xu hướng & nhịp hồi..."
+        if (exnessQuote != null && exnessQuote.isLiveExness &&
+            exnessQuote.bid.isFinite() && exnessQuote.ask.isFinite() &&
+            exnessQuote.bid > 0.0 && exnessQuote.ask > 0.0
+        ) {
+            val bidTxt = PriceFormatter.formatSmartPrice(exnessQuote.bid)
+            val askTxt = PriceFormatter.formatSmartPrice(exnessQuote.ask)
+            val spreadVal = if (exnessQuote.spread.isFinite() && exnessQuote.spread >= 0.0) {
+                exnessQuote.spread
+            } else {
+                max(0.0, exnessQuote.ask - exnessQuote.bid)
+            }
+            val spreadTxt = if (spreadVal > 0.0) " (Spread ${PriceFormatter.formatSmartPrice(spreadVal)})" else ""
+            return "⚡ Exness Bid $bidTxt / Ask $askTxt$spreadTxt • $baseSummary"
         }
+
+        return baseSummary
     }
 
     private fun JSONObject.putFinite(key: String, value: Double): JSONObject {

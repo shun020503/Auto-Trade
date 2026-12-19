@@ -7,6 +7,7 @@ import com.example.mybot.core.contracts.MarketLimits
 import com.example.mybot.core.contracts.MarketMode
 import com.example.mybot.core.contracts.MtfFilterMode
 import com.example.mybot.core.contracts.PositionItem
+import com.example.mybot.core.contracts.TradeHistoryItem
 import com.example.mybot.core.contracts.TradeRecommendation
 import com.example.mybot.core.contracts.TradeSide
 import com.example.mybot.core.contracts.TradingPlatform
@@ -174,7 +175,9 @@ class AutoTraderEngine(
         limitsProvider: (symbol: String, refPrice: Double) -> MarketLimits,
         cooldownBySymbol: Map<String, Long> = emptyMap(),
         nowMs: Long = System.currentTimeMillis(),
-        autoEnabled: Boolean = true
+        autoEnabled: Boolean = true,
+        recentHistory: List<TradeHistoryItem> = emptyList(),
+        liveSpreadBySymbol: Map<String, Double> = emptyMap()
     ): AutoEvaluationResult {
         if (scannerResults.isEmpty()) {
             return AutoEvaluationResult(
@@ -229,6 +232,12 @@ class AutoTraderEngine(
         )
         val effectiveEquity = capitalBudget.effectiveEquityUsd
         var remainingBalance = capitalBudget.effectiveAvailableUsd
+        val discipline = TradingDisciplineGuard.evaluate(
+            history = recentHistory,
+            config = config,
+            effectiveEquityUsd = effectiveEquity,
+            nowMs = nowMs
+        )
         val topCandidatesList = ArrayList<AutoCandidate>(MAX_TOP_CANDIDATES)
         val orders = mutableListOf<AutoOrderDecision>()
 
@@ -238,12 +247,20 @@ class AutoTraderEngine(
             val lastClosed = cooldownBySymbol[normSym] ?: cooldownBySymbol[rec.symbol.uppercase(Locale.US)] ?: 0L
             val effectiveCooldownMs = cooldownMsForTimeframe(rec.timeframe)
             val enforceCryptoLiquidity = config.enforceLiquidityFilter && !platform.isMt5 && allowedSet.isEmpty()
+            val liveSpread = liveSpreadBySymbol[normSym] ?: liveSpreadBySymbol[rec.symbol.uppercase(Locale.US)] ?: 0.0
+            val spreadWarn = if (config.enforcePlaybookGuards && liveSpread > 0.0) {
+                TradingDisciplineGuard.checkSpreadTooWide(normSym, liveSpread, rec.atr)
+            } else {
+                null
+            }
 
             val skipReason = when {
+                discipline.isPaused ->
+                    discipline.pauseReasonVi
                 allowedSet.isNotEmpty() && normSym !in allowedSet ->
                     "Ngoài danh sách cặp cho phép"
                 normSym in openSymbols ->
-                    "Đang có lệnh mở trên $normSym"
+                    "Đang có lệnh mở trên $normSym (Chặn DCA âm / trùng cặp)"
                 base in openBases ->
                     "Anti-Overlap: Đã có lệnh cùng tài sản gốc ($base)"
                 lastClosed > 0L && (nowMs - lastClosed) < effectiveCooldownMs ->
@@ -252,6 +269,19 @@ class AutoTraderEngine(
                     } else {
                         "Đang hồi chiêu 5 phút sau khi đóng lệnh"
                     }
+                spreadWarn != null ->
+                    spreadWarn
+                config.enforcePlaybookGuards &&
+                    rec.playbook.isM1EarlySignalOnly &&
+                    rec.mtf.htfAlignment != "ALIGNED" ->
+                    "Playbook M1: Khung 1M chỉ xem dấu hiệu sớm — yêu cầu đồng pha khung lớn"
+                config.enforcePlaybookGuards &&
+                    rec.playbook.isFakeBreakTrapFor(rec.recommendedSide) ->
+                    "Playbook Cản: Bẫy phá giả (Fake Break / Trap) tại cản cứng"
+                config.enforcePlaybookGuards &&
+                    rec.playbook.chartPattern == "BROADENING_LOA" &&
+                    !rec.playbook.patternCompleted ->
+                    "Playbook Mẫu hình Loa (biên mở rộng) — đứng ngoài chờ break xác nhận"
                 enforceCryptoLiquidity &&
                     rec.volumeUsdt > 0.0 &&
                     config.minVolume24hUsd > 0.0 &&
@@ -375,6 +405,7 @@ class AutoTraderEngine(
 
         val decisionSummary = when {
             !autoEnabled -> "Auto Bot đang TẮT (Chế độ đánh tay)"
+            discipline.isPaused -> discipline.pauseReasonVi
             orders.isNotEmpty() -> {
                 val names = orders.joinToString(", ") { "${it.recommendation.recommendedSide.id} ${it.recommendation.symbol}" }
                 "AutoBot chọn mở ${orders.size} lệnh: $names"

@@ -2,6 +2,8 @@ package com.example.mybot.feature.trade.domain
 
 import com.example.mybot.core.common.AppResult
 import com.example.mybot.core.contracts.AnalysisEnginePort
+import com.example.mybot.core.contracts.ExchangeStrategyRegistry
+import com.example.mybot.core.contracts.ExnessQuoteSnapshot
 import com.example.mybot.core.contracts.MarketLimits
 import com.example.mybot.core.contracts.MarketMode
 import com.example.mybot.core.contracts.MarketRepository
@@ -41,14 +43,16 @@ class PlaceManualOrderUseCase(
         stopLoss: Double,
         takeProfit: Double,
         priceOverride: Double = 0.0,
-        reason: String = "Đặt lệnh tay trên Android"
+        reason: String = "Đặt lệnh tay trên Android",
+        entryTimeframeOverride: String? = null
     ): AppResult<PositionItem> = portfolioRepository.openPosition(
         side = side,
         amount = amount,
         stopLoss = stopLoss,
         takeProfit = takeProfit,
         priceOverride = priceOverride,
-        reason = reason
+        reason = reason,
+        entryTimeframeOverride = entryTimeframeOverride
     )
 }
 
@@ -67,7 +71,8 @@ class ManageTradePositionUseCase(
 
 class ResolveTradeChartSymbolUseCase(
     private val analysisEngine: AnalysisEnginePort,
-    private val marketRepository: MarketRepository
+    private val marketRepository: MarketRepository,
+    private val exchangeStrategyRegistry: ExchangeStrategyRegistry? = null
 ) {
     fun toTradingViewSymbol(
         symbol: String,
@@ -77,4 +82,10 @@ class ResolveTradeChartSymbolUseCase(
 
     fun getMarketLimits(symbol: String, refPrice: Double, mode: MarketMode): MarketLimits =
         marketRepository.getMarketLimits(symbol, refPrice, mode)
+
+    fun isExnessLiveFeedActive(): Boolean =
+        exchangeStrategyRegistry?.get(TradingPlatform.MT5)?.isExnessLiveFeedActive() == true
+
+    fun getExnessQuoteSnapshot(symbol: String): ExnessQuoteSnapshot? =
+        exchangeStrategyRegistry?.get(TradingPlatform.MT5)?.getExnessQuoteSnapshot(symbol)
 }

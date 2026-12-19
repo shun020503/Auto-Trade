@@ -60,6 +60,8 @@ class AutoBotFragment : Fragment() {
     private var selectedMinVolume24hUsd: Double = AutoBotConfig.DEFAULT_MIN_VOLUME_24H_USD
     private var selectedMinRvol: Double = AutoBotConfig.DEFAULT_MIN_RVOL
     private var selectedEnforceLiquidity: Boolean = true
+    private var selectedEnforcePlaybookGuards: Boolean = true
+    private var selectedEnforceStreakCooldown: Boolean = true
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -114,7 +116,9 @@ class AutoBotFragment : Fragment() {
             b.etAutoCapitalPct.hasFocus() ||
             b.etAutoRiskPct.hasFocus() ||
             b.etAutoMinScore.hasFocus() ||
-            b.etAutoMinWin.hasFocus()
+            b.etAutoMinWin.hasFocus() ||
+            b.etAutoDailyTargetPct.hasFocus() ||
+            b.etAutoDailyMaxLossPct.hasFocus()
     }
 
     private fun setupPresetsAndInputs() {
@@ -183,6 +187,8 @@ class AutoBotFragment : Fragment() {
         binding.etAutoRiskPct.addTextChangedListener(sizingWatcher)
         binding.etAutoMaxCoins.addTextChangedListener(dirtyOnlyWatcher)
         binding.etAutoAllowedSymbols.addTextChangedListener(dirtyOnlyWatcher)
+        binding.etAutoDailyTargetPct.addTextChangedListener(dirtyOnlyWatcher)
+        binding.etAutoDailyMaxLossPct.addTextChangedListener(dirtyOnlyWatcher)
         binding.etAutoMinScore.addTextChangedListener(minScoreWatcher)
         binding.etAutoMinWin.addTextChangedListener(minWinWatcher)
 
@@ -286,6 +292,16 @@ class AutoBotFragment : Fragment() {
             selectedEnforceLiquidity = false
             userEditedForm = true
             syncLiquidityFilterUi()
+        }
+        binding.chipPlaybookGuards.setOnClickListener {
+            selectedEnforcePlaybookGuards = !selectedEnforcePlaybookGuards
+            userEditedForm = true
+            syncDisciplineChipsUi()
+        }
+        binding.chipStreakCooldown.setOnClickListener {
+            selectedEnforceStreakCooldown = !selectedEnforceStreakCooldown
+            userEditedForm = true
+            syncDisciplineChipsUi()
         }
     }
 
@@ -410,6 +426,10 @@ class AutoBotFragment : Fragment() {
         val minWin = (binding.etAutoMinWin.text?.toString()?.trim()?.toIntOrNull() ?: 68).coerceIn(45, 95)
         val allocatedCap = (UiExtensions.parseDecimalAmount(binding.etAutoAllocatedCapital.text?.toString()) ?: 0.0)
             .coerceIn(0.0, 100_000_000.0)
+        val dailyTargetPct = (UiExtensions.parseDecimalAmount(binding.etAutoDailyTargetPct.text?.toString()) ?: 0.0)
+            .coerceIn(0.0, 100.0)
+        val dailyMaxLossPct = (UiExtensions.parseDecimalAmount(binding.etAutoDailyMaxLossPct.text?.toString()) ?: 0.0)
+            .coerceIn(0.0, 50.0)
 
         val allowed = binding.etAutoAllowedSymbols.text?.toString().orEmpty()
             .split(",", ";", "\n", " ")
@@ -430,7 +450,11 @@ class AutoBotFragment : Fragment() {
             mtfFilterMode = selectedMtfFilterMode,
             minVolume24hUsd = selectedMinVolume24hUsd.coerceIn(0.0, 10_000_000_000.0),
             minRvol = selectedMinRvol.coerceIn(0.0, 10.0),
-            enforceLiquidityFilter = selectedEnforceLiquidity
+            enforceLiquidityFilter = selectedEnforceLiquidity,
+            enforcePlaybookGuards = selectedEnforcePlaybookGuards,
+            enforceStreakCooldown = selectedEnforceStreakCooldown,
+            dailyProfitTargetPct = dailyTargetPct,
+            dailyMaxLossPct = dailyMaxLossPct
         )
     }
 
@@ -469,6 +493,14 @@ class AutoBotFragment : Fragment() {
                 selectedMinRvol = cfg.minRvol.takeIf { it.isFinite() && it >= 0.0 }
                     ?: AutoBotConfig.DEFAULT_MIN_RVOL
                 selectedEnforceLiquidity = cfg.enforceLiquidityFilter
+                selectedEnforcePlaybookGuards = cfg.enforcePlaybookGuards
+                selectedEnforceStreakCooldown = cfg.enforceStreakCooldown
+                binding.etAutoDailyTargetPct.setText(
+                    if (cfg.dailyProfitTargetPct > 0.0) formatCleanAmount(cfg.dailyProfitTargetPct) else ""
+                )
+                binding.etAutoDailyMaxLossPct.setText(
+                    if (cfg.dailyMaxLossPct > 0.0) formatCleanAmount(cfg.dailyMaxLossPct) else ""
+                )
             } finally {
                 isProgrammaticFormUpdate = false
             }
@@ -525,6 +557,8 @@ class AutoBotFragment : Fragment() {
         syncBotTimeframeUi()
         syncMtfFilterUi()
         syncLiquidityFilterUi()
+        syncDisciplineChipsUi()
+        renderDisciplineSummary(state)
         updateFilterThresholdHint()
 
         val cands = if (status.topCandidates.size <= 8) status.topCandidates else status.topCandidates.take(8)
@@ -703,6 +737,37 @@ class AutoBotFragment : Fragment() {
         }
     }
 
+    private fun syncDisciplineChipsUi() {
+        val b = _binding ?: return
+        UiExtensions.applySelectablePill(b.chipPlaybookGuards, selectedEnforcePlaybookGuards)
+        UiExtensions.applySelectablePill(b.chipStreakCooldown, selectedEnforceStreakCooldown)
+    }
+
+    private fun renderDisciplineSummary(state: AutoBotUiState) {
+        val b = _binding ?: return
+        val ctx = context ?: return
+        val d = state.discipline
+        val quote = state.account.quoteCurrency.ifBlank { "USDT" }
+        val dayStr = PriceFormatter.formatUsdt(d.todayPnlUsd, signed = true)
+        val wkStr = PriceFormatter.formatUsdt(d.weekPnlUsd, signed = true)
+        val moStr = PriceFormatter.formatUsdt(d.monthPnlUsd, signed = true)
+        val statusPart = when {
+            d.isPaused -> d.pauseReasonVi
+            d.consecutiveLosses >= 2 -> "⚠️ Chuỗi thua: ${d.consecutiveLosses} lệnh"
+            d.consecutiveWins >= 2 -> "🔥 Chuỗi thắng: ${d.consecutiveWins} lệnh"
+            else -> "Chuỗi: Ổn định"
+        }
+        b.tvAutoDisciplineSummary.text =
+            "📅 Ngày: $dayStr • Tuần: $wkStr • Tháng: $moStr $quote | $statusPart"
+        val colorRes = when {
+            d.isPaused && d.todayPnlUsd < 0.0 -> R.color.bear_red
+            d.isPaused -> R.color.binance_gold
+            d.todayPnlUsd > 0.0 -> R.color.bull_green
+            else -> R.color.text_secondary
+        }
+        b.tvAutoDisciplineSummary.setTextColor(ContextCompat.getColor(ctx, colorRes))
+    }
+
     private fun formatCleanAmount(value: Double): String {
         if (!value.isFinite() || value <= 0.0) return ""
         val asLong = value.toLong()
@@ -726,6 +791,8 @@ class AutoBotFragment : Fragment() {
         selectedMinVolume24hUsd = AutoBotConfig.DEFAULT_MIN_VOLUME_24H_USD
         selectedMinRvol = AutoBotConfig.DEFAULT_MIN_RVOL
         selectedEnforceLiquidity = true
+        selectedEnforcePlaybookGuards = true
+        selectedEnforceStreakCooldown = true
         _binding = null
         super.onDestroyView()
     }

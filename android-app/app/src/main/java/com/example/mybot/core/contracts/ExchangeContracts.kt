@@ -132,6 +132,8 @@ interface ExchangeStrategy : MarketDataPort, AccountSyncPort, OrderExecutionPort
     fun configureLiveFeedBridge(bridgeUrl: String, exnessSuffix: String = "m") {}
 
     fun isExnessLiveFeedActive(): Boolean = false
+
+    fun getExnessQuoteSnapshot(symbol: String): ExnessQuoteSnapshot? = null
 }
 
 interface ExchangeStrategyRegistry {

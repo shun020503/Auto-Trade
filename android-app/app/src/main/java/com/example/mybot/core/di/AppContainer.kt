@@ -196,7 +196,8 @@ class AppContainer(
         featureFlags = featureFlags,
         navigationBus = navigationBus,
         dispatchers = dispatchers,
-        logger = logger
+        logger = logger,
+        strategyRegistry = exchangeStrategyRegistry
     )
     val autoBotRepository: AutoBotRepository = autoBotRepoImpl
 
@@ -208,7 +209,9 @@ class AppContainer(
     val selectTradingSettingsUseCase by lazy { SelectTradingSettingsUseCase(marketRepository) }
     val placeManualOrderUseCase by lazy { PlaceManualOrderUseCase(portfolioRepository) }
     val manageTradePositionUseCase by lazy { ManageTradePositionUseCase(portfolioRepository) }
-    val resolveTradeChartSymbolUseCase by lazy { ResolveTradeChartSymbolUseCase(analysisEngine, marketRepository) }
+    val resolveTradeChartSymbolUseCase by lazy {
+        ResolveTradeChartSymbolUseCase(analysisEngine, marketRepository, exchangeStrategyRegistry)
+    }
 
     val refreshAdvisorAnalysisUseCase by lazy { RefreshAdvisorAnalysisUseCase(marketRepository) }
     val applyAdvisorPlanToTradeUseCase by lazy { ApplyAdvisorPlanToTradeUseCase(marketRepository, navigationBus) }

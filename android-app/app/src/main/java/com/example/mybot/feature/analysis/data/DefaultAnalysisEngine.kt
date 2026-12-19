@@ -6,6 +6,7 @@ import com.example.mybot.core.contracts.Candle
 import com.example.mybot.core.contracts.MarketLimits
 import com.example.mybot.core.contracts.MarketMode
 import com.example.mybot.core.contracts.MarketPairTicker
+import com.example.mybot.core.contracts.Mt5ConvertedOpenTime
 import com.example.mybot.core.contracts.MultiTimeframeAnalysis
 import com.example.mybot.core.contracts.PositionItem
 import com.example.mybot.core.contracts.TradeRecommendation
@@ -17,7 +18,9 @@ import com.example.mybot.feature.analysis.domain.AdvisorNarrativeGenerator
 import com.example.mybot.feature.analysis.domain.IndicatorCalculator
 import com.example.mybot.feature.analysis.domain.MarketCapRanker
 import com.example.mybot.feature.analysis.domain.Mt5SymbolMapper
+import com.example.mybot.feature.analysis.domain.Mt5TimeConverter
 import com.example.mybot.feature.analysis.domain.MultiTimeframeAnalyzer
+import com.example.mybot.feature.analysis.domain.PlaybookPriceActionAnalyzer
 import com.example.mybot.feature.analysis.domain.QuantitativeSignalScorer
 import com.example.mybot.feature.analysis.domain.StructureTrailingStopEngine
 import com.example.mybot.feature.analysis.domain.TradePlanBuilder
@@ -86,15 +89,21 @@ class DefaultAnalysisEngine : AnalysisEnginePort {
             quoteVolume24hUsd = resolvedQuoteVol,
             isLotUnit = limits.isLotUnit
         )
+        val playbook = PlaybookPriceActionAnalyzer.analyze(
+            timeframe = timeframe,
+            candles = enriched,
+            snap = snap
+        )
         val withTicker = if (ticker == null) {
-            rawRec.copy(volumeFlow = volumeFlow)
+            rawRec.copy(volumeFlow = volumeFlow, playbook = playbook)
         } else {
             rawRec.copy(
                 change24h = ticker.change24h,
                 volumeUsdt = ticker.volumeUsdt,
                 capTier = if (rawRec.capTier == 4 && ticker.capTier < 4) ticker.capTier else rawRec.capTier,
                 capTierLabel = if (rawRec.capTier == 4 && ticker.capTier < 4) ticker.capTierLabel else rawRec.capTierLabel,
-                volumeFlow = volumeFlow
+                volumeFlow = volumeFlow,
+                playbook = playbook
             )
         }
         return MarketCapRanker.attachRank(withTicker)
@@ -110,6 +119,9 @@ class DefaultAnalysisEngine : AnalysisEnginePort {
 
     override fun isStablecoin(symbol: String): Boolean =
         MarketCapRanker.isStablecoin(symbol)
+
+    override fun isNonCryptoStockOrIndex(symbol: String): Boolean =
+        MarketCapRanker.isNonCryptoStockOrIndex(symbol)
 
     override fun rankAutoScore(rec: TradeRecommendation): Double =
         MarketCapRanker.rankAutoScore(rec)
@@ -178,4 +190,13 @@ class DefaultAnalysisEngine : AnalysisEnginePort {
 
     override fun resolveHigherTimeframes(executionTimeframe: String): List<String> =
         MultiTimeframeAnalyzer.resolveHigherTimeframes(executionTimeframe)
+
+    override fun convertMt5OpenTimeToVn(
+        rawMt5Time: String,
+        serverOffsetOverride: Int?
+    ): Mt5ConvertedOpenTime? =
+        Mt5TimeConverter.convertMt5OpenTimeStringToVn(rawMt5Time, serverOffsetOverride)
+
+    override fun formatVietnamTime(utcEpochMs: Long, pattern: String): String =
+        Mt5TimeConverter.formatVietnamTime(utcEpochMs, pattern)
 }

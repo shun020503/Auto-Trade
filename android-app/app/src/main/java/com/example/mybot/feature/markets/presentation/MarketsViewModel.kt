@@ -8,6 +8,7 @@ import com.example.mybot.core.contracts.MarketPairTicker
 import com.example.mybot.core.contracts.MarketRepository
 import com.example.mybot.core.contracts.TradeRecommendation
 import com.example.mybot.core.contracts.TradeSide
+import com.example.mybot.core.contracts.TradingPlatform
 import com.example.mybot.core.contracts.TradingSessionState
 import com.example.mybot.core.logging.AppLogger
 import com.example.mybot.feature.markets.domain.OpenSymbolTradeUseCase
@@ -91,7 +92,11 @@ class MarketsViewModel(
                 }
             }
             val comparator = when (filter.marketFilter) {
-                0 -> TICKER_POPULAR_COMPARATOR
+                0 -> if (snap.session.platform == TradingPlatform.BINANCE) {
+                    TICKER_BINANCE_LIQUIDITY_COMPARATOR
+                } else {
+                    TICKER_POPULAR_COMPARATOR
+                }
                 1 -> TICKER_VOLUME_DESC_COMPARATOR
                 2 -> TICKER_CHANGE_DESC_COMPARATOR
                 else -> TICKER_CHANGE_ASC_COMPARATOR
@@ -207,6 +212,8 @@ class MarketsViewModel(
 
         private val TICKER_POPULAR_COMPARATOR: Comparator<MarketPairTicker> =
             compareBy<MarketPairTicker> { it.capTier }.thenByDescending { it.volumeUsdt }
+        private val TICKER_BINANCE_LIQUIDITY_COMPARATOR: Comparator<MarketPairTicker> =
+            compareByDescending<MarketPairTicker> { it.volumeUsdt }.thenBy { it.capTier }
         private val TICKER_VOLUME_DESC_COMPARATOR: Comparator<MarketPairTicker> =
             compareByDescending { it.volumeUsdt }
         private val TICKER_CHANGE_DESC_COMPARATOR: Comparator<MarketPairTicker> =
