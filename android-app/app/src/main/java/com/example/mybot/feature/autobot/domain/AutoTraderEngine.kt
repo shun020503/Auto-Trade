@@ -1,0 +1,397 @@
+package com.example.mybot.feature.autobot.domain
+
+import com.example.mybot.core.contracts.AnalysisEnginePort
+import com.example.mybot.core.contracts.AutoBotConfig
+import com.example.mybot.core.contracts.AutoCandidate
+import com.example.mybot.core.contracts.MarketLimits
+import com.example.mybot.core.contracts.MarketMode
+import com.example.mybot.core.contracts.MtfFilterMode
+import com.example.mybot.core.contracts.PositionItem
+import com.example.mybot.core.contracts.TradeRecommendation
+import com.example.mybot.core.contracts.TradeSide
+import com.example.mybot.core.contracts.TradingPlatform
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.round
+
+data class AutoOrderDecision(
+    val recommendation: TradeRecommendation,
+    val amount: Double,
+    val entryPrice: Double,
+    val stopLoss: Double,
+    val takeProfit: Double,
+    val tp1Price: Double,
+    val tp3Price: Double,
+    val marginRequired: Double,
+    val reason: String
+)
+
+data class AutoEvaluationResult(
+    val ordersToOpen: List<AutoOrderDecision>,
+    val topCandidates: List<AutoCandidate>,
+    val lastDecision: String
+)
+
+/**
+ * Pure-Kotlin Autonomous Quantitative Auto-Trader Engine enforcing:
+ * - Dual-Cap Risk Sizing: `min(riskAmt, capAmt)` using exact `valuePerPoint` & `marginPerUnit`
+ * - Anti-Overlap Base-Asset Guard (e.g. blocks BTC/USD when BTC/USDT is already open)
+ * - Anti-FOMO Guard (skips overextended setups far from EMA21)
+ * - SPOT No-Downtrend & No-SHORT Guard
+ * - 5-minute per-symbol post-close cooldown
+ */
+class AutoTraderEngine(
+    private val analysisEngine: AnalysisEnginePort
+) {
+
+    companion object {
+        const val SYMBOL_COOLDOWN_MS = 5L * 60L * 1000L
+        const val SCALP_COOLDOWN_MS = 2L * 60L * 1000L
+        private const val MAX_TOP_CANDIDATES = 8
+        private val QUOTE_SUFFIXES = arrayOf("USDT", "USDC", "BUSD", "FDUSD", "USD")
+        private val CANDIDATE_RANK_COMPARATOR: Comparator<TradeRecommendation> =
+            compareByDescending<TradeRecommendation> { it.autoRankScore }
+                .thenByDescending { it.confluenceScore }
+                .thenByDescending { it.winProbability }
+
+        fun cooldownMsForTimeframe(timeframe: String): Long =
+            when (timeframe.trim().lowercase(Locale.US)) {
+                "1m", "3m", "5m" -> SCALP_COOLDOWN_MS
+                else -> SYMBOL_COOLDOWN_MS
+            }
+
+        private fun formatCompactM(usd: Double): String {
+            if (!usd.isFinite() || usd <= 0.0) return "0M"
+            return when {
+                usd >= 1_000_000_000.0 -> String.format(Locale.US, "%.2fB", usd / 1_000_000_000.0)
+                usd >= 1_000_000.0 -> String.format(Locale.US, "%.1fM", usd / 1_000_000.0)
+                usd >= 1_000.0 -> String.format(Locale.US, "%.0fK", usd / 1_000.0)
+                else -> String.format(Locale.US, "%.0f", usd)
+            }
+        }
+
+        fun winProbabilityForScore(score: Int): Int =
+            round((42.0 + score * 0.48).coerceIn(45.0, 89.0)).toInt()
+
+        fun scoreForWinProbability(winPct: Int): Int =
+            floor(((winPct - 42.0) / 0.48).coerceIn(15.0, 98.0)).toInt()
+
+        fun extractBaseAsset(symbol: String): String {
+            val clean = symbol.trim().uppercase(Locale.US)
+            if (clean.contains("/")) {
+                return clean.substringBefore("/").trim()
+            }
+            for (quote in QUOTE_SUFFIXES) {
+                if (clean.endsWith(quote) && clean.length > quote.length) {
+                    return clean.dropLast(quote.length)
+                }
+            }
+            return clean
+        }
+
+        /**
+         * Computes Dual-Cap position size: `amount = min(riskAmt, capAmt)`.
+         * Returns `Pair(amount, marginRequired)` (`0.0 to 0.0` if below exchange minimum or insufficient balance).
+         */
+        fun computeDualCapAmount(
+            totalEquityUsd: Double,
+            availableBalanceUsd: Double,
+            entryPrice: Double,
+            stopLoss: Double,
+            leverage: Int,
+            marketMode: MarketMode,
+            limits: MarketLimits,
+            riskPerTradePct: Double,
+            capitalPerTradePct: Double
+        ): Pair<Double, Double> {
+            if (totalEquityUsd <= 0.0 || availableBalanceUsd <= 0.0 || entryPrice <= 0.0 || stopLoss <= 0.0) {
+                return 0.0 to 0.0
+            }
+            val slDist = abs(entryPrice - stopLoss)
+            if (slDist <= 1e-12) return 0.0 to 0.0
+
+            val effLev = if (marketMode == MarketMode.SPOT) 1 else leverage.coerceIn(1, 100)
+            val contractSize = limits.contractSize.takeIf { it.isFinite() && it > 0.0 } ?: 1.0
+            val vpp = limits.valuePerPoint.takeIf { it.isFinite() && it > 0.0 } ?: contractSize
+            val marginPerUnit = limits.marginPerUnit.takeIf { it.isFinite() && it > 0.0 }
+                ?: (entryPrice * contractSize)
+
+            val maxRiskUsd = totalEquityUsd * (riskPerTradePct.coerceIn(0.1, 20.0) / 100.0)
+            val lossPerUnit = slDist * vpp
+            val riskAmt = if (lossPerUnit > 1e-12) maxRiskUsd / lossPerUnit else 0.0
+
+            val maxMarginUsd = min(
+                availableBalanceUsd * 0.98,
+                totalEquityUsd * (capitalPerTradePct.coerceIn(1.0, 95.0) / 100.0)
+            )
+            val capAmt = if (marginPerUnit > 1e-12) (maxMarginUsd * effLev) / marginPerUnit else 0.0
+
+            val rawAmt = min(riskAmt, capAmt)
+            if (!rawAmt.isFinite() || rawAmt <= 0.0) return 0.0 to 0.0
+
+            val sizedAmt = floorAmountToStep(rawAmt, limits.isLotUnit)
+            if (sizedAmt < limits.minAmount) return 0.0 to 0.0
+
+            val notional = sizedAmt * marginPerUnit
+            val marginReq = notional / effLev
+            if (!limits.isLotUnit && notional < limits.minCost) return 0.0 to 0.0
+            if (marginReq > availableBalanceUsd + 1e-6) return 0.0 to 0.0
+
+            return sizedAmt to marginReq
+        }
+
+        private fun floorAmountToStep(raw: Double, isLotUnit: Boolean): Double {
+            if (!raw.isFinite() || raw <= 0.0) return 0.0
+            if (isLotUnit) {
+                return floor(raw * 100.0 + 1e-9) / 100.0
+            }
+            val decimals = when {
+                raw >= 100.0 -> 2
+                raw >= 1.0 -> 3
+                raw >= 0.01 -> 4
+                else -> 5
+            }
+            val factor = 10.0.pow(decimals)
+            return floor(raw * factor + 1e-9) / factor
+        }
+    }
+
+    fun normalizeSymbolForPlatform(raw: String, platform: TradingPlatform): String =
+        analysisEngine.normalizeSymbol(raw, platform)
+
+    fun evaluate(
+        scannerResults: List<TradeRecommendation>,
+        openPositions: List<PositionItem>,
+        config: AutoBotConfig,
+        platform: TradingPlatform,
+        marketMode: MarketMode,
+        leverage: Int,
+        totalEquityUsd: Double,
+        availableBalanceUsd: Double,
+        limitsProvider: (symbol: String, refPrice: Double) -> MarketLimits,
+        cooldownBySymbol: Map<String, Long> = emptyMap(),
+        nowMs: Long = System.currentTimeMillis(),
+        autoEnabled: Boolean = true
+    ): AutoEvaluationResult {
+        if (scannerResults.isEmpty()) {
+            return AutoEvaluationResult(
+                ordersToOpen = emptyList(),
+                topCandidates = emptyList(),
+                lastDecision = if (autoEnabled) {
+                    "Chưa có dữ liệu quét thị trường để chọn kèo"
+                } else {
+                    "Auto Bot đang TẮT (Chế độ đánh tay)"
+                }
+            )
+        }
+
+        val allowedSet: Set<String> = if (config.allowedSymbols.isEmpty()) {
+            emptySet()
+        } else {
+            HashSet<String>(config.allowedSymbols.size).apply {
+                for (raw in config.allowedSymbols) {
+                    val norm = normalizeSymbolForPlatform(raw, platform)
+                    if (norm.isNotBlank()) add(norm)
+                }
+            }
+        }
+
+        val ranked = ArrayList<TradeRecommendation>(scannerResults.size)
+        for (rec in scannerResults) {
+            ranked.add(
+                if (rec.autoRankScore > 0.0) rec
+                else rec.copy(autoRankScore = analysisEngine.rankAutoScore(rec))
+            )
+        }
+        ranked.sortWith(CANDIDATE_RANK_COMPARATOR)
+        val maxCoins = config.maxCoins.coerceAtLeast(1)
+        if (allowedSet.isEmpty() && ranked.size > maxCoins) {
+            ranked.subList(maxCoins, ranked.size).clear()
+        }
+
+        val openBases = HashSet<String>(openPositions.size + 4)
+        val openSymbols = HashSet<String>(openPositions.size + 4)
+        for (pos in openPositions) {
+            openBases.add(extractBaseAsset(pos.symbol))
+            openSymbols.add(normalizeSymbolForPlatform(pos.symbol, platform))
+        }
+        val slotsRemaining = (config.maxPositions.coerceAtLeast(1) - openPositions.size).coerceAtLeast(0)
+        val openMarginUsed = openPositions.sumOf {
+            if (it.marginUsed.isFinite() && it.marginUsed > 0.0) it.marginUsed else 0.0
+        }
+        val capitalBudget = config.resolveCapitalBudget(
+            walletEquityUsd = totalEquityUsd,
+            walletAvailableUsd = availableBalanceUsd,
+            openMarginUsedUsd = openMarginUsed
+        )
+        val effectiveEquity = capitalBudget.effectiveEquityUsd
+        var remainingBalance = capitalBudget.effectiveAvailableUsd
+        val topCandidatesList = ArrayList<AutoCandidate>(MAX_TOP_CANDIDATES)
+        val orders = mutableListOf<AutoOrderDecision>()
+
+        for (rec in ranked) {
+            val normSym = normalizeSymbolForPlatform(rec.symbol, platform)
+            val base = extractBaseAsset(normSym)
+            val lastClosed = cooldownBySymbol[normSym] ?: cooldownBySymbol[rec.symbol.uppercase(Locale.US)] ?: 0L
+            val effectiveCooldownMs = cooldownMsForTimeframe(rec.timeframe)
+            val enforceCryptoLiquidity = config.enforceLiquidityFilter && !platform.isMt5 && allowedSet.isEmpty()
+
+            val skipReason = when {
+                allowedSet.isNotEmpty() && normSym !in allowedSet ->
+                    "Ngoài danh sách cặp cho phép"
+                normSym in openSymbols ->
+                    "Đang có lệnh mở trên $normSym"
+                base in openBases ->
+                    "Anti-Overlap: Đã có lệnh cùng tài sản gốc ($base)"
+                lastClosed > 0L && (nowMs - lastClosed) < effectiveCooldownMs ->
+                    if (effectiveCooldownMs == SCALP_COOLDOWN_MS) {
+                        "Đang hồi chiêu 2 phút sau khi đóng lệnh"
+                    } else {
+                        "Đang hồi chiêu 5 phút sau khi đóng lệnh"
+                    }
+                enforceCryptoLiquidity &&
+                    rec.volumeUsdt > 0.0 &&
+                    config.minVolume24hUsd > 0.0 &&
+                    rec.volumeUsdt < config.minVolume24hUsd ->
+                    "Thanh khoản 24h thấp (\$${formatCompactM(rec.volumeUsdt)} < ngưỡng \$${formatCompactM(config.minVolume24hUsd)})"
+                enforceCryptoLiquidity &&
+                    rec.rvol > 0.0 &&
+                    config.minRvol > 0.0 &&
+                    rec.rvol < config.minRvol &&
+                    rec.volumeUsdt > 0.0 &&
+                    rec.volumeUsdt < 150_000_000.0 ->
+                    "RVOL phiên thấp (${String.format(Locale.US, "%.2fx", rec.rvol)} < ${String.format(Locale.US, "%.2fx", config.minRvol)})"
+                marketMode == MarketMode.SPOT &&
+                    (rec.recommendedSide == TradeSide.SHORT || rec.isSpotDowntrend || analysisEngine.isDowntrend(rec)) ->
+                    "SPOT: Chặn lệnh SHORT / Xu hướng giảm"
+                config.mtfFilterMode == MtfFilterMode.STRICT_HTF_ALIGN &&
+                    rec.mtf.snapshots.isNotEmpty() &&
+                    rec.mtf.htfAlignment == "COUNTER_TREND" ->
+                    "Đa khung MTF: Ngược xu hướng khung lớn (${rec.mtf.alignmentLabelVi})"
+                rec.isOverextended ->
+                    "Anti-FOMO: Giá giãn quá xa EMA21"
+                rec.confluenceScore < config.minConfluenceScore ->
+                    if (rec.winProbability >= config.minWinProbability) {
+                        "Điểm hợp lưu ${rec.confluenceScore} < ${config.minConfluenceScore} (dù Win ${rec.winProbability}% ≥ ${config.minWinProbability}%)"
+                    } else {
+                        "Hợp lưu ${rec.confluenceScore} < ngưỡng ${config.minConfluenceScore}"
+                    }
+                rec.winProbability < config.minWinProbability ->
+                    "Xác suất ${rec.winProbability}% < ngưỡng ${config.minWinProbability}%"
+                rec.currentPrice <= 0.0 || rec.stopLoss <= 0.0 || rec.tp2Price <= 0.0 ->
+                    "Thiếu thông số Entry/SL/TP hợp lệ"
+                else -> ""
+            }
+
+            var finalEligible = skipReason.isEmpty()
+            var finalSkip = skipReason
+
+            if (finalEligible && autoEnabled) {
+                if (orders.size >= slotsRemaining) {
+                    finalSkip = if (slotsRemaining == 0) {
+                        "Đã đủ tối đa ${config.maxPositions} lệnh đang mở"
+                    } else {
+                        "Chờ lượt (đã chọn đủ slot trống)"
+                    }
+                } else if (capitalBudget.isCapped && remainingBalance <= 0.0) {
+                    finalEligible = false
+                    finalSkip = "Đã dùng hết vốn cấp cho Bot (${String.format(Locale.US, "%.2f", capitalBudget.allocatedCapUsd)} USD/USDT)"
+                } else {
+                    val entryPrice = rec.currentPrice
+                    val limits = limitsProvider(normSym, entryPrice)
+                    val (amount, marginReq) = computeDualCapAmount(
+                        totalEquityUsd = effectiveEquity,
+                        availableBalanceUsd = remainingBalance,
+                        entryPrice = entryPrice,
+                        stopLoss = rec.stopLoss,
+                        leverage = leverage,
+                        marketMode = marketMode,
+                        limits = limits,
+                        riskPerTradePct = config.riskPerTradePct,
+                        capitalPerTradePct = config.capitalPerTradePct
+                    )
+                    if (amount <= 0.0 || marginReq <= 0.0) {
+                        finalEligible = false
+                        val exhaustedAllocatedCap = capitalBudget.isCapped && (
+                            remainingBalance <= 0.0 ||
+                                (remainingBalance < effectiveEquity && computeDualCapAmount(
+                                    totalEquityUsd = effectiveEquity,
+                                    availableBalanceUsd = effectiveEquity,
+                                    entryPrice = entryPrice,
+                                    stopLoss = rec.stopLoss,
+                                    leverage = leverage,
+                                    marketMode = marketMode,
+                                    limits = limits,
+                                    riskPerTradePct = config.riskPerTradePct,
+                                    capitalPerTradePct = config.capitalPerTradePct
+                                ).first > 0.0)
+                            )
+                        finalSkip = if (exhaustedAllocatedCap) {
+                            "Đã dùng hết vốn cấp cho Bot (${String.format(Locale.US, "%.2f", capitalBudget.allocatedCapUsd)} USD/USDT)"
+                        } else {
+                            "Khối lượng Dual-Cap dưới mức tối thiểu hoặc thiếu ký quỹ"
+                        }
+                    } else {
+                        orders.add(
+                            AutoOrderDecision(
+                                recommendation = rec.copy(symbol = normSym),
+                                amount = amount,
+                                entryPrice = entryPrice,
+                                stopLoss = rec.stopLoss,
+                                takeProfit = rec.tp2Price,
+                                tp1Price = rec.tp1Price,
+                                tp3Price = rec.tp3Price,
+                                marginRequired = marginReq,
+                                reason = "AutoBot [${rec.signalGrade}] Score ${rec.confluenceScore} | Win ${rec.winProbability}%"
+                            )
+                        )
+                        remainingBalance = (remainingBalance - marginReq).coerceAtLeast(0.0)
+                        openBases.add(base)
+                        openSymbols.add(normSym)
+                    }
+                }
+            }
+
+            if (topCandidatesList.size < MAX_TOP_CANDIDATES) {
+                topCandidatesList.add(
+                    AutoCandidate(
+                        symbol = normSym,
+                        side = rec.recommendedSide,
+                        confluenceScore = rec.confluenceScore,
+                        winProbability = rec.winProbability,
+                        signalGrade = rec.signalGrade,
+                        capTier = rec.capTier,
+                        capTierLabel = rec.capTierLabel,
+                        autoRankScore = rec.autoRankScore,
+                        eligible = finalEligible,
+                        skipReason = if (finalEligible) "Đạt chuẩn vào lệnh" else finalSkip
+                    )
+                )
+            }
+        }
+
+        val decisionSummary = when {
+            !autoEnabled -> "Auto Bot đang TẮT (Chế độ đánh tay)"
+            orders.isNotEmpty() -> {
+                val names = orders.joinToString(", ") { "${it.recommendation.recommendedSide.id} ${it.recommendation.symbol}" }
+                "AutoBot chọn mở ${orders.size} lệnh: $names"
+            }
+            slotsRemaining == 0 ->
+                "Đã đạt giới hạn ${openPositions.size}/${config.maxPositions} vị thế — Đang theo dõi SL/TP & Auto-BE"
+            else -> {
+                val topReason = topCandidatesList.firstOrNull()?.let { "${it.symbol}: ${it.skipReason}" }
+                    ?: "Không có kèo đạt ngưỡng"
+                "Chưa có kèo đạt chuẩn ($topReason)"
+            }
+        }
+
+        return AutoEvaluationResult(
+            ordersToOpen = orders,
+            topCandidates = topCandidatesList,
+            lastDecision = decisionSummary
+        )
+    }
+}

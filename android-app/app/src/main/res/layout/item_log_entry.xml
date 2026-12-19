@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginBottom="5dp"
+    android:background="@drawable/bg_input_box"
+    android:orientation="vertical"
+    android:paddingStart="10dp"
+    android:paddingTop="7dp"
+    android:paddingEnd="10dp"
+    android:paddingBottom="7dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/tvLogTime"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:textColor="@color/text_muted"
+            android:textSize="10.5sp"
+            tools:text="12:48:15" />
+
+        <TextView
+            android:id="@+id/tvLogLevel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_pill_info"
+            android:fontFamily="monospace"
+            android:paddingStart="6dp"
+            android:paddingTop="1dp"
+            android:paddingEnd="6dp"
+            android:paddingBottom="1dp"
+            android:textColor="@color/info_blue"
+            android:textSize="9.5sp"
+            android:textStyle="bold"
+            tools:text="INFO" />
+
+        <TextView
+            android:id="@+id/tvLogTag"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:fontFamily="monospace"
+            android:maxLines="1"
+            android:textColor="@color/binance_gold"
+            android:textSize="10.5sp"
+            android:textStyle="bold"
+            tools:text="AUTO_BOT" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/tvLogMsg"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:fontFamily="monospace"
+        android:lineSpacingMultiplier="1.2"
+        android:textColor="@color/text_primary"
+        android:textSize="11.5sp"
+        tools:text="Đã đồng bộ 40 cặp từ Binance Futures và hoàn tất chấm điểm 8 Lớp + ICT cho BTC/USDT." />
+</LinearLayout>

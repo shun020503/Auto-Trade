@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+   Strict device-only Auto Backup exclusions (API < 31).
+   Wildcard domain rules protect ALL SharedPreferences (including Keystore vault)
+   and ALL internal app files (current & future exchange states and atomic .tmp files)
+   from ever leaving this physical device via Google Cloud Backup.
+-->
+<full-backup-content>
+    <exclude domain="sharedpref" path="." />
+    <exclude domain="file" path="." />
+</full-backup-content>

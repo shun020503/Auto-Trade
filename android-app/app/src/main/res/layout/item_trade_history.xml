@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    style="@style/QuantCard"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginBottom="8dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="12dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tvHistSymbol"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textColor="@color/text_primary"
+                android:textSize="14.5sp"
+                android:textStyle="bold"
+                tools:text="SOL/USDT" />
+
+            <TextView
+                android:id="@+id/tvHistSide"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/bg_pill_bull"
+                android:paddingStart="7dp"
+                android:paddingTop="1.5dp"
+                android:paddingEnd="7dp"
+                android:paddingBottom="1.5dp"
+                android:textColor="@color/bull_green"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                tools:text="LONG 5x" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="1dp"
+                android:layout_weight="1" />
+
+            <TextView
+                android:id="@+id/tvHistPnl"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:textColor="@color/bull_green"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                tools:text="+148.20 (+14.8%)" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvHistPrices"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:fontFamily="monospace"
+            android:textColor="@color/text_secondary"
+            android:textSize="11.5sp"
+            tools:text="Vào: 184.50 → Đóng: 196.40 • KL: 12.50 Coin • Số dư sau: 10,148.20" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tvHistReason"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/binance_gold"
+                android:textSize="11sp"
+                tools:text="Chốt lời tự động (TP)" />
+
+            <TextView
+                android:id="@+id/tvHistTime"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:textColor="@color/text_muted"
+                android:textSize="10.5sp"
+                tools:text="10:15 → 12:30" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/btnHistSlHistory"
+            android:layout_width="wrap_content"
+            android:layout_height="26dp"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/bg_pill_info"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:paddingStart="9dp"
+            android:paddingEnd="9dp"
+            android:text="📜 Lịch Sử SL (0)"
+            android:textColor="@color/info_blue"
+            android:textSize="10.5sp"
+            android:textStyle="bold"
+            android:visibility="gone"
+            tools:text="📜 Lịch Sử SL (3)"
+            tools:visibility="visible" />
+    </LinearLayout>
+</com.google.android.material.card.MaterialCardView>

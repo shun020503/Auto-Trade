@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Allow local LAN HTTP strictly for user-configured self-hosted MT5 Windows PC Bridge -->
+    <base-config cleartextTrafficPermitted="true" />
+
+    <!-- Enforce strict HTTPS-only (TLS) for all public exchange APIs, market feeds & TradingView -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">binance.com</domain>
+        <domain includeSubdomains="true">binancefuture.com</domain>
+        <domain includeSubdomains="true">binance.vision</domain>
+        <domain includeSubdomains="true">bybit.com</domain>
+        <domain includeSubdomains="true">okx.com</domain>
+        <domain includeSubdomains="true">bitget.com</domain>
+        <domain includeSubdomains="true">tradingview.com</domain>
+        <domain includeSubdomains="true">yahoo.com</domain>
+    </domain-config>
+</network-security-config>

@@ -1,0 +1,360 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg_root"
+    android:clipToPadding="false"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="12dp">
+
+        <!-- Live Telemetry Strip Card -->
+        <com.google.android.material.card.MaterialCardView
+            style="@style/QuantCardHero"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="13dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="📡 Trạng Thái Hệ Thống Trực Tiếp (Live Telemetry)"
+                    android:textColor="@color/binance_gold"
+                    android:textSize="13.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvDocsTelemetry"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:fontFamily="monospace"
+                    android:lineSpacingMultiplier="1.3"
+                    android:textColor="@color/text_primary"
+                    android:textSize="11.5sp"
+                    tools:text="• Sàn / Môi trường: BINANCE • TESTNET\n• Cặp đang phân tích: BTC/USDT (4H • Top Cap)\n• Phiên ICT: 09:45 NY • NY Open Killzone\n• Auto Bot: TẮT (Đánh tay) • 0 vị thế mở" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Topic Filter Chips -->
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/chipDocAll"
+                    android:layout_width="wrap_content"
+                    android:layout_height="30dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_pill_gold"
+                    android:gravity="center"
+                    android:paddingStart="11dp"
+                    android:paddingEnd="11dp"
+                    android:text="Tất Cả"
+                    android:textColor="@color/binance_gold"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/chipDocArch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="30dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_pill_surface"
+                    android:gravity="center"
+                    android:paddingStart="11dp"
+                    android:paddingEnd="11dp"
+                    android:text="Kiến Trúc"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/chipDocLayers"
+                    android:layout_width="wrap_content"
+                    android:layout_height="30dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_pill_surface"
+                    android:gravity="center"
+                    android:paddingStart="11dp"
+                    android:paddingEnd="11dp"
+                    android:text="8 Lớp &amp; ICT"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/chipDocScore"
+                    android:layout_width="wrap_content"
+                    android:layout_height="30dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_pill_surface"
+                    android:gravity="center"
+                    android:paddingStart="11dp"
+                    android:paddingEnd="11dp"
+                    android:text="Chấm Điểm"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/chipDocPlan"
+                    android:layout_width="wrap_content"
+                    android:layout_height="30dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_pill_surface"
+                    android:gravity="center"
+                    android:paddingStart="11dp"
+                    android:paddingEnd="11dp"
+                    android:text="Kế Hoạch Lệnh"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/chipDocAuto"
+                    android:layout_width="wrap_content"
+                    android:layout_height="30dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_pill_surface"
+                    android:gravity="center"
+                    android:paddingStart="11dp"
+                    android:paddingEnd="11dp"
+                    android:text="Auto Bot"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/chipDocSec"
+                    android:layout_width="wrap_content"
+                    android:layout_height="30dp"
+                    android:background="@drawable/bg_pill_surface"
+                    android:gravity="center"
+                    android:paddingStart="11dp"
+                    android:paddingEnd="11dp"
+                    android:text="Bảo Mật"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </HorizontalScrollView>
+
+        <!-- Section 1: Architecture -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardDocArch"
+            style="@style/QuantCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="1. Kiến Trúc Hệ Thống &amp; Multi-Exchange Engine"
+                    android:textColor="@color/binance_gold"
+                    android:textSize="14.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:lineSpacingMultiplier="1.3"
+                    android:text="• Kiến trúc Clean Modular 100% Native Android (Kotlin + Coroutines StateFlow + OkHttp WebSocket/REST).\n• Hỗ trợ đồng thời 5 nền tảng: Binance (Đa Ví: Futures, Spot, Simple Earn &amp; Funding), MetaTrader 5 (Forex/Vàng/Chỉ số theo đơn vị Lot &amp; USD), Bybit, OKX và Bitget.\n• Bảo Vệ 3 Tầng Chạy Nền 24/7 (v5.5): (1) Tầng 1 — Lệnh cắt lỗ STOP_MARKET &amp; chốt lời TAKE_PROFIT_MARKET đặt trực tiếp trên máy chủ sàn Binance Futures / MT5 Bridge; (2) Tầng 2 — Dịch vụ nền Android Foreground Service (BotGuardianService) giữ WebSocket, theo dõi SL/TP, Auto-BE &amp; Structure Trailing SL liên tục khi khóa màn hình hoặc ẩn app; (3) Tầng 3 — Kết nối Máy chủ Cloud/VPS Quant Server (xác thực QUANT_SERVER_TOKEN mã hóa Keystore) giúp Auto Bot &amp; Exness MT5 hoạt động 24/7 ngay cả khi tắt hẳn điện thoại.\n• Exness MT5 Live Chart/Ticker API (v5.5): Đồng bộ trực tiếp giá &amp; nến thực từ Exness MT5 qua Bridge với tùy chọn hậu tố mã Standard (m), Cent (c) hoặc Pro/Raw, hiển thị huy hiệu ⚡ Exness MT5 Live ngay trên thanh biểu đồ.\n• Giám Sát Đa Phiên &amp; Cô Lập Trạng Thái Theo API Key (v5.4): Chuyển sàn hoặc đổi Testnet ↔ Mainnet không làm mất lệnh đang mở — hệ thống tiếp tục cập nhật giá trực tiếp, theo dõi SL/TP, Auto-BE &amp; Trailing SL chạy nền cho mọi phiên và hiển thị thanh thông báo vàng 1 chạm để chuyển qua xem ngay; toàn bộ vị thế, ví &amp; lịch sử SL được cô lập theo mã băm SHA-256 của khóa API giúp đổi khóa API không bao giờ xóa dữ liệu tài khoản cũ.\n• Điều hướng Vuốt Ngang Chuyển Tab (v5.3 Gentle Swipe Navigation): Vuốt nhẹ theo tay mượt mà — vuốt phải về tab bên trái (ví dụ từ Tab 3 vuốt phải về Tab 2), vuốt trái sang tab bên phải (ví dụ từ Tab 3 vuốt trái sang Tab 4), tự động khóa khi cuộn dọc hoặc thao tác trên biểu đồ TradingView, thanh cuộn ngang và mép mở Menu.\n• Biểu đồ TradingView Chế Độ Kép: Chuyển đổi 1 chạm giữa 🤖 TV Cấu Trúc (TradingView Lightweight Charts™ đóng gói sẵn, tự động vẽ đường xu hướng chính EMA 200/Supertrend, sóng ZigZag Đỉnh-Đáy HH/HL/LH/LL, các nhịp hồi EMA 21/50 và vùng chờ hồi ICT OB/FVG/OTE 0.62–0.79 theo nến sàn thời gian thực) và 🌐 TV Web (TradingView Widget đầy đủ).\n• Chuẩn hóa Unit Economics (Contract Size, Value-per-Point, Margin-per-Unit) giúp mọi phép tính ký quỹ, rủi ro SL và PnL chính xác trên cả Crypto lẫn MT5."
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12.5sp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Section 2: 8 Layers & ICT -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardDocLayers"
+            style="@style/QuantCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="2. 8 Lớp Phân Tích Định Lượng &amp; Audited ICT"
+                    android:textColor="@color/purple_ict"
+                    android:textSize="14.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:lineSpacingMultiplier="1.3"
+                    android:text="• Phân Tích Đa Khung Thời Gian Top-Down (v5.5 MTF Matrix): Hỗ trợ đầy đủ khung 1m, 5m, 15m, 30m, 1h, 4h, 1d — tự động đối chiếu khung vào lệnh (LTF) với 1–2 khung xu hướng lớn hơn (HTF) để chấm điểm đồng pha (✅ ĐỒNG PHA / ⚠️ NGƯỢC SÓNG HTF / ⚖️ TRUNG TÍNH) và phân loại phong cách vào lệnh (Scalp / Intraday / Swing).\n• Lớp 1: Cấu trúc dải EMA 21 / 50 / 200 và độ dốc xu hướng.\n• Lớp 2: Supertrend (10, 3.0) xác nhận chiều dẫn dắt.\n• Lớp 3: ADX 14 &amp; +DI/-DI lọc thị trường đi ngang.\n• Lớp 4: RSI 14 &amp; StochRSI đo điểm quá mua/quá bán.\n• Lớp 5: MACD Histogram (12, 26, 9) đo gia tốc động lượng.\n• Lớp 6 (v5.3 Volume, Dòng Tiền &amp; Thanh Khoản): VWAP, RVOL &amp; Bollinger %B kết hợp bóc tách tỷ trọng Volume Mua/Bán chủ động (Taker Buy/Sell thực từ sàn hoặc áp lực nến OHLCV), bộ ba dòng tiền CMF(20) • MFI(14) • CVD/OBV và đánh giá độ sâu thanh khoản, rủi ro trượt giá cùng bể thanh khoản gần nhất.\n• Lớp 7: Swing High/Low &amp; ATR 14 xác định cấu trúc biên độ.\n• Lớp 8 (Audited ICT): Dealing Range (Discount/Premium/EQ 50%), vùng OTE 62%–79%, Unmitigated FVG &amp; Order Block, quét thanh khoản SSL/BSL, đảo cấu trúc MSS, mục tiêu DOL và bộ lọc phiên NY Killzone / Macro."
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12.5sp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Section 3: 5-Pillar Orthogonal Scoring -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardDocScore"
+            style="@style/QuantCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="3. Thuật Toán Chấm Điểm 5 Trụ Cột Trực Giao (100 Điểm)"
+                    android:textColor="@color/info_blue"
+                    android:textSize="14.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:lineSpacingMultiplier="1.3"
+                    android:text="Tổng thang điểm 100.0 được tách trực giao (tránh đếm trùng chỉ báo):\n• Trụ cột 1 — Trend &amp; EMA/Supertrend: tối đa 26 điểm\n• Trụ cột 2 — Sức mạnh xu hướng ADX/±DI: tối đa 14 điểm\n• Trụ cột 3 — Động lượng RSI/Stoch/MACD: tối đa 20 điểm\n• Trụ cột 4 — Dòng tiền VWAP/RVOL/BB: tối đa 14 điểm\n• Trụ cột 5 — Smart Money &amp; Audited ICT: tối đa 26 điểm\n\nPhân hạng chất lượng: A+ (≥80), A (70–79), B (58–69), C (&lt;58). Kèm bộ lọc chống đuổi giá (Overextension Guard) khi giá kéo căng xa EMA 21."
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12.5sp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Section 4: Order Plan & 3-Tier TP -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardDocPlan"
+            style="@style/QuantCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="4. Lập Kế Hoạch Lệnh, 3 Mốc TP &amp; Trailing SL Cấu Trúc (ICT + 8 Lớp)"
+                    android:textColor="@color/bull_green"
+                    android:textSize="14.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:lineSpacingMultiplier="1.3"
+                    android:text="• Điểm vào lệnh (Entry): Tự động phân loại Vào Ngay / Chờ Hồi EMA 21 / Chờ Hồi Sâu OTE để tránh FOMO.\n• Cắt lỗ cấu trúc (SL): Đặt phía sau Swing Low/High hoặc FVG/OB cộng đệm ATR nhằm giảm rủi ro quét râu.\n• Chia 3 mốc Chốt Lời: TP1 (40% khóa lãi sớm &amp; dời SL về Hòa Vốn), TP2 (40% mục tiêu chính tối ưu R:R), TP3 (20% gồng lãi theo DOL &amp; Standard Deviation).\n• Structure-Based Dynamic Trailing SL (ICT + 8 Lớp): Tự động dời SL đơn điệu một chiều (tuyệt đối không lùi SL) kèm bảo vệ 3 giây chống râu nhiễu (Anti-Spike Guard) và giữ đúng khung thời gian vào lệnh:\n  – Giai đoạn 0 (Pre-BE Risk Tightening +0.30R..+0.80R): Chủ động thu hẹp rủi ro dần theo cấu trúc nến đã đóng (Swing Fractal, ICT OB, ICT FVG, Supertrend) với khoảng thở rộng ≥0.65×ATR chống quét râu; giữ SL phía rủi ro và chỉ giảm lỗ tối đa chứ không gắn nhãn Hòa Vốn sớm.\n  – Giai đoạn 1 (≥0.80R hoặc chạm TP1): Auto-BE + Phí, tự nâng cấp hòa vốn trần lên Entry ± đệm phí.\n  – Giai đoạn 2 (≥1.15R): Khóa lãi theo cấu trúc thực gồm Closed-Bar ICT Order Block, ICT FVG, Swing Structure 3 nến đã xác nhận, Supertrend, EMA 21 (≥1.75R) và Chandelier ATR (≥1.50R), luôn chừa khoảng thở ≥0.45×ATR và ngưỡng bước chống nhiễu.\n• Đồng bộ lệnh STOP_MARKET lên máy chủ Binance Futures &amp; Nhật ký 📜 Lịch Sử SL: Mọi thao tác mở lệnh có SL, chỉnh sửa SL, Auto-BE hoặc Trailing SL đều tự động đồng bộ tuần tự lệnh STOP_MARKET (closePosition=true, workingType=MARK_PRICE, priceProtect=true) chuẩn hóa theo tickSize trực tiếp lên máy chủ Binance Futures và lưu lại toàn bộ lịch sử từng bước dời SL (giá cũ → giá mới, giá kích hoạt, lý do cấu trúc &amp; số tiền khóa lãi/rủi ro còn lại) cho cả vị thế đang mở lẫn lệnh đã đóng."
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12.5sp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Section 5: Auto Bot & Dual-Cap Risk Sizing -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardDocAuto"
+            style="@style/QuantCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="5. Auto Bot &amp; Công Thức Dual-Cap Risk Sizing"
+                    android:textColor="@color/binance_gold"
+                    android:textSize="14.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:lineSpacingMultiplier="1.3"
+                    android:text="• Tùy Chọn Khung Thời Gian Bot Đánh &amp; Lọc Đa Khung MTF (v5.5): Auto Bot không còn cố định 4H — người dùng chọn 1 chạm giữa Theo Chart hoặc cố định 1m / 5m / 15m / 30m / 1h / 4h / 1d (tự động điều chỉnh khung lớn HTF &amp; Cooldown tương ứng), kèm 3 chế độ lọc MTF: ✅ Đồng Pha HTF (chặn kèo ngược sóng lớn), ⚠️ Chỉ Cảnh Báo hoặc Tắt.\n• Bộ Lọc Thanh Khoản Cứng 24h &amp; RVOL (v5.5 Hard Liquidity Filter): Tự động loại bỏ coin rác / thanh khoản mỏng có Volume 24h &lt; $20M (tùy chỉnh $10M / $20M / $50M / $100M hoặc Tắt) và RVOL &lt; 0.45x để tránh trượt giá mạnh và bẫy quét râu.\n• Công thức Dual-Cap: Khối lượng vào lệnh luôn lấy GIÁ TRỊ NHỎ HƠN giữa (1) Trần Ký Quỹ (% Vốn tính toán / MarginPerUnit) và (2) Trần Rủi Ro SL (% Vốn tính toán / (|Entry − SL| × ValuePerPoint)).\n• Quản Trị Vốn Cấp Cho Bot ($100 / $10,000) &amp; Vốn Demo Tuỳ Chỉnh (v5.3): Cho phép trích riêng một hạn mức vốn cố định (ví dụ cấp $100 từ tổng ví $10,000) để Bot và Phiếu Đặt Lệnh Nhanh chia khối lượng, giới hạn tổng ký quỹ đang mở và khóa rủi ro SL hoàn toàn trong phạm vi $100 đó (0 = dùng toàn bộ ví); đồng thời hỗ trợ đặt số dư ví Demo tuỳ ý ($100, $500, $1,000, $10,000...) để thực chiến quản lý vốn sát thực tế.\n• Nhờ cơ chế khóa kép, dù SL hẹp hay đòn bẩy cao, khoản lỗ tối đa mỗi lệnh KHÔNG BAO GIỜ vượt quá % rủi ro đã cài đặt.\n• Tích hợp chống trùng tài sản đang mở, ưu tiên thanh khoản Bluechip/Top Cap, và tự động giám sát SL/TP/Hòa vốn liên tục 24/7 qua 3 tầng bảo vệ."
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12.5sp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Section 6: Android Keystore Security -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardDocSec"
+            style="@style/QuantCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:layout_marginBottom="12dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="6. Bảo Mật StrongBox/TEE Keystore, Zero-Backup &amp; Buffer Zero-Fill"
+                    android:textColor="@color/bear_red"
+                    android:textSize="14.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:lineSpacingMultiplier="1.3"
+                    android:text="• StrongBox / TEE Android Keystore (AES-256-GCM): Ưu tiên chip phần cứng StrongBox (API 28+) kèm tự kiểm thử AES-GCM trước khi lưu khóa và tự động chuyển dự phòng an toàn sang TEE phần cứng; mỗi lần mã hóa dùng IV ngẫu nhiên 12-byte riêng biệt.\n• Buffer Zero-Fill &amp; Bộ nhớ sạch: Mọi mảng byte giải mã khóa API, payload và secret HMAC-SHA256 đều được ghi đè 0 (zero-fill) trong khối finally; ô nhập khóa tự xóa ngay sau khi lưu.\n• Zero-Backup &amp; TLS-Only: Chặn tuyệt đối Google Cloud Backup và truyền thiết bị (allowBackup=false + luật wildcard cho toàn bộ SharedPreferences &amp; file nội bộ); ép buộc HTTPS-only cho tất cả tên miền sàn giao dịch/TradingView, chỉ cho phép LAN cục bộ với MT5 PC Bridge; bộ ghi log tự ẩn toàn bộ chuỗi nhạy cảm và không xuất raw Throwable lên Logcat."
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12.5sp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+    </LinearLayout>
+</androidx.core.widget.NestedScrollView>

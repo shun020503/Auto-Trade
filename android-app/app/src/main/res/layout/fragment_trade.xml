@@ -1,0 +1,1211 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg_root"
+    android:clipToPadding="false"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="12dp">
+
+        <!-- 1. Ticker & Market Settings Header Card -->
+        <com.google.android.material.card.MaterialCardView
+            style="@style/QuantCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="12dp">
+
+                <!-- Row 1: Symbol Picker + Mode + Leverage -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/btnSymbolPicker"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:clickable="true"
+                        android:ellipsize="end"
+                        android:focusable="true"
+                        android:maxLines="1"
+                        android:text="BTC/USDT ▾"
+                        android:textColor="@color/text_primary"
+                        android:textSize="18sp"
+                        android:textStyle="bold"
+                        tools:text="BTC/USDT ▾" />
+
+                    <TextView
+                        android:id="@+id/btnModeFutures"
+                        android:layout_width="wrap_content"
+                        android:layout_height="28dp"
+                        android:layout_marginEnd="4dp"
+                        android:background="@drawable/bg_pill_gold"
+                        android:gravity="center"
+                        android:paddingStart="9dp"
+                        android:paddingEnd="9dp"
+                        android:text="FUTURES"
+                        android:textColor="@color/binance_gold"
+                        android:textSize="10.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnModeSpot"
+                        android:layout_width="wrap_content"
+                        android:layout_height="28dp"
+                        android:layout_marginEnd="4dp"
+                        android:background="@drawable/bg_pill_surface"
+                        android:gravity="center"
+                        android:paddingStart="9dp"
+                        android:paddingEnd="9dp"
+                        android:text="SPOT"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="10.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnLeveragePicker"
+                        android:layout_width="wrap_content"
+                        android:layout_height="28dp"
+                        android:background="@drawable/bg_pill_info"
+                        android:gravity="center"
+                        android:paddingStart="9dp"
+                        android:paddingEnd="9dp"
+                        android:text="5x ▾"
+                        android:textColor="@color/info_blue"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- Row 2: Live Price + 24h Stats -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:baselineAligned="false"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1.15"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/tvTradeLivePrice"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="monospace"
+                            android:maxLines="1"
+                            android:text="--"
+                            android:textColor="@color/bull_green"
+                            android:textSize="24sp"
+                            android:textStyle="bold"
+                            tools:text="89,420.50" />
+
+                        <LinearLayout
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="3dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/tvTradeChangePct"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:background="@drawable/bg_pill_bull"
+                                android:fontFamily="monospace"
+                                android:paddingStart="7dp"
+                                android:paddingTop="1.5dp"
+                                android:paddingEnd="7dp"
+                                android:paddingBottom="1.5dp"
+                                android:text="+0.00%"
+                                android:textColor="@color/bull_green"
+                                android:textSize="11sp"
+                                android:textStyle="bold"
+                                tools:text="+2.85%" />
+
+                            <TextView
+                                android:id="@+id/tvTradeTierBadge"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="6dp"
+                                android:textColor="@color/text_muted"
+                                android:textSize="11sp"
+                                tools:text="Top Cap • USDT" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="0.85"
+                        android:gravity="end"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/tvTrade24hHigh"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="monospace"
+                            android:maxLines="1"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp"
+                            tools:text="Cao 24h: 90,150.00" />
+
+                        <TextView
+                            android:id="@+id/tvTrade24hLow"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:fontFamily="monospace"
+                            android:maxLines="1"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp"
+                            tools:text="Thấp 24h: 86,400.00" />
+
+                        <TextView
+                            android:id="@+id/tvTrade24hVol"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:fontFamily="monospace"
+                            android:maxLines="1"
+                            android:textColor="@color/text_muted"
+                            android:textSize="10.5sp"
+                            tools:text="KL 24h: $1.82B" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- MT5 Quick Guide Banner (Visible only on MT5 platform) -->
+                <TextView
+                    android:id="@+id/btnMt5QuickGuide"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_pill_info"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:paddingStart="10dp"
+                    android:paddingTop="6dp"
+                    android:paddingEnd="10dp"
+                    android:paddingBottom="6dp"
+                    android:text="📈 Chế độ MT5 (Lot / USD) • Chạm mở Cài Đặt MT5 Demo / PC Bridge →"
+                    android:textColor="@color/info_blue"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold"
+                    android:visibility="gone"
+                    tools:visibility="gone" />
+
+                <!-- Row 3: Timeframes + Refresh -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <HorizontalScrollView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/chipTf1m"
+                                android:layout_width="wrap_content"
+                                android:layout_height="28dp"
+                                android:layout_marginEnd="6dp"
+                                android:background="@drawable/bg_pill_surface"
+                                android:gravity="center"
+                                android:paddingStart="11dp"
+                                android:paddingEnd="11dp"
+                                android:text="1m"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="11.5sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/chipTf5m"
+                                android:layout_width="wrap_content"
+                                android:layout_height="28dp"
+                                android:layout_marginEnd="6dp"
+                                android:background="@drawable/bg_pill_surface"
+                                android:gravity="center"
+                                android:paddingStart="11dp"
+                                android:paddingEnd="11dp"
+                                android:text="5m"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="11.5sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/chipTf15m"
+                                android:layout_width="wrap_content"
+                                android:layout_height="28dp"
+                                android:layout_marginEnd="6dp"
+                                android:background="@drawable/bg_pill_surface"
+                                android:gravity="center"
+                                android:paddingStart="11dp"
+                                android:paddingEnd="11dp"
+                                android:text="15m"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="11.5sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/chipTf30m"
+                                android:layout_width="wrap_content"
+                                android:layout_height="28dp"
+                                android:layout_marginEnd="6dp"
+                                android:background="@drawable/bg_pill_surface"
+                                android:gravity="center"
+                                android:paddingStart="11dp"
+                                android:paddingEnd="11dp"
+                                android:text="30m"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="11.5sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/chipTf1h"
+                                android:layout_width="wrap_content"
+                                android:layout_height="28dp"
+                                android:layout_marginEnd="6dp"
+                                android:background="@drawable/bg_pill_surface"
+                                android:gravity="center"
+                                android:paddingStart="11dp"
+                                android:paddingEnd="11dp"
+                                android:text="1h"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="11.5sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/chipTf4h"
+                                android:layout_width="wrap_content"
+                                android:layout_height="28dp"
+                                android:layout_marginEnd="6dp"
+                                android:background="@drawable/bg_pill_gold"
+                                android:gravity="center"
+                                android:paddingStart="11dp"
+                                android:paddingEnd="11dp"
+                                android:text="4h"
+                                android:textColor="@color/binance_gold"
+                                android:textSize="11.5sp"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:id="@+id/chipTf1d"
+                                android:layout_width="wrap_content"
+                                android:layout_height="28dp"
+                                android:background="@drawable/bg_pill_surface"
+                                android:gravity="center"
+                                android:paddingStart="11dp"
+                                android:paddingEnd="11dp"
+                                android:text="1d"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="11.5sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+                    </HorizontalScrollView>
+
+                    <ImageButton
+                        android:id="@+id/btnRefreshChart"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Làm mới dữ liệu"
+                        android:padding="5dp"
+                        android:src="@drawable/ic_refresh"
+                        app:tint="@color/text_secondary" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- 2. Unified Live TradingView Chart Card (with Zero-RAM Saver Fallback) -->
+        <com.google.android.material.card.MaterialCardView
+            style="@style/QuantCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <!-- Chart Toolbar: Live Source Badge + Mode Toggle + Fullscreen -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="10dp"
+                    android:paddingTop="8dp"
+                    android:paddingEnd="8dp"
+                    android:paddingBottom="6dp">
+
+                    <TextView
+                        android:id="@+id/tvChartSourceBadge"
+                        android:layout_width="0dp"
+                        android:layout_height="28dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_info"
+                        android:ellipsize="end"
+                        android:gravity="center_vertical"
+                        android:maxLines="1"
+                        android:paddingStart="9dp"
+                        android:paddingEnd="9dp"
+                        android:text="📊 BTC/USDT • Đồng bộ 100% Binance"
+                        android:textColor="@color/info_blue"
+                        android:textSize="10sp"
+                        android:textStyle="bold"
+                        tools:text="📊 BTC/USDT • Đồng bộ 100% Binance" />
+
+                    <TextView
+                        android:id="@+id/btnChartModeToggle"
+                        android:layout_width="wrap_content"
+                        android:layout_height="28dp"
+                        android:layout_marginEnd="5dp"
+                        android:background="@drawable/bg_pill_gold"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingStart="8dp"
+                        android:paddingEnd="8dp"
+                        android:text="🤖 TV Cấu Trúc"
+                        android:textColor="@color/binance_gold"
+                        android:textSize="10.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnChartFullscreen"
+                        android:layout_width="wrap_content"
+                        android:layout_height="28dp"
+                        android:background="@drawable/bg_pill_surface"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingStart="8dp"
+                        android:paddingEnd="8dp"
+                        android:text="⛶ Toàn Màn"
+                        android:textColor="@color/text_primary"
+                        android:textSize="10.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- EMA Mini Legend Strip -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:paddingBottom="6dp">
+
+                    <TextView
+                        android:id="@+id/tvLegendEma21"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:text="● E21: --"
+                        android:textColor="@color/ema21_cyan"
+                        android:textSize="10sp"
+                        tools:text="● E21: 88,620" />
+
+                    <TextView
+                        android:id="@+id/tvLegendEma50"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:fontFamily="monospace"
+                        android:text="● E50: --"
+                        android:textColor="@color/ema50_gold"
+                        android:textSize="10sp"
+                        tools:text="● E50: 87,410" />
+
+                    <TextView
+                        android:id="@+id/tvLegendEma200"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:fontFamily="monospace"
+                        android:text="● E200: --"
+                        android:textColor="@color/ema200_blue"
+                        android:textSize="10sp"
+                        tools:text="● E200: 84,900" />
+                </LinearLayout>
+
+                <!-- 264dp Chart Viewport (Lazy TradingView WebView + Zero-RAM Saver Fallback) -->
+                <FrameLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="264dp">
+
+                    <FrameLayout
+                        android:id="@+id/tradingViewContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:background="@color/bg_root"
+                        android:visibility="visible" />
+
+                    <LinearLayout
+                        android:id="@+id/layoutRamSaverChart"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:background="@color/bg_root"
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:padding="16dp"
+                        android:visibility="gone"
+                        tools:visibility="gone">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="⚡ Chế Độ Tiết Kiệm RAM (TradingView Tạm Tắt)"
+                            android:textColor="@color/binance_gold"
+                            android:textSize="12.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvRamSaverPriceEma"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:fontFamily="monospace"
+                            android:gravity="center"
+                            android:textColor="@color/text_primary"
+                            android:textSize="11.5sp"
+                            tools:text="Giá: 89,420.50 • E21: 88,620 • E50: 87,410 • E200: 84,900" />
+
+                        <TextView
+                            android:id="@+id/tvRamSaverLevels"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:fontFamily="monospace"
+                            android:gravity="center"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp"
+                            tools:text="Bot Entry: 89,200 • SL: 88,050 • TP2: 91,520" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnEnableTvFromChart"
+                            style="@style/QuantBtnGold"
+                            android:layout_width="wrap_content"
+                            android:layout_height="38dp"
+                            android:layout_marginTop="14dp"
+                            android:minHeight="38dp"
+                            android:paddingStart="16dp"
+                            android:paddingEnd="16dp"
+                            android:text="📈 Bật Lại Biểu Đồ TradingView"
+                            android:textSize="11.5sp" />
+                    </LinearLayout>
+                </FrameLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- 3. AI Plan Quick Strip Card -->
+        <com.google.android.material.card.MaterialCardView
+            style="@style/QuantCardHero"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="12dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="⚡ Kế Hoạch AI Đề Xuất"
+                        android:textColor="@color/binance_gold"
+                        android:textSize="13.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvPlanGradeBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="6dp"
+                        android:background="@drawable/bg_pill_bull"
+                        android:paddingStart="8dp"
+                        android:paddingTop="2dp"
+                        android:paddingEnd="8dp"
+                        android:paddingBottom="2dp"
+                        android:textColor="@color/bull_green"
+                        android:textSize="10.5sp"
+                        android:textStyle="bold"
+                        tools:text="Hạng A+" />
+
+                    <TextView
+                        android:id="@+id/tvPlanSideBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_pill_bull"
+                        android:paddingStart="8dp"
+                        android:paddingTop="2dp"
+                        android:paddingEnd="8dp"
+                        android:paddingBottom="2dp"
+                        android:textColor="@color/bull_green"
+                        android:textSize="10.5sp"
+                        android:textStyle="bold"
+                        tools:text="▲ LONG" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvPlanVerdict"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold"
+                    tools:text="84/100 điểm • Thắng 76% • R:R 1:2.4 • MUA THEO XU HƯỚNG" />
+
+                <TextView
+                    android:id="@+id/tvPlanEntryMeta"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:fontFamily="monospace"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11.5sp"
+                    tools:text="Entry: 89,200.00 • SL: 88,050.00 • Đề xuất: 0.050 Coin" />
+
+                <TextView
+                    android:id="@+id/tvTradeVolumeFlowStrip"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:background="@drawable/bg_input_box"
+                    android:lineSpacingMultiplier="1.2"
+                    android:paddingStart="8dp"
+                    android:paddingTop="6dp"
+                    android:paddingEnd="8dp"
+                    android:paddingBottom="6dp"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp"
+                    tools:text="📊 Volume: Mua 63% / Bán 37% (Phe Mua ưu thế) • Dòng tiền: Đẩy giá (+0.16 CMF) • Thanh khoản: Dồi dào (RVOL 1.4x)" />
+
+                <TextView
+                    android:id="@+id/tvTradeMtfStrip"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="5dp"
+                    android:background="@drawable/bg_input_box"
+                    android:fontFamily="monospace"
+                    android:lineSpacingMultiplier="1.2"
+                    android:paddingStart="8dp"
+                    android:paddingTop="5dp"
+                    android:paddingEnd="8dp"
+                    android:paddingBottom="5dp"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp"
+                    android:visibility="gone"
+                    tools:text="🧭 Đa khung (MTF): 1H ▲ Tăng • 4H ▲ Tăng | ✅ Đồng pha khung lớn • Scalp nhanh (5M)"
+                    tools:visibility="visible" />
+
+                <!-- 3 Selectable TP Tiers -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:baselineAligned="false"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:id="@+id/btnSelectTp1"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_input_box"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:padding="7dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="TP1 (An Toàn)"
+                            android:textColor="@color/text_muted"
+                            android:textSize="10sp" />
+
+                        <TextView
+                            android:id="@+id/tvQuickTp1"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="monospace"
+                            android:maxLines="1"
+                            android:textColor="@color/bull_green"
+                            android:textSize="11.5sp"
+                            android:textStyle="bold"
+                            tools:text="90,450" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/btnSelectTp2"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_card_selected_gold"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:padding="7dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="TP2 (Chuẩn)"
+                            android:textColor="@color/binance_gold"
+                            android:textSize="10sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvQuickTp2"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="monospace"
+                            android:maxLines="1"
+                            android:textColor="@color/bull_green"
+                            android:textSize="11.5sp"
+                            android:textStyle="bold"
+                            tools:text="91,520" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/btnSelectTp3"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_input_box"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:padding="7dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="TP3 (Gồng Lãi)"
+                            android:textColor="@color/text_muted"
+                            android:textSize="10sp" />
+
+                        <TextView
+                            android:id="@+id/tvQuickTp3"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="monospace"
+                            android:maxLines="1"
+                            android:textColor="@color/bull_green"
+                            android:textSize="11.5sp"
+                            android:textStyle="bold"
+                            tools:text="92,850" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Action Buttons Row -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnApplyBotPlan"
+                        style="@style/QuantBtnGold"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:minHeight="40dp"
+                        android:text="⚡ Nạp Chuẩn Bot"
+                        android:textSize="12sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnOpenAdvisorDetail"
+                        style="@style/QuantBtnOutline"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:minHeight="40dp"
+                        android:text="🧠 Chi Tiết 8 Lớp →"
+                        android:textSize="12sp" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- 4. Binance-Pro Order Execution Ticket Card (Clean Label-Above-Input — Zero Overlap) -->
+        <com.google.android.material.card.MaterialCardView
+            style="@style/QuantCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="12dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Phiếu Đặt Lệnh Nhanh"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvTicketAvail"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:fontFamily="monospace"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11.5sp"
+                    tools:text="Khả dụng: 10,000.00 USDT" />
+
+                <!-- Unit-Aware Amount Input -->
+                <TextView
+                    android:id="@+id/tvAmountLabel"
+                    style="@style/QuantInputLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="Khối lượng (Coin)" />
+
+                <EditText
+                    android:id="@+id/etAmount"
+                    style="@style/QuantInputField"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="4dp"
+                    android:fontFamily="monospace"
+                    android:hint="Nhập khối lượng (VD: 0.05)"
+                    android:importantForAutofill="no"
+                    android:inputType="numberDecimal"
+                    tools:targetApi="o"
+                    tools:text="0.0500" />
+
+                <!-- Quick % Balance Chips -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/btnPct10"
+                        android:layout_width="0dp"
+                        android:layout_height="28dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_surface"
+                        android:gravity="center"
+                        android:text="10%"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnPct25"
+                        android:layout_width="0dp"
+                        android:layout_height="28dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_surface"
+                        android:gravity="center"
+                        android:text="25%"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnPct50"
+                        android:layout_width="0dp"
+                        android:layout_height="28dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_surface"
+                        android:gravity="center"
+                        android:text="50%"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btnPct75"
+                        android:layout_width="0dp"
+                        android:layout_height="28dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill_surface"
+                        android:gravity="center"
+                        android:text="75%"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11.5sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- SL & TP Side-by-Side (Clean Label-Above-Input) -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:baselineAligned="false"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            style="@style/QuantInputLabel"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="Stop-Loss (SL)" />
+
+                        <EditText
+                            android:id="@+id/etStopLoss"
+                            style="@style/QuantInputField"
+                            android:layout_width="match_parent"
+                            android:layout_height="44dp"
+                            android:layout_marginTop="4dp"
+                            android:fontFamily="monospace"
+                            android:hint="Giá cắt lỗ"
+                            android:importantForAutofill="no"
+                            android:inputType="numberDecimal"
+                            android:textColor="@color/bear_red"
+                            tools:targetApi="o"
+                            tools:text="88050.00" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            style="@style/QuantInputLabel"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="Take-Profit (TP)" />
+
+                        <EditText
+                            android:id="@+id/etTakeProfit"
+                            style="@style/QuantInputField"
+                            android:layout_width="match_parent"
+                            android:layout_height="44dp"
+                            android:layout_marginTop="4dp"
+                            android:fontFamily="monospace"
+                            android:hint="Giá chốt lời"
+                            android:importantForAutofill="no"
+                            android:inputType="numberDecimal"
+                            android:textColor="@color/bull_green"
+                            tools:targetApi="o"
+                            tools:text="91520.00" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Live Risk Preview Strip (2x2 Grid) -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/bg_input_box"
+                    android:orientation="vertical"
+                    android:padding="10dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:baselineAligned="false"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Ký quỹ dự kiến"
+                                android:textColor="@color/text_muted"
+                                android:textSize="10.5sp" />
+
+                            <TextView
+                                android:id="@+id/tvPreviewMargin"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="monospace"
+                                android:textColor="@color/text_primary"
+                                android:textSize="12.5sp"
+                                android:textStyle="bold"
+                                tools:text="894.20 USDT" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Rủi ro nếu dính SL"
+                                android:textColor="@color/text_muted"
+                                android:textSize="10.5sp" />
+
+                            <TextView
+                                android:id="@+id/tvPreviewRisk"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="monospace"
+                                android:textColor="@color/bear_red"
+                                android:textSize="12.5sp"
+                                android:textStyle="bold"
+                                tools:text="-68.50 USDT" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:baselineAligned="false"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Lãi dự kiến TP"
+                                android:textColor="@color/text_muted"
+                                android:textSize="10.5sp" />
+
+                            <TextView
+                                android:id="@+id/tvPreviewReward"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="monospace"
+                                android:textColor="@color/bull_green"
+                                android:textSize="12.5sp"
+                                android:textStyle="bold"
+                                tools:text="+165.40 USDT" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="Tỷ lệ R:R"
+                                android:textColor="@color/text_muted"
+                                android:textSize="10.5sp" />
+
+                            <TextView
+                                android:id="@+id/tvPreviewRr"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="monospace"
+                                android:textColor="@color/binance_gold"
+                                android:textSize="12.5sp"
+                                android:textStyle="bold"
+                                tools:text="1 : 2.41" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Spot Short Restriction Notice -->
+                <TextView
+                    android:id="@+id/tvSpotHint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="ℹ️ Chế độ SPOT (1x) chỉ hỗ trợ mua giao ngay (LONG). Chuyển FUTURES để đánh 2 chiều."
+                    android:textColor="@color/binance_gold"
+                    android:textSize="11sp"
+                    android:visibility="gone"
+                    tools:visibility="gone" />
+
+                <!-- Dual Prominent Execution Buttons -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnOpenLong"
+                        style="@style/QuantBtnBull"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:text="▲ VÀO LỆNH LONG" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnOpenShort"
+                        style="@style/QuantBtnBear"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_weight="1"
+                        android:text="▼ VÀO LỆNH SHORT" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- 5. Inline Active Open Positions Section (Live Binance / MT5 / Paper Positions) -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardInlinePositions"
+            style="@style/QuantCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:layout_marginBottom="14dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="12dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tvInlinePosTitle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="📌 Lệnh Đang Vào (0)"
+                        android:textColor="@color/text_primary"
+                        android:textSize="14.5sp"
+                        android:textStyle="bold"
+                        tools:text="📌 Lệnh Đang Vào (2)" />
+
+                    <TextView
+                        android:id="@+id/tvInlinePosPnl"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="monospace"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        tools:text="+248.50 USDT" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvTradeBgSessionsBanner"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_pill_gold"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:lineSpacingMultiplier="1.2"
+                    android:paddingStart="11dp"
+                    android:paddingTop="9dp"
+                    android:paddingEnd="11dp"
+                    android:paddingBottom="9dp"
+                    android:textColor="@color/binance_gold"
+                    android:textSize="11.5sp"
+                    android:textStyle="bold"
+                    android:visibility="gone"
+                    tools:text="🔄 Còn 2 lệnh đang chạy nền (BINANCE • TESTNET: 2) — Chạm để xem ▸"
+                    tools:visibility="visible" />
+
+                <TextView
+                    android:id="@+id/tvTradePosEmpty"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_input_box"
+                    android:gravity="center"
+                    android:padding="12dp"
+                    android:text="Chưa có lệnh đang mở. Đặt lệnh ở phiếu trên hoặc bật Auto Bot."
+                    android:textColor="@color/text_muted"
+                    android:textSize="12sp" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/rvTradePositions"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:nestedScrollingEnabled="false"
+                    tools:itemCount="1"
+                    tools:listitem="@layout/item_position_card" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnViewFullWallet"
+                    style="@style/QuantBtnOutline"
+                    android:layout_width="match_parent"
+                    android:layout_height="38dp"
+                    android:layout_marginTop="6dp"
+                    android:minHeight="38dp"
+                    android:text="Xem toàn bộ Ví &amp; Lịch Sử →"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+    </LinearLayout>
+</androidx.core.widget.NestedScrollView>

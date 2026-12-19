@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+   Strict device-only data extraction rules (API 31+).
+   Wildcard domain rules block ALL SharedPreferences (encrypted Keystore API vault)
+   and ALL internal app files (current & future exchange states and atomic .tmp files)
+   from BOTH Google Cloud Backup and Device-to-Device (cable / wireless) transfer.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="file" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="file" path="." />
+    </device-transfer>
+</data-extraction-rules>

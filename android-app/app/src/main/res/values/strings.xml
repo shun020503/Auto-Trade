@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Quant Terminal Pro</string>
+    <string name="drawer_techdocs">Kỹ Thuật &amp; Mô Tả Bot</string>
+    <string name="drawer_logs">Nhật Ký Hệ Thống</string>
+</resources>

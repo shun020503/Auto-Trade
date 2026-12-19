@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:title="Chuyển Nhanh Sàn Giao Dịch">
+        <menu>
+            <group android:checkableBehavior="single">
+                <item
+                    android:id="@+id/drawer_platform_binance"
+                    android:icon="@drawable/ic_exchange"
+                    android:title="🟡 Binance (Spot &amp; Futures)" />
+                <item
+                    android:id="@+id/drawer_platform_mt5"
+                    android:icon="@drawable/ic_exchange"
+                    android:title="📈 MetaTrader 5 (Forex &amp; Vàng)" />
+                <item
+                    android:id="@+id/drawer_platform_bybit"
+                    android:icon="@drawable/ic_exchange"
+                    android:title="⚫ Bybit (Crypto)" />
+                <item
+                    android:id="@+id/drawer_platform_okx"
+                    android:icon="@drawable/ic_exchange"
+                    android:title="⚪ OKX (Crypto)" />
+                <item
+                    android:id="@+id/drawer_platform_bitget"
+                    android:icon="@drawable/ic_exchange"
+                    android:title="🔵 Bitget (Crypto)" />
+            </group>
+        </menu>
+    </item>
+
+    <item android:title="Cửa Sổ Chức Năng Chuyên Biệt">
+        <menu>
+            <item
+                android:id="@+id/drawer_techdocs"
+                android:icon="@drawable/ic_book"
+                android:title="@string/drawer_techdocs"
+                android:visible="false" />
+            <item
+                android:id="@+id/drawer_logs"
+                android:icon="@drawable/ic_logs"
+                android:title="@string/drawer_logs"
+                android:visible="false" />
+        </menu>
+    </item>
+</menu>

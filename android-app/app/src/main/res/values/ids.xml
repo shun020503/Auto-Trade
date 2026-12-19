@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="nav_markets" type="id" />
+    <item name="nav_trade" type="id" />
+    <item name="nav_advisor" type="id" />
+    <item name="nav_autobot" type="id" />
+    <item name="nav_wallet" type="id" />
+    <item name="drawer_settings" type="id" />
+</resources>

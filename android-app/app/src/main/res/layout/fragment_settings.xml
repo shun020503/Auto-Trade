@@ -1,0 +1,879 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg_root"
+    android:clipToPadding="false"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="12dp">
+
+        <!-- 1. 5-Platform Horizontal Pill Selector -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="1. Chọn Sàn Giao Dịch &amp; Nền Tảng"
+            android:textColor="@color/binance_gold"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/pillPlatBinance"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_pill_gold"
+                    android:gravity="center"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
+                    android:text="🟡 BINANCE"
+                    android:textColor="@color/binance_gold"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/pillPlatMt5"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_pill_surface"
+                    android:gravity="center"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
+                    android:text="📈 MT5"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/pillPlatBybit"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_pill_surface"
+                    android:gravity="center"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
+                    android:text="⚫ BYBIT"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/pillPlatOkx"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_pill_surface"
+                    android:gravity="center"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
+                    android:text="⚪ OKX"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/pillPlatBitget"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:background="@drawable/bg_pill_surface"
+                    android:gravity="center"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
+                    android:text="🔵 BITGET"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </HorizontalScrollView>
+
+        <!-- 2. Two Environment Vault Cards -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="2. Chọn Môi Trường &amp; Trạng Thái Két Sắt Keystore"
+            android:textColor="@color/binance_gold"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <LinearLayout
+                android:id="@+id/cardEnvTestnet"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_card_selected_gold"
+                android:clickable="true"
+                android:focusable="true"
+                android:orientation="vertical"
+                android:padding="11dp">
+
+                <TextView
+                    android:id="@+id/tvEnvTestnetTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="🧪 TESTNET"
+                    android:textColor="@color/binance_gold"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvEnvTestnetVault"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textColor="@color/bull_green"
+                    android:textSize="11sp"
+                    tools:text="🔒 Đã mã hóa Keystore" />
+
+                <TextView
+                    android:id="@+id/tvEnvTestnetMask"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:fontFamily="monospace"
+                    android:maxLines="1"
+                    android:textColor="@color/text_muted"
+                    android:textSize="10.5sp"
+                    tools:text="Key: a8f4••••9c2d" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/cardEnvMainnet"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@drawable/bg_card_dark"
+                android:clickable="true"
+                android:focusable="true"
+                android:orientation="vertical"
+                android:padding="11dp">
+
+                <TextView
+                    android:id="@+id/tvEnvMainnetTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="🏦 MAINNET"
+                    android:textColor="@color/bear_red"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvEnvMainnetVault"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textColor="@color/text_muted"
+                    android:textSize="11sp"
+                    tools:text="Chưa cấu hình" />
+
+                <TextView
+                    android:id="@+id/tvEnvMainnetMask"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:fontFamily="monospace"
+                    android:maxLines="1"
+                    android:textColor="@color/text_muted"
+                    android:textSize="10.5sp"
+                    tools:text="Tiền thật trên sàn" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Quick Switch Active Environment -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnQuickActivateSelected"
+            style="@style/QuantBtnOutline"
+            android:layout_width="match_parent"
+            android:layout_height="38dp"
+            android:layout_marginTop="8dp"
+            android:minHeight="38dp"
+            android:text="⚡ Chuyển Nhanh Sang BINANCE • TESTNET"
+            android:textSize="12sp" />
+
+        <!-- 3. Clean Label-Above-Input Credentials Card -->
+        <com.google.android.material.card.MaterialCardView
+            style="@style/QuantCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:id="@+id/tvCredFormTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="🔑 Cấu Hình Khóa API • BINANCE (TESTNET)"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvVaultSecurityNotice"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:lineSpacingMultiplier="1.2"
+                    android:text="🔒 Khóa API được mã hóa cục bộ bằng Android Keystore (AES-256-GCM), tự xóa bộ nhớ đệm sau khi ký lệnh và bị chặn tuyệt đối khỏi Cloud Backup / chuyển thiết bị."
+                    android:textColor="@color/text_muted"
+                    android:textSize="11.5sp" />
+
+                <!-- Crypto Fields -->
+                <LinearLayout
+                    android:id="@+id/layoutCryptoFields"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/QuantInputLabel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="API Key" />
+
+                    <EditText
+                        android:id="@+id/etApiKey"
+                        style="@style/QuantInputField"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="monospace"
+                        android:hint="Dán API Key từ sàn giao dịch"
+                        android:importantForAutofill="no"
+                        android:inputType="textNoSuggestions"
+                        tools:targetApi="o" />
+
+                    <TextView
+                        style="@style/QuantInputLabel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="Secret Key" />
+
+                    <EditText
+                        android:id="@+id/etApiSecret"
+                        style="@style/QuantInputField"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="monospace"
+                        android:hint="Dán Secret Key (được mã hóa ẩn)"
+                        android:importantForAutofill="no"
+                        android:inputType="textPassword"
+                        tools:targetApi="o" />
+
+                    <LinearLayout
+                        android:id="@+id/groupPassphrase"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:orientation="vertical"
+                        android:visibility="gone"
+                        tools:visibility="gone">
+
+                        <TextView
+                            style="@style/QuantInputLabel"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="Passphrase (OKX / Bitget)" />
+
+                        <EditText
+                            android:id="@+id/etPassphrase"
+                            style="@style/QuantInputField"
+                            android:layout_width="match_parent"
+                            android:layout_height="44dp"
+                            android:layout_marginTop="4dp"
+                            android:fontFamily="monospace"
+                            android:hint="Nhập Passphrase tạo cùng khóa API"
+                            android:importantForAutofill="no"
+                            android:inputType="textPassword"
+                            tools:targetApi="o" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- MT5 Fields -->
+                <LinearLayout
+                    android:id="@+id/layoutMt5Fields"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="vertical"
+                    android:visibility="gone"
+                    tools:visibility="gone">
+
+                    <TextView
+                        style="@style/QuantInputLabel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="MT5 Login ID" />
+
+                    <EditText
+                        android:id="@+id/etMt5Login"
+                        style="@style/QuantInputField"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="monospace"
+                        android:hint="Số tài khoản MT5 (VD: 12345678)"
+                        android:importantForAutofill="no"
+                        android:inputType="number"
+                        tools:targetApi="o" />
+
+                    <TextView
+                        style="@style/QuantInputLabel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="MT5 Password" />
+
+                    <EditText
+                        android:id="@+id/etMt5Password"
+                        style="@style/QuantInputField"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="monospace"
+                        android:hint="Mật khẩu giao dịch MT5"
+                        android:importantForAutofill="no"
+                        android:inputType="textPassword"
+                        tools:targetApi="o" />
+
+                    <TextView
+                        style="@style/QuantInputLabel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="Broker Server" />
+
+                    <EditText
+                        android:id="@+id/etMt5Server"
+                        style="@style/QuantInputField"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="4dp"
+                        android:hint="VD: Exness-MT5Trial7"
+                        android:importantForAutofill="no"
+                        android:inputType="textNoSuggestions"
+                        tools:targetApi="o" />
+
+                    <TextView
+                        style="@style/QuantInputLabel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="PC Bridge URL (Tùy chọn cho MT5 thật)" />
+
+                    <EditText
+                        android:id="@+id/etMt5BridgeUrl"
+                        style="@style/QuantInputField"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="monospace"
+                        android:hint="http://&lt;PC-IP&gt;:8080"
+                        android:importantForAutofill="no"
+                        android:inputType="textUri"
+                        android:textColor="@color/info_blue"
+                        tools:targetApi="o" />
+
+                    <TextView
+                        style="@style/QuantInputLabel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="Hậu tố mã Exness MT5 (Symbol Suffix)" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/chipExnessStdM"
+                            android:layout_width="0dp"
+                            android:layout_height="30dp"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_pill_gold"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:text="Standard (m)"
+                            android:textColor="@color/binance_gold"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/chipExnessCentC"
+                            android:layout_width="0dp"
+                            android:layout_height="30dp"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_pill_surface"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:text="Cent (c)"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/chipExnessRaw"
+                            android:layout_width="0dp"
+                            android:layout_height="30dp"
+                            android:layout_weight="1"
+                            android:background="@drawable/bg_pill_surface"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:text="Pro / Raw"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tvMt5ExnessFeedStatus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_pill_info"
+                        android:paddingStart="9dp"
+                        android:paddingTop="4dp"
+                        android:paddingEnd="9dp"
+                        android:paddingBottom="4dp"
+                        android:text="📡 Nguồn Chart: MT5 Demo Feed"
+                        android:textColor="@color/info_blue"
+                        android:textSize="11sp"
+                        android:textStyle="bold"
+                        tools:text="⚡ Nguồn Chart: Exness MT5 Live" />
+                </LinearLayout>
+
+                <!-- Feedback Result Banner -->
+                <TextView
+                    android:id="@+id/tvSettingsFeedback"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/bg_input_box"
+                    android:lineSpacingMultiplier="1.25"
+                    android:padding="10dp"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp"
+                    android:visibility="gone"
+                    tools:text="✅ Kết nối thành công! Số dư khả dụng: 10,000.00 USDT"
+                    tools:visibility="visible" />
+
+                <!-- Verify & Save Buttons -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnVerifyConn"
+                        style="@style/QuantBtnOutline"
+                        android:layout_width="0dp"
+                        android:layout_height="42dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:text="🔌 Kiểm Tra"
+                        android:textSize="12sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSaveActivateConn"
+                        style="@style/QuantBtnGold"
+                        android:layout_width="0dp"
+                        android:layout_height="42dp"
+                        android:layout_weight="1.2"
+                        android:text="🚀 Lưu &amp; Kích Hoạt"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnClearConnKeys"
+                    style="@style/QuantBtnDangerOutline"
+                    android:layout_width="match_parent"
+                    android:layout_height="38dp"
+                    android:layout_marginTop="8dp"
+                    android:minHeight="38dp"
+                    android:text="🗑️ Xóa Khóa Khỏi Két Sắt Keystore"
+                    android:textSize="11.5sp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- 4. RAM Optimization & Feature Performance Card -->
+        <com.google.android.material.card.MaterialCardView
+            style="@style/QuantCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="⚡ Tối Ưu Hiệu Năng &amp; Bộ Nhớ (RAM)"
+                    android:textColor="@color/binance_gold"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="10dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Chế độ tiết kiệm RAM (Tạm dừng TradingView WebView)"
+                            android:textColor="@color/text_primary"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvRamSaverDesc"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="3dp"
+                            android:text="Bật để tạm dừng biểu đồ TradingView WebView (tiết kiệm ~40–80 MB RAM). Tắt để hiển thị lại biểu đồ trực tiếp; phân tích bot &amp; bảng giá thời gian thực vẫn hoạt động 100%."
+                            android:textColor="@color/text_muted"
+                            android:textSize="11.5sp" />
+                    </LinearLayout>
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/switchRamSaver"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        app:thumbTint="@color/binance_gold"
+                        app:trackTint="@color/border_highlight" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- 4B. 24/7 Background Guardian & Cloud/VPS Server Card -->
+        <com.google.android.material.card.MaterialCardView
+            style="@style/QuantCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="🛡️ Chạy Nền 24/7 &amp; Bảo Vệ Lệnh Khi Tắt App"
+                    android:textColor="@color/binance_gold"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <!-- Tier 2: On-Device Foreground Guardian -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="📱 Tầng 2 — Chạy Nền Trên Điện Thoại (Foreground Service)"
+                    android:textColor="@color/info_blue"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="10dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Giữ WebSocket, Cắt SL/TP &amp; Trailing SL khi khóa màn hình / ẩn app"
+                            android:textColor="@color/text_primary"
+                            android:textSize="12.5sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="3dp"
+                            android:text="Tự động kích hoạt dịch vụ nền 24/7 mỗi khi đang có lệnh mở hoặc Auto Bot đang BẬT."
+                            android:textColor="@color/text_muted"
+                            android:textSize="11.5sp" />
+                    </LinearLayout>
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/switchGuardianKeepAlive"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:checked="true"
+                        app:thumbTint="@color/binance_gold"
+                        app:trackTint="@color/border_highlight" />
+                </LinearLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnOpenBatterySettings"
+                    style="@style/QuantBtnOutline"
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp"
+                    android:layout_marginTop="8dp"
+                    android:minHeight="40dp"
+                    android:text="🔋 Tắt Tối Ưu Pin (Tránh Android Ngắt Bot)"
+                    android:textSize="11.5sp" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginTop="12dp"
+                    android:layout_marginBottom="12dp"
+                    android:background="@color/border_subtle" />
+
+                <!-- Tier 3: Cloud / VPS 24/7 Server -->
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="☁️ Tầng 3 — Máy Chủ Cloud / VPS 24/7 (Tắt Hẳn App Vẫn Chạy)"
+                    android:textColor="@color/bull_green"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:lineSpacingMultiplier="1.2"
+                    android:text="Kết nối máy chủ Quant Server trên Cloud/VPS để duy trì Auto Bot, Trailing SL và Exness MT5 liên tục ngay cả khi tắt hẳn ứng dụng hoặc điện thoại."
+                    android:textColor="@color/text_muted"
+                    android:textSize="11.5sp" />
+
+                <TextView
+                    style="@style/QuantInputLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="Cloud / VPS Server URL" />
+
+                <EditText
+                    android:id="@+id/etCloudServerUrl"
+                    style="@style/QuantInputField"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="4dp"
+                    android:fontFamily="monospace"
+                    android:hint="VD: https://quant-vps.domain.com hoặc http://&lt;VPS-IP&gt;:8080"
+                    android:importantForAutofill="no"
+                    android:inputType="textUri"
+                    android:textColor="@color/info_blue"
+                    tools:targetApi="o" />
+
+                <TextView
+                    style="@style/QuantInputLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="API Token (QUANT_SERVER_TOKEN)" />
+
+                <EditText
+                    android:id="@+id/etCloudApiToken"
+                    style="@style/QuantInputField"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="4dp"
+                    android:fontFamily="monospace"
+                    android:hint="Mã bảo mật QUANT_SERVER_TOKEN (mã hóa Keystore)"
+                    android:importantForAutofill="no"
+                    android:inputType="textPassword"
+                    tools:targetApi="o" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnTestCloudServer"
+                        style="@style/QuantBtnOutline"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:minHeight="40dp"
+                        android:text="🔍 Kiểm Tra Server"
+                        android:textSize="11.5sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSaveCloudServer"
+                        style="@style/QuantBtnGold"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1.15"
+                        android:minHeight="40dp"
+                        android:text="💾 Lưu Cấu Hình Cloud"
+                        android:textSize="11.5sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvCloudServerStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_input_box"
+                    android:lineSpacingMultiplier="1.25"
+                    android:padding="10dp"
+                    android:text="Chưa kết nối máy chủ Cloud/VPS 24/7"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11.5sp"
+                    tools:text="✅ Cloud Server Online • v5.5 • BINANCE • AutoBot: BẬT • 2 vị thế • Equity: $10,245.50" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- 5. Live MT5 Diagnostics (-10003) & 2-Way 4-Step Guide Card -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardMt5Guide"
+            style="@style/QuantCardHero"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:layout_marginBottom="14dp"
+            android:visibility="gone"
+            tools:visibility="visible">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="📈 Chẩn Đoán MT5 (-10003) &amp; Hướng Dẫn 2 Cách"
+                    android:textColor="@color/info_blue"
+                    android:textSize="14.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvMt5DiagLive"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/bg_input_box"
+                    android:lineSpacingMultiplier="1.25"
+                    android:padding="10dp"
+                    android:textColor="@color/text_primary"
+                    android:textSize="12sp"
+                    tools:text="Trạng thái: MT5 Demo Engine ($10,000 USD) SẴN SÀNG • Nguồn giá: Live Gold/FX Price Engine." />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="✅ Cách 1 (Khuyên dùng trên Android — Chạy ngay lập tức):"
+                    android:textColor="@color/bull_green"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:lineSpacingMultiplier="1.25"
+                    android:text="Sử dụng MT5 Demo Engine ($10,000 USD) tích hợp sẵn trên điện thoại với giá thực Vàng (XAU/USD), Bạc, Forex (EUR/USD, GBP/USD, USD/JPY...), Dầu WTI và Chỉ số US30/NAS100. Tính toán chính xác Lot, Contract Size và Value-per-Point."
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="🖥️ Cách 2 (Kết nối tài khoản MT5 thật qua Windows PC Bridge — 4 Bước):"
+                    android:textColor="@color/binance_gold"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:lineSpacingMultiplier="1.3"
+                    android:text="Bước 1: Mở MetaTrader 5 trên máy tính Windows, đăng nhập Broker và bật Algo Trading.\nBước 2: Chạy dịch vụ Quant Terminal PC Bridge trên cùng mạng Wi-Fi (cổng 8080).\nBước 3: Nhập địa chỉ http://&lt;PC-IP&gt;:8080 vào ô PC Bridge URL ở trên.\nBước 4: Nhấn '🔌 Kiểm Tra' rồi chọn '🚀 Lưu &amp; Kích Hoạt'."
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnInstantMt5Demo"
+                    style="@style/QuantBtnBull"
+                    android:layout_width="match_parent"
+                    android:layout_height="42dp"
+                    android:layout_marginTop="10dp"
+                    android:minHeight="42dp"
+                    android:text="🚀 Chạy Ngay MT5 Demo ($10,000 USD)"
+                    android:textSize="12.5sp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+    </LinearLayout>
+</androidx.core.widget.NestedScrollView>

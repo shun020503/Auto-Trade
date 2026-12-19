@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@color/bg_card"
+    android:orientation="vertical"
+    android:padding="16dp">
+
+    <TextView
+        android:id="@+id/tvSlHistHeader"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textColor="@color/binance_gold"
+        android:textSize="15sp"
+        android:textStyle="bold"
+        tools:text="📜 Lịch Sử Dời Stop-Loss • BTC/USDT (LONG)" />
+
+    <TextView
+        android:id="@+id/tvSlHistMeta"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:fontFamily="monospace"
+        android:lineSpacingExtra="2dp"
+        android:textColor="@color/text_secondary"
+        android:textSize="11.5sp"
+        tools:text="Giá Vào: 88,450.00 • SL Hiện Tại: 89,120.00 • Binance STOP_MARKET #4918204" />
+
+    <TextView
+        android:id="@+id/tvSlHistSummary"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:textColor="@color/info_blue"
+        android:textSize="11sp"
+        android:textStyle="bold"
+        tools:text="Đã ghi nhận 3 bước dời SL bảo vệ vốn &amp; khóa lãi (mới nhất ở trên)" />
+
+    <TextView
+        android:id="@+id/tvSlHistEmpty"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:background="@drawable/bg_input_box"
+        android:gravity="center"
+        android:lineSpacingExtra="3dp"
+        android:padding="16dp"
+        android:text="Chưa ghi nhận lần dời Stop-Loss nào cho vị thế này.\nKhi bot kích hoạt Giảm Rủi Ro (Pre-BE), Hòa Vốn (Auto-BE), Trailing Cấu Trúc hoặc bạn sửa SL tay, từng bước sẽ được lưu chi tiết tại đây."
+        android:textColor="@color/text_muted"
+        android:textSize="12sp"
+        android:visibility="gone"
+        tools:visibility="gone" />
+
+    <ScrollView
+        android:id="@+id/scrollSlHistory"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:fadeScrollbars="false">
+
+        <LinearLayout
+            android:id="@+id/layoutSlHistoryContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+    </ScrollView>
+
+</LinearLayout>
