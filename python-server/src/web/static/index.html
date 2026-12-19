@@ -1,0 +1,1758 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quant Trading Terminal - Binance Live &amp; Testnet Portfolio</title>
+    <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+    <link rel="stylesheet" href="/static/styles.css">
+    <link rel="stylesheet" href="/static/css/layout_menubar.css">
+    <link rel="stylesheet" href="/static/css/advisor_view.css">
+    <link rel="stylesheet" href="/static/css/bot_docs.css">
+</head>
+<body>
+
+<!-- THANH MENU CHUYÊN NGHIỆP & CÔNG CỤ GIAO DỊCH 2 HÀNG CHUẨN BINANCE PRO -->
+<header class="app-header-shell" id="app-menubar">
+    <!-- HÀNG 1: TOP MENU BAR -->
+    <div class="top-menubar">
+        <div class="menubar-left">
+            <div class="menubar-brand">
+                <span class="live-dot" id="live-dot"></span>
+                <span>BINANCE QUANT</span>
+            </div>
+
+            <nav class="menubar-nav" aria-label="Menu điều hướng chính">
+                <!-- Dropdown 1: Thị Trường -->
+                <div class="mbar-dropdown" data-menu="markets">
+                    <button type="button" class="mbar-item" id="mbar-trigger-markets" data-menu-trigger="markets" aria-haspopup="menu" aria-expanded="false">
+                        📊 Thị Trường <span class="mbar-caret" aria-hidden="true">▾</span>
+                    </button>
+                    <div class="mbar-menu" id="mbar-menu-markets" role="menu">
+                        <button type="button" class="mbar-menu-item" role="menuitem" data-market-action="open-markets">
+                            <span class="mbar-menu-item-label">📊 Danh sách Cặp Trên Sàn</span>
+                            <span class="mbar-menu-meta">
+                                <span class="mbar-count-pill" id="mbar-count-markets">0</span>
+                                <kbd class="mbar-kbd">Alt+M</kbd>
+                            </span>
+                        </button>
+                        <button type="button" class="mbar-menu-item" role="menuitem" data-market-action="open-wallet">
+                            <span class="mbar-menu-item-label">💼 Ví Của Tôi</span>
+                            <span class="mbar-menu-meta">
+                                <span class="mbar-count-pill" id="mbar-count-wallet">0</span>
+                                <kbd class="mbar-kbd">Alt+W</kbd>
+                            </span>
+                        </button>
+                        <div class="mbar-divider" role="separator"></div>
+                        <button type="button" class="mbar-menu-item" role="menuitem" data-market-action="scan-dynamic">
+                            <span class="mbar-menu-item-label">🔍 Quét Radar Toàn Sàn</span>
+                        </button>
+                        <button type="button" class="mbar-menu-item" role="menuitem" data-market-action="scan-wallet">
+                            <span class="mbar-menu-item-label">💼 Quét Coin Trong Ví</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Direct Highlight Button: AI Quant Advisor -->
+                <button type="button" class="mbar-item mbar-item-advisor" id="mbar-btn-advisor" onclick="openAiAdvisorView()" title="Mở nhanh tab AI Quant Advisor 7 Lớp chi tiết (Alt+A)">
+                    🧠 AI Quant Advisor
+                    <span id="mbar-adv-grade" class="mbar-grade-pill">--</span>
+                </button>
+
+                <!-- Direct Highlight Button: Bot Technical Docs -->
+                <button type="button" class="mbar-item mbar-item-techdocs" id="mbar-btn-techdocs" onclick="openBotTechDocsView()" title="Xem hồ sơ chi tiết Kiến trúc, 8 Lớp Kỹ Thuật Quant + ICT &amp; Cơ chế Quản trị Rủi ro của Bot (Alt+K)">
+                    📖 Kỹ Thuật Bot
+                </button>
+
+                <!-- Dropdown 2: Chuyển Nhanh -->
+                <div class="mbar-dropdown" data-menu="navigate">
+                    <button type="button" class="mbar-item" id="mbar-trigger-navigate" data-menu-trigger="navigate" aria-haspopup="menu" aria-expanded="false">
+                        🧭 Chuyển Nhanh <span class="mbar-caret" aria-hidden="true">▾</span>
+                    </button>
+                    <div class="mbar-menu" id="mbar-menu-navigate" role="menu">
+                        <div class="mbar-section-title">Không Gian Làm Việc Bên Dưới</div>
+                        <button type="button" class="mbar-menu-item active-item" role="menuitem" data-nav-tab="positions">
+                            <span class="mbar-menu-item-label">📌 Vị Thế Đang Mở</span>
+                            <span class="mbar-menu-meta"><span class="mbar-count-pill" id="mbar-nav-count-positions">0</span></span>
+                        </button>
+                        <button type="button" class="mbar-menu-item" role="menuitem" data-nav-tab="advisor">
+                            <span class="mbar-menu-item-label">🧠 AI Quant Advisor</span>
+                            <span class="mbar-menu-meta">
+                                <span class="mbar-grade-pill" id="mbar-nav-grade-advisor">--</span>
+                                <kbd class="mbar-kbd">Alt+A</kbd>
+                            </span>
+                        </button>
+                        <button type="button" class="mbar-menu-item" role="menuitem" data-nav-tab="techdocs">
+                            <span class="mbar-menu-item-label">📖 Mô Tả &amp; Kỹ Thuật Của Bot</span>
+                            <span class="mbar-menu-meta"><kbd class="mbar-kbd">Alt+K</kbd></span>
+                        </button>
+                        <button type="button" class="mbar-menu-item" role="menuitem" data-nav-tab="portfolio">
+                            <span class="mbar-menu-item-label">💼 Danh Mục Tài Sản</span>
+                            <span class="mbar-menu-meta"><span class="mbar-count-pill" id="mbar-nav-count-portfolio">0</span></span>
+                        </button>
+                        <button type="button" class="mbar-menu-item" role="menuitem" data-nav-tab="markets">
+                            <span class="mbar-menu-item-label">🌐 Bảng Giá Toàn Sàn</span>
+                            <span class="mbar-menu-meta"><span class="mbar-count-pill" id="mbar-nav-count-markets">0</span></span>
+                        </button>
+                        <button type="button" class="mbar-menu-item" role="menuitem" data-nav-tab="scanner">
+                            <span class="mbar-menu-item-label">🔍 Radar Quét Sóng</span>
+                            <span class="mbar-menu-meta"><span class="mbar-count-pill" id="mbar-nav-count-scanner">0</span></span>
+                        </button>
+                        <button type="button" class="mbar-menu-item" role="menuitem" data-nav-tab="history">
+                            <span class="mbar-menu-item-label">📜 Lịch Sử Giao Dịch</span>
+                            <span class="mbar-menu-meta"><span class="mbar-count-pill" id="mbar-nav-count-history">0</span></span>
+                        </button>
+                        <button type="button" class="mbar-menu-item" role="menuitem" data-nav-tab="logs">
+                            <span class="mbar-menu-item-label">🖥 Nhật Ký Hệ Thống</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Dropdown 3: Giao Diện -->
+                <div class="mbar-dropdown" data-menu="view">
+                    <button type="button" class="mbar-item" id="mbar-trigger-view" data-menu-trigger="view" aria-haspopup="menu" aria-expanded="false">
+                        📐 Giao Diện <span class="mbar-caret" aria-hidden="true">▾</span>
+                    </button>
+                    <div class="mbar-menu" id="mbar-menu-view" role="menu">
+                        <div class="mbar-section-title">Chế Độ Biểu Đồ</div>
+                        <button type="button" class="mbar-menu-item" role="menuitem" data-view-action="chart-tv">
+                            <span class="mbar-menu-item-label">📈 Biểu Đồ TradingView Pro</span>
+                            <span class="mbar-menu-meta"><span class="mbar-check" id="mbar-check-tv">✓</span></span>
+                        </button>
+                        <button type="button" class="mbar-menu-item" role="menuitem" data-view-action="chart-quant">
+                            <span class="mbar-menu-item-label">🎯 Biểu Đồ Quant Overlay</span>
+                            <span class="mbar-menu-meta"><span class="mbar-check" id="mbar-check-quant"></span></span>
+                        </button>
+                        <div class="mbar-divider" role="separator"></div>
+                        <button type="button" class="mbar-menu-item" role="menuitem" data-view-action="chart-fullscreen">
+                            <span class="mbar-menu-item-label">⛶ Toàn Màn Hình Biểu Đồ</span>
+                            <span class="mbar-menu-meta">
+                                <span class="mbar-state-tag" id="mbar-fullscreen-state">Tắt</span>
+                                <kbd class="mbar-kbd">Alt+F</kbd>
+                            </span>
+                        </button>
+                        <button type="button" class="mbar-menu-item" role="menuitem" data-view-action="toggle-wallet">
+                            <span class="mbar-menu-item-label">👁️ Ẩn/Hiện Thanh Ví Tổng Quan</span>
+                            <span class="mbar-menu-meta"><span class="mbar-state-tag state-on" id="mbar-wallet-state">Đang Hiện</span></span>
+                        </button>
+                        <div class="mbar-divider" role="separator"></div>
+                        <button type="button" class="mbar-menu-item" role="menuitem" data-view-action="reset-layout">
+                            <span class="mbar-menu-item-label">↺ Đặt Lại Kích Thước Các Khung</span>
+                            <span class="mbar-menu-meta"><kbd class="mbar-kbd">Alt+R</kbd></span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Dropdown 4: Tài Khoản & Bot -->
+                <div class="mbar-dropdown" data-menu="account">
+                    <button type="button" class="mbar-item" id="mbar-trigger-account" data-menu-trigger="account" aria-haspopup="menu" aria-expanded="false">
+                        ⚙️ Tài Khoản &amp; Bot <span class="mbar-caret" aria-hidden="true">▾</span>
+                    </button>
+                    <div class="mbar-menu" id="mbar-menu-account" role="menu">
+                        <button type="button" class="mbar-menu-item" id="mbar-btn-onboarding" role="menuitem" onclick="openOnboardingModal()">
+                            <span class="mbar-menu-item-label">🔑 Chọn Sàn, Ví &amp; Quản Lý Kết Nối (API / MT5)</span>
+                        </button>
+                        <div class="mbar-divider" role="separator"></div>
+                        <div class="mbar-section-title">Chuyển Nhanh Sàn Giao Dịch</div>
+                        <button type="button" class="mbar-menu-item active-item" id="mbar-plat-binance" role="menuitem" onclick="switchTradingPlatform('BINANCE')">
+                            <span class="mbar-menu-item-label">🟡 Binance (Crypto Spot &amp; Futures)</span>
+                        </button>
+                        <button type="button" class="mbar-menu-item" id="mbar-plat-mt5" role="menuitem" onclick="switchTradingPlatform('MT5')">
+                            <span class="mbar-menu-item-label">📈 MetaTrader 5 (Forex / Vàng XAUUSD)</span>
+                        </button>
+                        <button type="button" class="mbar-menu-item" id="mbar-plat-bybit" role="menuitem" onclick="switchTradingPlatform('BYBIT')">
+                            <span class="mbar-menu-item-label">⚫ Bybit (Crypto)</span>
+                        </button>
+                        <button type="button" class="mbar-menu-item" id="mbar-plat-okx" role="menuitem" onclick="switchTradingPlatform('OKX')">
+                            <span class="mbar-menu-item-label">⚪ OKX (Crypto)</span>
+                        </button>
+                        <button type="button" class="mbar-menu-item" id="mbar-plat-bitget" role="menuitem" onclick="switchTradingPlatform('BITGET')">
+                            <span class="mbar-menu-item-label">🔵 Bitget (Crypto)</span>
+                        </button>
+                        <div class="mbar-divider" role="separator"></div>
+                        <button type="button" class="mbar-menu-item" role="menuitem" data-acct-action="sync-wallet">
+                            <span class="mbar-menu-item-label">🔄 Đồng Bộ Ví Sàn</span>
+                        </button>
+                        <button type="button" class="mbar-menu-item" role="menuitem" data-acct-action="reset-wallet">
+                            <span class="mbar-menu-item-label" id="mbar-reset-wallet-label">⚖️ Cân Bằng / Làm Mới Ví</span>
+                        </button>
+                        <div class="mbar-divider" role="separator"></div>
+                        <button type="button" class="mbar-menu-item" role="menuitem" data-acct-action="toggle-auto">
+                            <span class="mbar-menu-item-label">🤖 Bật/Tắt Auto Bot Toàn Sàn</span>
+                            <span class="mbar-menu-meta"><span class="mbar-state-tag" id="mbar-auto-state">ĐANG TẮT</span></span>
+                        </button>
+                        <button type="button" class="mbar-menu-item" role="menuitem" onclick="openAutoBotModal()">
+                            <span class="mbar-menu-item-label">⚙️ Cấu Hình Tham Số Auto Bot</span>
+                        </button>
+                    </div>
+                </div>
+            </nav>
+        </div>
+
+        <div class="menubar-right">
+            <select id="env-select" onchange="switchAccountEnv()" style="font-weight:800; color:#38bdf8; border-color:#38bdf8; background:#0f172a;" title="Chuyển đổi trực tiếp giữa Tài khoản Thử nghiệm (Testnet) và Tài khoản Sàn Chính (Mainnet)">
+                <option value="TESTNET">🧪 TESTNET (Tiền Ảo)</option>
+                <option value="MAINNET">🏦 MAINNET (Tiền Thật)</option>
+            </select>
+            <button type="button" class="btn-outline" onclick="openOnboardingModal()" id="btn-open-onboarding" title="Chọn tài khoản Ví Testnet / Ví Gốc Mainnet &amp; Quản lý Khóa API bảo mật (DPAPI)">🔑 API</button>
+            <button type="button" onclick="toggleAuto()" id="btn-toggle-auto">Bật Auto Bot</button>
+            <button type="button" class="btn-outline" onclick="openAutoBotModal()" id="btn-auto-config" title="Mở bảng Cấu hình &amp; Quản trị vốn Auto Bot">⚙️ Auto</button>
+            <span id="auto-badge" class="badge badge-yellow">CHẾ ĐỘ: ĐÁNH TAY</span>
+            <span id="ws-badge" class="badge badge-blue">WS: ĐANG KẾT NỐI...</span>
+        </div>
+    </div>
+
+    <!-- HÀNG 2: THANH CÔNG CỤ GIAO DỊCH GỌN NHẸ -->
+    <div class="trading-toolbar">
+        <div class="toolbar-left">
+            <select id="platform-select" onchange="switchTradingPlatform()" style="font-weight:800; color:var(--yellow); border-color:rgba(240,185,11,0.55); background:#0f172a;" title="Chuyển đổi Sàn Giao Dịch (Binance, MetaTrader 5, Bybit, OKX, Bitget)">
+                <option value="BINANCE" selected>🟡 BINANCE (Crypto)</option>
+                <option value="MT5">📈 METATRADER 5 (Forex/Vàng)</option>
+                <option value="BYBIT">⚫ BYBIT (Crypto)</option>
+                <option value="OKX">⚪ OKX (Crypto)</option>
+                <option value="BITGET">🔵 BITGET (Crypto)</option>
+            </select>
+
+            <div class="toolbar-pair-group">
+                <input type="text" id="symbol-input" list="all-symbols-list" value="" placeholder="VD: SOL/USDT" autocomplete="off">
+                <datalist id="all-symbols-list"></datalist>
+                <button type="button" class="btn-primary" id="btn-switch-symbol" onclick="updateSettings()">Chuyển Cặp</button>
+            </div>
+
+            <span class="toolbar-sep" aria-hidden="true"></span>
+
+            <select id="tf-select" onchange="updateSettings()" title="Khung thời gian phân tích (Khuyên dùng 4H hoặc 1D cho Xu hướng Dài hạn)">
+                <option value="15m">15m (Ngắn hạn)</option>
+                <option value="1h">1H (Trung hạn)</option>
+                <option value="4h" selected>4H (Xu hướng Dài hạn)</option>
+                <option value="1d">1D (Sóng Vĩ mô)</option>
+                <option value="5m">5m</option>
+                <option value="1m">1m</option>
+            </select>
+
+            <select id="market-select" onchange="onMarketModeChange()" style="font-weight:700; color:var(--yellow); border-color:var(--yellow);">
+                <option value="FUTURES" selected>⚡ FUTURES (Long/Short)</option>
+                <option value="SPOT">💎 SPOT (Giao Ngay 1x)</option>
+            </select>
+
+            <select id="lev-select" onchange="onLeverageChange()">
+                <option value="1">Đòn bẩy 1x</option>
+                <option value="3">Đòn bẩy 3x</option>
+                <option value="5" selected>Đòn bẩy 5x</option>
+                <option value="10">Đòn bẩy 10x</option>
+                <option value="20">Đòn bẩy 20x</option>
+                <option value="50">Đòn bẩy 50x</option>
+            </select>
+
+            <button type="button" class="btn-outline" id="btn-mt5-guide-toolbar" onclick="openOnboardingModal(undefined, 'MT5')" style="display:none; font-weight:700; color:#38bdf8; border-color:rgba(56,189,248,0.55); background:rgba(56,189,248,0.1);" title="Xem chẩn đoán kết nối MetaTrader 5 (IPC / Demo Engine) &amp; Hướng dẫn 4 bước đăng nhập MT5">
+                📘 Hướng Dẫn &amp; Kết Nối MT5
+            </button>
+        </div>
+
+        <div class="toolbar-right">
+            <button type="button" class="btn-outline" id="btn-sync-wallet" onclick="syncTestnetWalletNow()" title="Đọc lại số dư thực tế từ Sàn Gốc Binance (Ví Futures + Spot/Earn) hoặc Testnet">🔄 Đồng Bộ Ví</button>
+            <button type="button" class="btn-outline" id="btn-reset-wallet" onclick="resetAccountBalance()" title="Đồng bộ lại ví sàn gốc hoặc đặt lại 10,000 USDT trên Testnet">⚖️ Cân Bằng Ví</button>
+            <button type="button" class="btn-reset-layout" id="btn-reset-layout" onclick="resetLayout()" title="Đặt lại kích thước các khung giao diện về mặc định (Alt+R)">↺ Reset Khung</button>
+        </div>
+    </div>
+</header>
+
+<!-- THANH QUẢN LÝ TỔNG TÀI SẢN & SỐ DƯ THỰC TẾ -->
+<div class="wallet-bar" id="wallet-bar">
+    <div class="wallet-card">
+        <div class="w-label">
+            <span>Số Dư USDT Khả Dụng</span>
+            <span id="w-env-badge" class="badge badge-blue" style="padding:1px 6px; font-size:10px;">ĐANG ĐỒNG BỘ</span>
+        </div>
+        <div class="w-val" id="w-available" style="color:var(--green);">-- USDT</div>
+        <div class="w-sub" id="w-coin-bal">Đang đồng bộ số dư...</div>
+    </div>
+    <div class="wallet-card">
+        <div class="w-label">Tổng Vốn Ví &amp; PnL (Equity)</div>
+        <div class="w-val" id="w-equity" style="color:var(--yellow);">-- USDT</div>
+        <div class="w-sub" id="w-wallet-raw">Đang tải dữ liệu ví...</div>
+    </div>
+    <div class="wallet-card">
+        <div class="w-label">Vốn Đang Ký Quỹ (Margin)</div>
+        <div class="w-val" id="w-margin">0.00 USDT</div>
+        <div class="w-sub" id="w-notional">Quy mô vị thế: 0.00 USDT</div>
+    </div>
+    <div class="wallet-card">
+        <div class="w-label">Lãi/Lỗ Tạm Tính (Unrealized)</div>
+        <div class="w-val" id="w-upnl">0.00 USDT</div>
+        <div class="w-sub" id="w-uroe">ROE tạm tính: 0.00%</div>
+    </div>
+    <div class="wallet-card">
+        <div class="w-label" id="w-portfolio-title">Tổng Tài Sản Toàn Sàn</div>
+        <div class="w-val" id="w-rpnl">-- USDT</div>
+        <div class="w-sub" id="w-portfolio-summary">Danh mục tài khoản: --</div>
+    </div>
+</div>
+
+<!-- KHU VỰC TRUNG TÂM 2 CỘT RỘNG CHUẨN BINANCE: BIỂU ĐỒ NẾN LIVE + THANH KÉO + BẢNG ĐẶT LỆNH -->
+<div class="main-grid" id="main-grid">
+    <!-- CỘT 1: BIỂU ĐỒ TƯƠNG TÁC TRADINGVIEW PRO + QUANT OVERLAY -->
+    <div class="card chart-card" id="chart-card">
+        <div class="ticker-header">
+            <div class="ticker-left-group">
+                <button type="button" class="pair-selector-btn" id="btn-pair-selector" aria-haspopup="dialog" aria-expanded="false" title="Nhấn để mở danh sách cặp giao dịch Binance">
+                    <span id="chart-title">--</span>
+                    <span class="pair-caret" aria-hidden="true">▾</span>
+                </button>
+                <span id="live-price-top" class="live-price-box">--</span>
+                <div class="ticker-drawer-triggers">
+                    <button type="button" class="drawer-trigger-btn" id="btn-open-markets-drawer" aria-haspopup="dialog" aria-expanded="false" title="Mở bảng Cặp Trên Sàn Binance">
+                        📊 Cặp Trên Sàn (<span id="trigger-markets-count">0</span>)
+                    </button>
+                    <button type="button" class="drawer-trigger-btn" id="btn-open-wallet-drawer" aria-haspopup="dialog" aria-expanded="false" title="Mở bảng Ví Của Tôi">
+                        💼 Ví Của Tôi (<span id="trigger-wallet-count">0</span>)
+                    </button>
+                </div>
+            </div>
+            <div class="ticker-stats">
+                <div class="stat-item">
+                    <span class="stat-label">Biến động 24h</span>
+                    <span class="stat-val" id="live-change-24h">--</span>
+                </div>
+                <div class="stat-item">
+                    <span class="stat-label">Cao nhất 24h</span>
+                    <span class="stat-val" id="live-high-24h">--</span>
+                </div>
+                <div class="stat-item">
+                    <span class="stat-label">Thấp nhất 24h</span>
+                    <span class="stat-val" id="live-low-24h">--</span>
+                </div>
+                <div class="stat-item">
+                    <span class="stat-label">KL 24h (USDT)</span>
+                    <span class="stat-val" id="live-vol-24h">--</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- THANH CHUYỂN CHẾ ĐỘ BIỂU ĐỒ (TRADINGVIEW PRO vs QUANT OVERLAY) -->
+        <div class="chart-toolbar">
+            <div class="chart-mode-tabs" role="tablist" aria-label="Chế độ biểu đồ">
+                <button type="button" class="chart-tab-btn active" id="chart-tab-tradingview" data-chart-mode="tradingview">
+                    📈 TradingView Pro
+                </button>
+                <button type="button" class="chart-tab-btn" id="chart-tab-quant" data-chart-mode="quant">
+                    🎯 Quant Overlay (SL/TP/Entry)
+                </button>
+            </div>
+            <div class="chart-toolbar-actions">
+                <span id="chart-tv-badge" class="chart-meta-pill">BINANCE:BTCUSDT • 4H</span>
+                <button type="button" class="chart-action-btn" id="btn-chart-fit" title="Thu phóng vừa khung &amp; đặt lại tỷ lệ biểu đồ Quant" style="display:none;">
+                    ⟲ Fit / Reset Zoom
+                </button>
+                <button type="button" class="chart-action-btn chart-fullscreen-btn" id="btn-chart-fullscreen" aria-pressed="false" title="Mở rộng biểu đồ toàn màn hình web (Esc để thoát)">
+                    ⛶ Toàn Màn Hình
+                </button>
+            </div>
+        </div>
+
+        <!-- DẢI CHỈ BÁO & KẾ HOẠCH BOT TRỰC TIẾP (LUÔN HIỂN THỊ Ở CẢ 2 TAB) -->
+        <div class="bot-plan-strip" id="bot-plan-strip">
+            <div class="bps-row bps-indicators">
+                <span class="bps-chip" title="Đường EMA 21">
+                    <span class="bps-dot" style="background:#00e5ff;"></span>
+                    <span class="bps-k">EMA21</span>
+                    <span class="bps-v" id="bps-ema21" style="color:#00e5ff;">--</span>
+                </span>
+                <span class="bps-chip" title="Đường EMA 50">
+                    <span class="bps-dot" style="background:#f0b90b;"></span>
+                    <span class="bps-k">EMA50</span>
+                    <span class="bps-v" id="bps-ema50" style="color:#f0b90b;">--</span>
+                </span>
+                <span class="bps-chip" title="Đường EMA 200">
+                    <span class="bps-dot" style="background:#3b82f6;"></span>
+                    <span class="bps-k">EMA200</span>
+                    <span class="bps-v" id="bps-ema200" style="color:#60a5fa;">--</span>
+                </span>
+                <span class="bps-chip" title="Chỉ báo Supertrend (10, 3.0)">
+                    <span class="bps-k">Supertrend</span>
+                    <span class="bps-v" id="bps-supertrend">--</span>
+                </span>
+                <span class="bps-chip" title="Giá trị trung bình gia quyền khối lượng VWAP">
+                    <span class="bps-k">VWAP</span>
+                    <span class="bps-v" id="bps-vwap" style="color:#c084fc;">--</span>
+                </span>
+            </div>
+            <div class="bps-row bps-levels">
+                <span class="bps-badge" id="bps-mode-tag">KẾ HOẠCH BOT</span>
+                <span class="bps-chip">
+                    <span class="bps-k" id="bps-entry-label">Entry</span>
+                    <span class="bps-v" id="bps-entry" style="color:#f0b90b;">--</span>
+                </span>
+                <span class="bps-chip" id="bps-pullback-wrap">
+                    <span class="bps-k">Pullback</span>
+                    <span class="bps-v" id="bps-pullback" style="color:#00e5ff;">--</span>
+                </span>
+                <span class="bps-chip">
+                    <span class="bps-k">SL</span>
+                    <span class="bps-v" id="bps-sl" style="color:var(--red);">--</span>
+                </span>
+                <span class="bps-chip">
+                    <span class="bps-k">TP1</span>
+                    <span class="bps-v" id="bps-tp1" style="color:var(--green);">--</span>
+                </span>
+                <span class="bps-chip">
+                    <span class="bps-k">TP2</span>
+                    <span class="bps-v" id="bps-tp2" style="color:var(--green);">--</span>
+                </span>
+                <span class="bps-chip">
+                    <span class="bps-k">TP3</span>
+                    <span class="bps-v" id="bps-tp3" style="color:#86efac;">--</span>
+                </span>
+            </div>
+        </div>
+
+        <!-- VÙNG HIỂN THỊ BIỂU ĐỒ CHÍNH -->
+        <div class="chart-viewport" id="chart-viewport">
+            <div id="tv-chart-pane" class="chart-pane active">
+                <div id="tv-chart-container" class="tv-chart-container"></div>
+            </div>
+            <div id="quant-chart-pane" class="chart-pane">
+                <div id="quant-crosshair-legend" class="quant-crosshair-legend"></div>
+                <div id="chart-container"></div>
+            </div>
+        </div>
+
+        <div class="chart-footer-bar">
+            <span id="chart-source-note">Biểu đồ tương tác: <strong>TradingView Advanced Real-Time</strong> (Công cụ vẽ, phóng to/thu nhỏ, thanh chỉ báo đầy đủ)</span>
+            <span id="chart-legend-note">Chỉ báo: EMA • Supertrend • VWAP • RSI • MACD (EMA 21/50/200 đồng bộ trên dải &amp; Quant Overlay)</span>
+        </div>
+    </div>
+
+    <!-- THANH KÉO THAY ĐỔI ĐỘ RỘNG GIỮA BIỂU ĐỒ & BẢNG ĐẶT LỆNH -->
+    <div class="splitter splitter-h" id="splitter-main-h" role="separator" aria-orientation="vertical" aria-label="Kéo để thay đổi độ rộng Biểu đồ và Bảng đặt lệnh (Nhấp đúp để đặt lại)" tabindex="0" title="Kéo trái/phải để đổi độ rộng • Nhấp đúp để đặt lại mặc định">
+        <span class="splitter-grip" aria-hidden="true"></span>
+    </div>
+
+    <!-- CỘT 2: CỐ VẤN ĐỊNH LƯỢNG TÓM TẮT & HỘP ĐẶT LỆNH THỰC THI (AGENT 2 PHASE 2 TARGET CONTAINER) -->
+    <div class="card advisor-card" id="advisor-card" data-role="order-card">
+        <!-- AGENT 2: QUICK AI SIGNAL SUMMARY REGION START -->
+        <div class="order-quick-signal" id="order-quick-signal">
+            <div class="qsig-top">
+                <div class="qsig-title-wrap">
+                    <span class="qsig-title">🧠 AI QUANT SIGNAL</span>
+                    <span class="qsig-sym-tf" id="qsig-sym-tf">-- • --</span>
+                </div>
+                <span class="qsig-score-pill badge badge-blue" id="qsig-score">--/100</span>
+            </div>
+
+            <div class="qsig-meta">
+                <span class="qsig-side-badge" id="qsig-side">ĐANG QUÉT</span>
+                <span class="qsig-meta-chip" id="qsig-winprob">XS: --%</span>
+                <span class="qsig-meta-chip" id="qsig-tier" style="display:none;">--</span>
+            </div>
+
+            <div class="qsig-verdict" id="qsig-verdict">Đang tải tín hiệu định lượng 7 lớp...</div>
+
+            <div class="qsig-levels">
+                <div class="qsig-level-cell">
+                    <span class="qsig-level-k">Entry</span>
+                    <span class="qsig-level-v is-entry" id="qsig-entry">--</span>
+                    <span class="qsig-level-sub" id="qsig-entry-sub">Live</span>
+                </div>
+                <div class="qsig-level-cell">
+                    <span class="qsig-level-k">Stop-Loss</span>
+                    <span class="qsig-level-v is-sl" id="qsig-sl">--</span>
+                    <span class="qsig-level-sub is-sl" id="qsig-sl-pct">--</span>
+                </div>
+                <div class="qsig-level-cell">
+                    <span class="qsig-level-k">TP2 (Chuẩn)</span>
+                    <span class="qsig-level-v is-tp" id="qsig-tp2">--</span>
+                    <span class="qsig-level-sub is-tp" id="qsig-tp2-pct">--</span>
+                </div>
+            </div>
+
+            <div class="qsig-actions">
+                <button type="button" class="qsig-open-btn" id="btn-qsig-open-advisor" onclick="openAiAdvisorView()" title="Mở bảng phân tích chuyên sâu 7 lớp chỉ báo &amp; lộ trình giao dịch chi tiết (Alt+A)">
+                    🔍 Phân Tích Chi Tiết 7 Lớp →
+                </button>
+            </div>
+        </div>
+        <!-- AGENT 2: QUICK AI SIGNAL SUMMARY REGION END -->
+
+        <!-- HỘP ĐẶT LỆNH THỰC THI -->
+        <div class="custom-order-box" id="custom-order-box">
+            <!-- CẢNH BÁO KHI ĐANG CÓ VỊ THẾ MỞ -->
+            <div id="order-pos-warning" class="order-banner order-banner-warn" style="display:none;">
+                <span id="order-pos-warning-text"></span>
+                <button type="button" class="btn-outline btn-mini" onclick="jumpToOpenPositions()">📌 Xem Vị Thế</button>
+            </div>
+
+            <!-- BANNER KẾ HOẠCH ĐÃ NẠP TỪ RADAR / BOT -->
+            <div id="order-plan-banner" class="order-banner order-banner-plan" style="display:none;">
+                <span id="order-plan-banner-text"></span>
+                <div style="display:flex; gap:4px; flex-shrink:0;">
+                    <button type="button" class="btn-outline btn-mini" id="btn-flip-plan" onclick="flipOrderPlanDirection()" title="Đảo chiều SL/TP sang phía ngược lại">⇄ Đảo SL/TP</button>
+                    <button type="button" class="btn-outline btn-mini" onclick="clearLoadedPlan()" title="Đóng banner">×</button>
+                </div>
+            </div>
+
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; flex-wrap:wrap; gap:4px;">
+                <span style="font-size:11px; font-weight:700; color:var(--yellow);">ĐẶT LỆNH THỰC THI</span>
+                <div style="display:flex; gap:4px; flex-wrap:wrap;">
+                    <button type="button" class="tp-btn" id="btn-tp-1" onclick="selectTpTarget(1)" title="Đặt TP tại mốc an toàn TP1 (1.6R)">TP1</button>
+                    <button type="button" class="tp-btn active" id="btn-tp-2" onclick="selectTpTarget(2)" title="Đặt TP tại mốc chuẩn TP2 (2.3–2.6R)">TP2 (Chuẩn)</button>
+                    <button type="button" class="tp-btn" id="btn-tp-3" onclick="selectTpTarget(3)" title="Đặt TP gồng sóng lớn TP3 (3.6–4.2R)">TP3</button>
+                    <button type="button" class="tp-btn tp-btn-reset" id="btn-fill-bot" onclick="fillRecommendedParams(true)" title="Khôi phục Khối lượng, SL, TP chuẩn của Bot">↻ Chuẩn Bot</button>
+                </div>
+            </div>
+            <div class="input-row">
+                <div class="input-group">
+                    <label for="custom-amount">Khối lượng (Coin)</label>
+                    <input type="number" step="any" min="0" id="custom-amount" oninput="onOrderInputChange()">
+                </div>
+                <div class="input-group">
+                    <label for="custom-sl">Stop-Loss (USDT)</label>
+                    <input type="number" step="any" min="0" id="custom-sl" oninput="onOrderInputChange()">
+                </div>
+                <div class="input-group">
+                    <label for="custom-tp">Take-Profit (USDT)</label>
+                    <input type="number" step="any" min="0" id="custom-tp" oninput="onOrderInputChange()">
+                </div>
+            </div>
+            <div class="order-estimates">
+                <span id="est-order-size">Quy mô: -- USDT</span>
+                <span id="est-order-margin" style="color:var(--yellow); font-weight:700;">Ký quỹ: -- USDT</span>
+            </div>
+            <div class="order-estimates-sub" id="est-order-rr">Rủi ro SL: -- | Mục tiêu TP: --</div>
+
+            <!-- THÔNG BÁO LỖI VALIDATE TRƯỚC KHI ĐẶT LỆNH -->
+            <div id="order-validation-msg" class="order-validation-msg" style="display:none;"></div>
+
+            <div class="order-exec-grid">
+                <button type="button" class="btn-long" id="btn-exec-long" onclick="executeCustomTrade('LONG')">▲ VÀO LỆNH LONG (MUA)</button>
+                <button type="button" class="btn-short" id="btn-exec-short" onclick="executeCustomTrade('SHORT')">▼ VÀO LỆNH SHORT (BÁN)</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- THANH KÉO THAY ĐỔI CHIỀU CAO GIỮA BIỂU ĐỒ & KHÔNG GIAN LÀM VIỆC BÊN DƯỚI -->
+<div class="splitter splitter-v" id="splitter-main-v" role="separator" aria-orientation="horizontal" aria-label="Kéo để thay đổi chiều cao khu vực Biểu đồ và Bảng bên dưới (Nhấp đúp để đặt lại)" tabindex="0" title="Kéo lên/xuống để đổi chiều cao Biểu đồ • Nhấp đúp để đặt lại mặc định">
+    <span class="splitter-grip" aria-hidden="true"></span>
+</div>
+
+<!-- PHẦN CUỐI TRANG: BẢNG ĐA TAB CHUẨN GIAO DIỆN BINANCE FUTURES & SPOT -->
+<div class="bottom-section" id="bottom-section">
+    <div class="bottom-tabs-bar">
+        <div class="bottom-tabs-left">
+            <button type="button" class="b-tab-btn active" id="btab-btn-positions" onclick="switchBottomTab('positions')">
+                📌 Vị Thế Đang Mở (<span id="open-pos-count">0</span>)
+            </button>
+            <button type="button" class="b-tab-btn" id="btab-btn-advisor" onclick="switchBottomTab('advisor')">
+                🧠 AI Quant Advisor <span id="advisor-tab-grade" class="badge badge-blue" style="padding:1px 5px; font-size:9.5px; margin-left:3px;">--</span>
+            </button>
+            <button type="button" class="b-tab-btn" id="btab-btn-techdocs" onclick="switchBottomTab('techdocs')">
+                📖 Kỹ Thuật &amp; Mô Tả Bot
+            </button>
+            <button type="button" class="b-tab-btn" id="btab-btn-portfolio" onclick="switchBottomTab('portfolio')">
+                💼 Danh Mục Tài Sản (<span id="portfolio-tab-count">0</span>)
+            </button>
+            <button type="button" class="b-tab-btn" id="btab-btn-markets" onclick="switchBottomTab('markets')">
+                🌐 Bảng Giá Toàn Sàn (<span id="markets-tab-count">0</span>)
+            </button>
+            <button type="button" class="b-tab-btn" id="btab-btn-scanner" onclick="switchBottomTab('scanner')">
+                🔍 Radar Quét Sóng (<span id="scanner-tab-count">0</span>)
+            </button>
+            <button type="button" class="b-tab-btn" id="btab-btn-history" onclick="switchBottomTab('history')">
+                📜 Lịch Sử Giao Dịch (<span id="history-tab-count">0</span>)
+            </button>
+            <button type="button" class="b-tab-btn" id="btab-btn-logs" onclick="switchBottomTab('logs')">
+                🖥 Nhật Ký Hệ Thống (Logs)
+            </button>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <span id="last-sync-label" style="font-size:11px; color:var(--muted);">Đồng bộ: --:--:--</span>
+            <button type="button" class="btn-primary btn-nowrap" style="padding:5px 10px; font-size:11.5px;" onclick="scanMarketNow('dynamic')" id="btn-scan">🔍 Quét Tín Hiệu Ngay</button>
+        </div>
+    </div>
+
+    <!-- TAB 1: VỊ THẾ ĐANG MỞ (HỖ TRỢ ĐA VỊ THẾ) -->
+    <div class="tab-pane active" id="bpane-positions">
+        <div id="positions-toolbar" class="tab-toolbar-row" style="display:none; margin-bottom:6px;">
+            <span id="positions-summary-note" style="font-size:12px; color:var(--muted);">--</span>
+            <button type="button" class="btn-close btn-nowrap" id="btn-close-all-pos" style="padding:4px 10px; font-size:11.5px;" onclick="closeAllPositions()">✖ Đóng Tất Cả Vị Thế</button>
+        </div>
+        <div style="overflow-x:auto;">
+            <table class="full-table">
+                <thead>
+                    <tr>
+                        <th>Cặp &amp; Đòn Bẩy</th>
+                        <th>Thời Gian Vào</th>
+                        <th>Kích Thước (Size)</th>
+                        <th>Vốn Ký Quỹ (Margin)</th>
+                        <th>Giá Vào (Entry)</th>
+                        <th>Giá Hiện Tại (Mark)</th>
+                        <th>Giá Thanh Lý (Liq.)</th>
+                        <th>Mốc TP / SL Đang Đặt</th>
+                        <th>Lãi/Lỗ Tạm Tính (PnL &amp; ROE%)</th>
+                        <th>Hành Động</th>
+                    </tr>
+                </thead>
+                <tbody id="open-position-tbody"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- TAB 1B: AI QUANT ADVISOR (7 LỚP PHÂN TÍCH CHUYÊN SÂU — AGENT 2 FULL VIEW) -->
+    <div class="tab-pane" id="bpane-advisor">
+        <div class="adv-full-view">
+            <!-- HERO SUMMARY BAR -->
+            <section class="adv-hero" id="adv-hero" aria-label="Tổng quan khuyến nghị AI Quant Advisor">
+                <div class="adv-hero-left">
+                    <div class="adv-hero-identity">
+                        <span class="adv-symbol-title" id="adv-symbol">--</span>
+                        <span class="adv-pill adv-pill-tf" id="adv-tf">--</span>
+                        <span class="adv-pill adv-pill-mode" id="adv-mode-badge">⚡ FUTURES</span>
+                        <span class="adv-pill adv-pill-tier" id="adv-cap-tier" style="display:none;">--</span>
+                        <span class="adv-pill adv-pill-rank" id="adv-rank-score" style="display:none;" title="Điểm xếp hạng ưu tiên vốn hóa + chất lượng tín hiệu">Rank --</span>
+                    </div>
+
+                    <div class="adv-hero-badges">
+                        <span class="adv-side-pill" id="adv-side-pill">ĐANG PHÂN TÍCH</span>
+                        <span class="adv-trend-badge" id="adv-trend">XU HƯỚNG: --</span>
+                        <span class="adv-regime-badge" id="adv-regime">Trạng thái sóng: --</span>
+                    </div>
+
+                    <div class="adv-verdict-text" id="adv-verdict">Đang tải phân tích định lượng 7 lớp...</div>
+                    <div class="adv-warnings-row" id="adv-warnings"></div>
+                </div>
+
+                <div class="adv-hero-right">
+                    <div class="adv-score-cluster">
+                        <div class="score-circle badge-blue" id="adv-score">--&#10;--/100</div>
+                        <div class="adv-winprob-col">
+                            <div class="adv-winprob-label" id="adv-winprob">Xác suất thắng: --%</div>
+                            <div class="adv-prob-track" aria-hidden="true">
+                                <div class="adv-prob-fill" id="adv-winprob-bar"></div>
+                            </div>
+                            <div class="adv-prob-scale">
+                                <span>45%</span>
+                                <span>65%</span>
+                                <span>80%+</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <button type="button" class="adv-cta-btn" id="adv-apply-btn" onclick="applyAdvisorPlanToOrder()">
+                        ⚡ Nạp Kế Hoạch Này Vào Hộp Lệnh
+                    </button>
+                </div>
+            </section>
+
+            <!-- SECTION NARRATIVE: PHÂN TÍCH BẰNG LỜI THƯỜNG & HƯỚNG DẪN VÀO LỆNH / CHỌN TP CHI TIẾT -->
+            <section class="adv-section adv-narrative-section" id="adv-narrative-section" aria-label="Phân tích xu hướng và cách vào lệnh bằng lời thường">
+                <div class="adv-section-head">
+                    <div class="adv-section-title-group">
+                        <h3 class="adv-section-title">🗣️ Phân Tích Bằng Lời &amp; Cẩm Nang Vào Lệnh Thực Chiến (Dễ Hiểu - Chi Tiết)</h3>
+                        <span class="adv-section-sub">Diễn giải xu hướng bằng lời thường • Đã phá cản nào • Cần đợi về nhịp nào để hành động • Giải thích nên chọn TP1, TP2 hay TP3 và cách đợi lệnh</span>
+                    </div>
+                    <span class="adv-summary-chip adv-nar-tp-chip" id="adv-nar-tp-badge">💡 Đang đánh giá mục tiêu TP tối ưu...</span>
+                </div>
+
+                <!-- TÓM TẮT NHANH TRONG 30 GIÂY -->
+                <div class="adv-nar-lead-box" id="adv-nar-lead">
+                    <span class="adv-nar-lead-icon">📌</span>
+                    <div class="adv-nar-lead-text">
+                        Đang tổng hợp bài phân tích bằng lời thường về xu hướng, các mốc cản và kịch bản đợi nhịp vào lệnh...
+                    </div>
+                </div>
+
+                <div class="adv-nar-grid">
+                    <!-- CHƯƠNG 1: BỨC TRANH XU HƯỚNG & CÁC MỐC CẢN HIỆN TẠI -->
+                    <article class="adv-nar-card">
+                        <div class="adv-nar-card-head">
+                            <span class="adv-nar-card-title">📖 1. Xu Hướng Hiện Tại &amp; Các Mốc Cản Đã Phá / Đang Gặp</span>
+                            <span class="adv-nar-tag" id="adv-nar-trend-tag">--</span>
+                        </div>
+                        <div class="adv-nar-body" id="adv-nar-trend-body">
+                            <p class="adv-nar-p">Đang phân tích vị trí giá và tương quan lực Mua/Bán...</p>
+                        </div>
+                    </article>
+
+                    <!-- CHƯƠNG 2: KỊCH BẢN ĐỢI NHỊP & CÁCH CHIA VỐN VÀO LỆNH -->
+                    <article class="adv-nar-card">
+                        <div class="adv-nar-card-head">
+                            <span class="adv-nar-card-title">⏳ 2. Cần Đợi Về Nhịp Nào &amp; Cách Chia Vốn Vào Lệnh</span>
+                            <span class="adv-nar-tag" id="adv-nar-entry-tag">--</span>
+                        </div>
+                        <div class="adv-nar-body" id="adv-nar-entry-body">
+                            <p class="adv-nar-p">Đang tính toán vùng đợi nhịp hồi và cách chia vốn an toàn...</p>
+                        </div>
+                    </article>
+
+                    <!-- CHƯƠNG 3: GIẢI THÍCH CHI TIẾT NÊN CHỌN TP1, TP2 HAY TP3 & CÁCH ĐỢI -->
+                    <article class="adv-nar-card nar-span-2">
+                        <div class="adv-nar-card-head">
+                            <span class="adv-nar-card-title">🎯 3. Giải Thích Chi Tiết: Nên Chọn Chốt Lời TP1, TP2 Hay TP3 &amp; Cách Đợi Lệnh Chạy</span>
+                            <span class="adv-nar-tag" id="adv-nar-tp-tag">--</span>
+                        </div>
+
+                        <div class="adv-nar-tp-advice-box" id="adv-nar-tp-advice">
+                            Đang phân tích gợi ý chọn mốc chốt lời phù hợp nhất với sức mạnh sóng hiện tại...
+                        </div>
+
+                        <div class="adv-nar-tp-cols">
+                            <!-- CỘT TP1 -->
+                            <div class="adv-nar-tp-col is-tp1" id="adv-nar-tp1-box">
+                                <div class="adv-nar-tp-col-head">
+                                    <span class="adv-nar-tp-badge-num">MỐC 1 • TP1 (40%)</span>
+                                    <span class="adv-nar-tp-style">Ăn Chắc Mặc Bền / Sóng Ngắn</span>
+                                </div>
+                                <div class="adv-nar-tp-col-body" id="adv-nar-tp1-body">
+                                    <p class="adv-nar-p">Đang tải hướng dẫn mốc TP1...</p>
+                                </div>
+                                <button type="button" class="adv-nar-tp-btn" onclick="applyAdvisorPlanToOrder(1)">
+                                    ⚡ Chọn &amp; Nạp Mốc TP1 An Toàn
+                                </button>
+                            </div>
+
+                            <!-- CỘT TP2 -->
+                            <div class="adv-nar-tp-col is-tp2" id="adv-nar-tp2-box">
+                                <div class="adv-nar-tp-col-head">
+                                    <span class="adv-nar-tp-badge-num">MỐC 2 • TP2 (40%)</span>
+                                    <span class="adv-nar-tp-style">Cân Bằng Tối Ưu (Khuyên Dùng)</span>
+                                </div>
+                                <div class="adv-nar-tp-col-body" id="adv-nar-tp2-body">
+                                    <p class="adv-nar-p">Đang tải hướng dẫn mốc TP2...</p>
+                                </div>
+                                <button type="button" class="adv-nar-tp-btn is-primary" onclick="applyAdvisorPlanToOrder(2)">
+                                    ⚡ Chọn &amp; Nạp Mốc TP2 Chuẩn
+                                </button>
+                            </div>
+
+                            <!-- CỘT TP3 -->
+                            <div class="adv-nar-tp-col is-tp3" id="adv-nar-tp3-box">
+                                <div class="adv-nar-tp-col-head">
+                                    <span class="adv-nar-tp-badge-num">MỐC 3 • TP3 (20%)</span>
+                                    <span class="adv-nar-tp-style">Gồng Sóng Lớn / Tối Đa Lãi</span>
+                                </div>
+                                <div class="adv-nar-tp-col-body" id="adv-nar-tp3-body">
+                                    <p class="adv-nar-p">Đang tải hướng dẫn mốc TP3...</p>
+                                </div>
+                                <button type="button" class="adv-nar-tp-btn" onclick="applyAdvisorPlanToOrder(3)">
+                                    ⚡ Chọn &amp; Nạp Mốc TP3 Sóng Lớn
+                                </button>
+                            </div>
+                        </div>
+                    </article>
+
+                    <!-- CHƯƠNG 4: KỶ LUẬT GIỮ LỆNH & XỬ LÝ 3 TÌNH HUỐNG THỰC TẾ -->
+                    <article class="adv-nar-card nar-span-2">
+                        <div class="adv-nar-card-head">
+                            <span class="adv-nar-card-title">🛡️ 4. Sau Khi Vào Lệnh Xong Thì Đợi Ra Sao? (Cách Xử Lý 3 Tình Huống Thực Tế)</span>
+                            <span class="adv-nar-tag" id="adv-nar-manage-tag">--</span>
+                        </div>
+                        <div class="adv-nar-body" id="adv-nar-manage-body">
+                            <p class="adv-nar-p">Đang tải hướng dẫn xử lý tình huống khi giữ lệnh...</p>
+                        </div>
+                    </article>
+                </div>
+            </section>
+
+            <!-- SECTION A: PHÂN TÍCH CHI TIẾT 7 LỚP CHỈ BÁO KỸ THUẬT -->
+            <section class="adv-section" aria-label="Phân tích chi tiết 7 lớp chỉ báo kỹ thuật">
+                <div class="adv-section-head">
+                    <div class="adv-section-title-group">
+                        <h3 class="adv-section-title">📊 Phân Tích Chi Tiết 7 Lớp Chỉ Báo Kỹ Thuật</h3>
+                        <span class="adv-section-sub">EMA 21/50/200 • Supertrend • ADX • RSI/StochRSI • MACD • VWAP/RVOL/BB • Swing/ATR</span>
+                    </div>
+                    <span class="adv-summary-chip" id="adv-layers-summary">Đang tổng hợp đồng thuận 7 lớp...</span>
+                </div>
+
+                <div class="adv-layers-grid">
+                    <!-- LỚP 1: CẤU TRÚC XU HƯỚNG EMA (21 / 50 / 200) -->
+                    <article class="adv-layer-card layer-span-2" id="adv-layer-1">
+                        <div class="adv-layer-head">
+                            <div class="adv-layer-id">
+                                <span class="adv-layer-num">LỚP 1</span>
+                                <span class="adv-layer-name">Cấu Trúc Xu Hướng EMA (21 / 50 / 200)</span>
+                            </div>
+                            <span class="adv-layer-badge" id="adv-l1-badge">--</span>
+                        </div>
+                        <div class="adv-ema-ref-row">
+                            <span>Giá trực tiếp so với hệ thống EMA</span>
+                            <strong id="adv-l1-price">--</strong>
+                        </div>
+                        <div class="adv-ema-grid">
+                            <div class="adv-ema-cell">
+                                <div class="adv-ema-head">
+                                    <span class="adv-ema-label"><span class="adv-dot" style="background:#00e5ff;"></span>EMA 21</span>
+                                    <span>Ngắn hạn</span>
+                                </div>
+                                <div class="adv-ema-val" id="adv-l1-ema21" style="color:#00e5ff;">--</div>
+                                <div class="adv-ema-diff" id="adv-l1-ema21-diff">--</div>
+                            </div>
+                            <div class="adv-ema-cell">
+                                <div class="adv-ema-head">
+                                    <span class="adv-ema-label"><span class="adv-dot" style="background:#f0b90b;"></span>EMA 50</span>
+                                    <span>Trung hạn</span>
+                                </div>
+                                <div class="adv-ema-val" id="adv-l1-ema50" style="color:#f0b90b;">--</div>
+                                <div class="adv-ema-diff" id="adv-l1-ema50-diff">--</div>
+                            </div>
+                            <div class="adv-ema-cell">
+                                <div class="adv-ema-head">
+                                    <span class="adv-ema-label"><span class="adv-dot" style="background:#60a5fa;"></span>EMA 200</span>
+                                    <span>Vĩ mô</span>
+                                </div>
+                                <div class="adv-ema-val" id="adv-l1-ema200" style="color:#60a5fa;">--</div>
+                                <div class="adv-ema-diff" id="adv-l1-ema200-diff">--</div>
+                            </div>
+                        </div>
+                        <div class="adv-layer-note" id="adv-l1-note">Đang phân tích cấu trúc đồng thuận EMA...</div>
+                    </article>
+
+                    <!-- LỚP 2: SUPERTREND (10, 3.0) -->
+                    <article class="adv-layer-card" id="adv-layer-2">
+                        <div class="adv-layer-head">
+                            <div class="adv-layer-id">
+                                <span class="adv-layer-num">LỚP 2</span>
+                                <span class="adv-layer-name">Supertrend (10, 3.0)</span>
+                            </div>
+                            <span class="adv-layer-badge" id="adv-l2-badge">--</span>
+                        </div>
+                        <div class="adv-layer-main" id="qm-supertrend">--</div>
+                        <div class="adv-kv-row">
+                            <span class="adv-k">Khoảng cách so với giá</span>
+                            <span class="adv-v" id="adv-l2-dist">--</span>
+                        </div>
+                        <div class="adv-mini-bar" aria-hidden="true">
+                            <div class="adv-mini-bar-fill" id="adv-l2-bar-fill"></div>
+                        </div>
+                        <div class="adv-layer-note" id="adv-l2-note">Đang xác định hỗ trợ/kháng cự động Supertrend...</div>
+                    </article>
+
+                    <!-- LỚP 3: CƯỜNG ĐỘ XU HƯỚNG ADX(14) -->
+                    <article class="adv-layer-card" id="adv-layer-3">
+                        <div class="adv-layer-head">
+                            <div class="adv-layer-id">
+                                <span class="adv-layer-num">LỚP 3</span>
+                                <span class="adv-layer-name">Cường Độ ADX(14)</span>
+                            </div>
+                            <span class="adv-layer-badge" id="adv-l3-badge">--</span>
+                        </div>
+                        <div class="adv-layer-main" id="qm-adx">--</div>
+                        <div class="adv-mini-bar" aria-hidden="true">
+                            <div class="adv-mini-bar-fill" id="adv-l3-adx-fill"></div>
+                        </div>
+                        <div class="adv-di-box">
+                            <div class="adv-di-labels">
+                                <span id="adv-l3-plus-di" style="color:var(--green);">+DI: --</span>
+                                <span id="adv-l3-minus-di" style="color:var(--red);">-DI: --</span>
+                            </div>
+                            <div class="adv-di-track" aria-hidden="true">
+                                <div class="adv-di-plus" id="adv-l3-di-plus" style="width:50%;"></div>
+                                <div class="adv-di-minus" id="adv-l3-di-minus" style="width:50%;"></div>
+                            </div>
+                        </div>
+                        <div class="adv-layer-note" id="adv-l3-dom">Đang đo cán cân lực Mua/Bán...</div>
+                    </article>
+
+                    <!-- LỚP 4: ĐỘNG LƯỢNG RSI(14) & STOCHRSI -->
+                    <article class="adv-layer-card" id="adv-layer-4">
+                        <div class="adv-layer-head">
+                            <div class="adv-layer-id">
+                                <span class="adv-layer-num">LỚP 4</span>
+                                <span class="adv-layer-name">RSI(14) &amp; StochRSI</span>
+                            </div>
+                            <span class="adv-layer-badge" id="adv-l4-badge">--</span>
+                        </div>
+                        <div class="adv-layer-main" id="qm-rsi">--</div>
+                        <div class="adv-rsi-zone-wrap">
+                            <div class="adv-rsi-track" title="Vùng Quá bán (<30) • Trung tính (30-70) • Quá mua (>70)">
+                                <div class="adv-rsi-marker" id="adv-l4-rsi-marker"></div>
+                            </div>
+                            <div class="adv-rsi-ticks">
+                                <span>0</span>
+                                <span>30 Quá bán</span>
+                                <span>50</span>
+                                <span>70 Quá mua</span>
+                                <span>100</span>
+                            </div>
+                        </div>
+                        <div class="adv-stoch-row" id="adv-l4-stoch">StochRSI: --</div>
+                    </article>
+
+                    <!-- LỚP 5: XUNG LỰC MACD (12, 26, 9) -->
+                    <article class="adv-layer-card" id="adv-layer-5">
+                        <div class="adv-layer-head">
+                            <div class="adv-layer-id">
+                                <span class="adv-layer-num">LỚP 5</span>
+                                <span class="adv-layer-name">MACD (12, 26, 9)</span>
+                            </div>
+                            <span class="adv-layer-badge" id="adv-l5-badge">--</span>
+                        </div>
+                        <div class="adv-layer-main" id="adv-l5-hist">--</div>
+                        <div class="adv-bipolar-track" aria-hidden="true">
+                            <div class="adv-bipolar-neg" id="adv-l5-bar-neg"></div>
+                            <div class="adv-bipolar-pos" id="adv-l5-bar-pos"></div>
+                            <div class="adv-bipolar-zero"></div>
+                        </div>
+                        <div class="adv-layer-note" id="adv-l5-note">Đang đánh giá xung lực MACD Histogram...</div>
+                    </article>
+
+                    <!-- LỚP 6: DÒNG TIỀN TỔ CHỨC (VWAP, RVOL & BB %B) -->
+                    <article class="adv-layer-card" id="adv-layer-6">
+                        <div class="adv-layer-head">
+                            <div class="adv-layer-id">
+                                <span class="adv-layer-num">LỚP 6</span>
+                                <span class="adv-layer-name">VWAP, RVOL &amp; BB %B</span>
+                            </div>
+                            <span class="adv-layer-badge" id="adv-l6-badge">--</span>
+                        </div>
+                        <div class="adv-layer-main" id="qm-vwap">--</div>
+                        <div class="adv-kv-row">
+                            <span class="adv-k">Vị thế VWAP</span>
+                            <span class="adv-v" id="adv-l6-vwap-rel">--</span>
+                        </div>
+                        <div class="adv-kv-row">
+                            <span class="adv-k">Khối lượng RVOL</span>
+                            <span class="adv-v" id="adv-l6-rvol">--</span>
+                        </div>
+                        <div class="adv-kv-row">
+                            <span class="adv-k">Bollinger %B</span>
+                            <span class="adv-v" id="adv-l6-bb">--</span>
+                        </div>
+                        <div class="adv-bb-track" aria-hidden="true">
+                            <div class="adv-bb-marker" id="adv-l6-bb-marker"></div>
+                        </div>
+                    </article>
+
+                    <!-- LỚP 7: CẤU TRÚC ĐỈNH/ĐÁY & BIẾN ĐỘNG ATR -->
+                    <article class="adv-layer-card" id="adv-layer-7">
+                        <div class="adv-layer-head">
+                            <div class="adv-layer-id">
+                                <span class="adv-layer-num">LỚP 7</span>
+                                <span class="adv-layer-name">Đỉnh/Đáy Swing &amp; ATR</span>
+                            </div>
+                            <span class="adv-layer-badge" id="adv-l7-badge">--</span>
+                        </div>
+                        <div class="adv-swing-ends">
+                            <div class="adv-swing-end">
+                                <span>Swing Low</span>
+                                <strong id="adv-l7-swing-low" style="color:var(--green);">--</strong>
+                            </div>
+                            <div class="adv-swing-end is-right">
+                                <span>Swing High</span>
+                                <strong id="adv-l7-swing-high" style="color:var(--red);">--</strong>
+                            </div>
+                        </div>
+                        <div class="adv-range-track" aria-hidden="true">
+                            <div class="adv-range-fill" id="adv-l7-range-fill"></div>
+                            <div class="adv-range-marker" id="adv-l7-price-marker"></div>
+                        </div>
+                        <div class="adv-kv-row">
+                            <span class="adv-k">Biến động ATR(14)</span>
+                            <span class="adv-v" id="adv-l7-atr" style="color:var(--yellow);">--</span>
+                        </div>
+                        <div class="adv-layer-note" id="adv-l7-pos-pct">Đang tính toán vị trí trong biên độ Swing...</div>
+                    </article>
+
+                    <!-- LỚP 8: CẤU TRÚC ICT (FVG • ORDER BLOCK • OTE • THANH KHOẢN) -->
+                    <article class="adv-layer-card layer-span-4" id="adv-layer-8">
+                        <div class="adv-layer-head">
+                            <div class="adv-layer-id">
+                                <span class="adv-layer-num adv-layer-num-ict">LỚP 8 • ICT</span>
+                                <span class="adv-layer-name">Cấu Trúc ICT (FVG • Order Block • OTE • Thanh Khoản)</span>
+                            </div>
+                            <span class="adv-layer-badge" id="adv-l8-badge">--</span>
+                        </div>
+
+                        <div class="adv-ict-grid">
+                            <!-- Sub-cell 1: Dealing Range & Vùng Giá (EQ 50% / OTE) -->
+                            <div class="adv-ict-cell">
+                                <div class="adv-ict-cell-title">📐 Dealing Range &amp; Vùng Giá (EQ 50% / OTE)</div>
+                                <div class="adv-kv-row">
+                                    <span class="adv-k">Vùng giá (PD Array)</span>
+                                    <span class="adv-v" id="adv-l8-zone">--</span>
+                                </div>
+                                <div class="adv-kv-row">
+                                    <span class="adv-k">Cân bằng EQ 50%</span>
+                                    <span class="adv-v" id="adv-l8-eq">--</span>
+                                </div>
+                                <div class="adv-kv-row">
+                                    <span class="adv-k">Vùng OTE (0.62–0.79)</span>
+                                    <span class="adv-v" id="adv-l8-ote" style="color:var(--yellow);">--</span>
+                                </div>
+                            </div>
+
+                            <!-- Sub-cell 2: Mất Cân Bằng FVG & Order Block -->
+                            <div class="adv-ict-cell">
+                                <div class="adv-ict-cell-title">🧱 Mất Cân Bằng FVG &amp; Order Block</div>
+                                <div class="adv-kv-row">
+                                    <span class="adv-k">Fair Value Gap (FVG)</span>
+                                    <span class="adv-v" id="adv-l8-fvg">--</span>
+                                </div>
+                                <div class="adv-kv-row">
+                                    <span class="adv-k">Order Block (OB / MT)</span>
+                                    <span class="adv-v" id="adv-l8-ob">--</span>
+                                </div>
+                            </div>
+
+                            <!-- Sub-cell 3: Quét Thanh Khoản (Sweep) & MSS -->
+                            <div class="adv-ict-cell">
+                                <div class="adv-ict-cell-title">💧 Quét Thanh Khoản (Sweep) &amp; MSS</div>
+                                <div class="adv-kv-row">
+                                    <span class="adv-k">Sự kiện Thanh khoản</span>
+                                    <span class="adv-v" id="adv-l8-sweep">--</span>
+                                </div>
+                                <div class="adv-kv-row">
+                                    <span class="adv-k">Cấu trúc MSS / 2022</span>
+                                    <span class="adv-v" id="adv-l8-mss">--</span>
+                                </div>
+                            </div>
+
+                            <!-- Sub-cell 4: Bể Thanh Khoản Mục Tiêu (DOL) & Killzone -->
+                            <div class="adv-ict-cell">
+                                <div class="adv-ict-cell-title">🎯 Bể Thanh Khoản (DOL) &amp; Killzone</div>
+                                <div class="adv-kv-row">
+                                    <span class="adv-k">Draw on Liquidity</span>
+                                    <span class="adv-v" id="adv-l8-dol" style="color:var(--green);">--</span>
+                                </div>
+                                <div class="adv-kv-row">
+                                    <span class="adv-k">Phiên Killzone / Macro</span>
+                                    <span class="adv-v" id="adv-l8-killzone">--</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="adv-layer-note" id="adv-l8-note">Đang phân tích cấu trúc Dòng tiền Tổ chức ICT (Dealing Range, FVG, Order Block, OTE &amp; Draw on Liquidity)...</div>
+                    </article>
+                </div>
+            </section>
+
+            <!-- SECTION B: LỘ TRÌNH GIAO DỊCH CHI TIẾT (4 BƯỚC NGANG) -->
+            <section class="adv-section" aria-label="Lộ trình giao dịch chi tiết 4 bước">
+                <div class="adv-section-head">
+                    <div class="adv-section-title-group">
+                        <h3 class="adv-section-title">🗺️ Lộ Trình Giao Dịch Chi Tiết (4 Bước Thực Chiến)</h3>
+                        <span class="adv-section-sub">Điểm vào tối ưu • Cắt lỗ cấu trúc • Chốt lời từng phần 40/40/20 • Định cỡ vốn R:R</span>
+                    </div>
+                </div>
+
+                <div class="adv-roadmap-grid">
+                    <!-- BƯỚC 1: ĐIỂM VÀO LỆNH (ENTRY PLAN) -->
+                    <article class="adv-step-card step-entry">
+                        <div class="adv-step-head">
+                            <span class="adv-step-badge">BƯỚC 1</span>
+                            <span class="adv-step-title">🎯 Điểm Vào Lệnh (Entry)</span>
+                        </div>
+                        <div class="adv-step-primary" id="adv-entry">--</div>
+                        <div class="adv-step-box">
+                            <div class="adv-kv-row">
+                                <span class="adv-k">Vùng Entry tối ưu</span>
+                                <span class="adv-v" id="adv-entry-zone" style="color:var(--yellow);">--</span>
+                            </div>
+                            <div id="adv-pullback" style="color:#38bdf8; font-weight:700;">Đón hồi EMA21/VWAP: --</div>
+                            <div id="adv-deep-pullback" style="color:#94a3b8;">Hỗ trợ sâu EMA50: --</div>
+                        </div>
+                        <div class="adv-step-guide" id="adv-entry-guide">🎯 Cách vào giá tốt: --</div>
+                    </article>
+
+                    <!-- BƯỚC 2: CẮT LỖ BẢO VỆ VỐN (STOP-LOSS) -->
+                    <article class="adv-step-card step-sl">
+                        <div class="adv-step-head">
+                            <span class="adv-step-badge">BƯỚC 2</span>
+                            <span class="adv-step-title">🛡️ Cắt Lỗ (Stop-Loss)</span>
+                        </div>
+                        <div class="adv-step-primary" id="adv-sl" style="color:var(--red);">--</div>
+                        <div class="adv-step-box">
+                            <div id="adv-max-loss" style="color:#fda4af; font-weight:700;">Rủi ro 1.5% vốn: --</div>
+                            <div style="font-size:11.5px; color:var(--muted);">Nguyên tắc: Chạm TP1 tự động dời SL về hòa vốn (Breakeven).</div>
+                        </div>
+                        <div class="adv-step-guide" id="adv-sl-reason">Cấu trúc SL: --</div>
+                    </article>
+
+                    <!-- BƯỚC 3: CHỐT LỜI 3 MỐC TỪNG PHẦN (TP1 40% • TP2 40% • TP3 20%) -->
+                    <article class="adv-step-card step-tp">
+                        <div class="adv-step-head">
+                            <span class="adv-step-badge">BƯỚC 3</span>
+                            <span class="adv-step-title">💰 Chốt Lời 3 Mốc (40/40/20)</span>
+                        </div>
+                        <div class="adv-tp-tiers">
+                            <div id="adv-tp12"></div>
+                            <div id="adv-tp3"></div>
+                        </div>
+                        <div class="adv-profit-strip" id="adv-profit">💰 Lãi dự kiến: --</div>
+                        <div class="adv-step-guide" id="adv-tp-guide">💰 Lộ trình chốt lời: --</div>
+                    </article>
+
+                    <!-- BƯỚC 4: ĐỊNH CỠ VỐN & QUẢN TRỊ R:R -->
+                    <article class="adv-step-card step-sizing">
+                        <div class="adv-step-head">
+                            <span class="adv-step-badge">BƯỚC 4</span>
+                            <span class="adv-step-title">⚖️ Định Cỡ Vốn &amp; R:R</span>
+                        </div>
+                        <div class="adv-step-primary" id="adv-amt" style="color:var(--yellow); font-size:14px;">Khối lượng: --</div>
+                        <div class="adv-step-box">
+                            <div id="adv-margin-detail" style="color:#e2e8f0; font-weight:700;">Vốn ký quỹ ước tính: --</div>
+                            <div id="adv-rr-info" style="color:#93c5fd;">Tỷ lệ R:R chuẩn: --</div>
+                            <div class="adv-kv-row" style="margin-top:2px;">
+                                <span class="adv-k">Kiểu vào lệnh</span>
+                                <span class="adv-v" id="adv-entry-type-chip" style="color:var(--yellow);">--</span>
+                            </div>
+                        </div>
+                        <div class="adv-quick-tiers">
+                            <button type="button" class="adv-tier-apply-btn" onclick="applyAdvisorPlanToOrder(1)" title="Nạp kế hoạch với mục tiêu an toàn TP1">⚡ Nạp TP1</button>
+                            <button type="button" class="adv-tier-apply-btn is-primary" onclick="applyAdvisorPlanToOrder(2)" title="Nạp kế hoạch với mục tiêu chuẩn TP2">⚡ Nạp TP2</button>
+                            <button type="button" class="adv-tier-apply-btn" onclick="applyAdvisorPlanToOrder(3)" title="Nạp kế hoạch gồng sóng lớn TP3">⚡ Nạp TP3</button>
+                        </div>
+                    </article>
+                </div>
+            </section>
+
+            <!-- SECTION C: LUẬN ĐIỂM PHÂN TÍCH KỸ THUẬT CHUYÊN SÂU -->
+            <section class="adv-section" aria-label="Luận điểm phân tích kỹ thuật chuyên sâu">
+                <div class="adv-section-head">
+                    <div class="adv-section-title-group">
+                        <h3 class="adv-section-title">🧠 Luận Điểm Phân Tích Kỹ Thuật Chuyên Sâu</h3>
+                        <span class="adv-section-sub">Bằng chứng định lượng tổng hợp trực tiếp từ dữ liệu nến &amp; chỉ báo 7 lớp</span>
+                    </div>
+                    <span class="adv-summary-chip" id="adv-reasons-count">-- luận điểm</span>
+                </div>
+                <ul id="adv-reasons" class="adv-reasons-list">
+                    <li class="adv-reason-empty">Đang chờ dữ liệu phân tích định lượng 7 lớp...</li>
+                </ul>
+            </section>
+        </div>
+    </div>
+
+    <!-- TAB 1C: HỒ SƠ KIẾN TRÚC & CÁC KỸ THUẬT CỐT LÕI CỦA BOT -->
+    <div class="tab-pane" id="bpane-techdocs">
+        <div id="bot-techdocs-root"></div>
+    </div>
+
+    <!-- TAB 2: CHI TIẾT TÀI KHOẢN VÍ -->
+    <div class="tab-pane" id="bpane-portfolio">
+        <div class="tab-toolbar-row">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex:1; min-width:220px;">
+                <input type="text" id="portfolio-search-input" placeholder="🔍 Tìm coin trong danh mục tài sản..." style="width:240px; max-width:100%;" oninput="renderFullPortfolioTable(true)">
+                <span id="portfolio-count-note" style="color:var(--muted); font-size:11.5px;">
+                    Toàn bộ tài sản có số dư (Futures + Spot + Simple Earn) định giá theo giá Live Binance Mainnet.
+                </span>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button type="button" class="btn-outline btn-nowrap" id="btn-sync-wallet-tab2" style="padding:5px 10px;" onclick="syncTestnetWalletNow()">🔄 Đồng bộ lại Ví</button>
+                <button type="button" class="btn-outline btn-nowrap" id="btn-reset-wallet-tab2" style="padding:5px 10px;" onclick="resetAccountBalance()">⚖️ Làm mới / Cân bằng Ví</button>
+            </div>
+        </div>
+        <div class="table-scroll-box">
+            <table class="full-table">
+                <thead>
+                    <tr>
+                        <th>Đồng Coin</th>
+                        <th>Số Dư Khả Dụng (Free)</th>
+                        <th>Đang Khóa (Locked)</th>
+                        <th>Tổng Số Lượng (Total)</th>
+                        <th>Giá Live Binance (USDT)</th>
+                        <th>Biến Động 24h</th>
+                        <th>Giá Trị Quy Đổi (USDT)</th>
+                        <th>Hành Động</th>
+                    </tr>
+                </thead>
+                <tbody id="full-portfolio-tbody"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- TAB 3: BẢNG GIÁ TOÀN SÀN BINANCE -->
+    <div class="tab-pane" id="bpane-markets">
+        <div class="tab-toolbar-row">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex:1;">
+                <input type="text" id="full-markets-search-input" placeholder="🔍 Tìm nhanh cặp giao dịch toàn sàn (VD: BTC, SOL, PEPE)..." style="width:280px; max-width:100%;" oninput="renderFullMarketsTable(true)">
+                <span id="full-markets-count-note" style="color:var(--muted); font-size:11.5px;">Đang tải bảng giá toàn sàn...</span>
+            </div>
+        </div>
+        <div class="table-scroll-box">
+            <table class="full-table">
+                <thead>
+                    <tr>
+                        <th>Cặp Giao Dịch</th>
+                        <th>Giá Trực Tiếp (Live)</th>
+                        <th>Biến Động 24h (%)</th>
+                        <th>Cao Nhất 24h</th>
+                        <th>Thấp Nhất 24h</th>
+                        <th>Khối Lượng 24h (USDT)</th>
+                        <th id="markets-wallet-col-th">Số Dư Trong Ví</th>
+                        <th>Chọn</th>
+                    </tr>
+                </thead>
+                <tbody id="full-markets-tbody"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- TAB 4: RADAR QUÉT TÍN HIỆU ĐỊNH LƯỢNG 7 LỚP -->
+    <div class="tab-pane" id="bpane-scanner">
+        <div class="tab-toolbar-row">
+            <div class="filter-pills" style="margin-bottom:0;">
+                <button type="button" class="pill-btn active" id="scanpill-all" onclick="setScannerFilter('all')">🔥 Tất Cả Đã Quét</button>
+                <button type="button" class="pill-btn" id="scanpill-top" onclick="setScannerFilter('top')">🏆 Hạng A/A+ (&gt;=70đ)</button>
+                <button type="button" class="pill-btn" id="scanpill-long" onclick="setScannerFilter('long')">🟢 Kèo LONG</button>
+                <button type="button" class="pill-btn" id="scanpill-short" onclick="setScannerFilter('short')">🔴 Kèo SHORT</button>
+                <button type="button" class="pill-btn" id="scanpill-wallet" onclick="scanMarketNow('wallet')">💼 Quét Coin Trong Ví</button>
+            </div>
+            <span style="color:var(--muted); font-size:11px;">
+                7 Lớp: <strong>EMA 21/50/200 • Supertrend • ADX • MACD • StochRSI • VWAP/RVOL • Swing</strong>
+            </span>
+        </div>
+        <!-- TRẠNG THÁI AUTO BOT TOÀN SÀN (HIỆN GỌN KHI BẬT AUTO BOT) -->
+        <div id="scanner-auto-hint" class="scanner-auto-hint" style="display:none;"></div>
+        <div class="table-scroll-box">
+            <table class="full-table scanner-table">
+                <thead>
+                    <tr>
+                        <th>Cặp Coin</th>
+                        <th>Giá Live &amp; 24h</th>
+                        <th>Xu Hướng &amp; Sóng</th>
+                        <th>Khuyến Nghị</th>
+                        <th>Điểm &amp; XS</th>
+                        <th>Giá Vào (Entry)</th>
+                        <th>Cắt Lỗ (SL)</th>
+                        <th>Chốt Lời (TP1 / TP2 / TP3)</th>
+                        <th>ADX / RSI / Vol</th>
+                        <th>Hành Động</th>
+                    </tr>
+                </thead>
+                <tbody id="scanner-tbody"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- TAB 5: LỊCH SỬ GIAO DỊCH -->
+    <div class="tab-pane" id="bpane-history">
+        <div class="table-scroll-box">
+            <table class="full-table">
+                <thead>
+                    <tr>
+                        <th>Thời Gian Mở → Đóng</th>
+                        <th>Cặp &amp; Chiều</th>
+                        <th>Khối Lượng</th>
+                        <th>Vốn Ký Quỹ</th>
+                        <th>Giá Entry</th>
+                        <th>Giá Exit</th>
+                        <th>Lãi/Lỗ (PnL &amp; ROE)</th>
+                        <th>Số Dư Sau Lệnh</th>
+                        <th>Lý Do Đóng</th>
+                    </tr>
+                </thead>
+                <tbody id="history-tbody"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- TAB 6: NHẬT KÝ HỆ THỐNG -->
+    <div class="tab-pane" id="bpane-logs">
+        <div class="log-box" id="log-container"></div>
+    </div>
+</div>
+
+<!-- BINANCE-STYLE SLIDE-OVER DRAWER: CẶP TRÊN SÀN & VÍ CỦA TÔI -->
+<div class="drawer-backdrop" id="drawer-backdrop" aria-hidden="true"></div>
+<aside class="markets-drawer" id="markets-wallet-drawer" role="dialog" aria-modal="true" aria-hidden="true" aria-label="Danh sách Cặp Trên Sàn và Ví Của Tôi">
+    <div class="drawer-header">
+        <div class="drawer-title-wrap">
+            <span class="drawer-title">⚡ Thị Trường &amp; Ví Binance</span>
+            <span class="drawer-hint">Chọn coin để mở nhanh • Esc để đóng</span>
+        </div>
+        <button type="button" class="drawer-close-btn" id="btn-close-drawer" aria-label="Đóng bảng thị trường &amp; ví" title="Đóng (Esc)">✕</button>
+    </div>
+
+    <div class="drawer-body">
+        <div class="side-tabs">
+            <button type="button" class="side-tab-btn active" id="stab-btn-markets" onclick="switchSideTab('markets')">
+                📊 Cặp Trên Sàn (<span id="side-markets-count">0</span>)
+            </button>
+            <button type="button" class="side-tab-btn" id="stab-btn-wallet" onclick="switchSideTab('wallet')">
+                💼 Ví Của Tôi (<span id="side-wallet-count">0</span>)
+            </button>
+        </div>
+
+        <!-- PANEL A: DANH SÁCH TẤT CẢ CẶP TRÊN SÀN BINANCE -->
+        <div id="side-pane-markets" class="side-pane-body">
+            <input type="text" id="market-search-input" placeholder="🔍 Tìm cặp (BTC, SOL, PEPE...)" style="width:100%; margin-bottom:7px;" oninput="renderSideMarkets(true)" autocomplete="off">
+            <div class="filter-pills">
+                <button type="button" class="pill-btn active" id="mpill-popular" onclick="setMarketFilter('popular')">Phổ biến</button>
+                <button type="button" class="pill-btn" id="mpill-all" onclick="setMarketFilter('all')">Tất cả sàn</button>
+                <button type="button" class="pill-btn" id="mpill-gainers" onclick="setMarketFilter('gainers')">Top Tăng</button>
+                <button type="button" class="pill-btn" id="mpill-losers" onclick="setMarketFilter('losers')">Top Giảm</button>
+                <button type="button" class="pill-btn" id="mpill-held" onclick="setMarketFilter('held')">Có trong Ví</button>
+            </div>
+            <div class="side-list-box">
+                <table class="compact-table">
+                    <thead>
+                        <tr>
+                            <th>Cặp</th>
+                            <th style="text-align:right;">Giá Live</th>
+                            <th style="text-align:right;">24h %</th>
+                            <th style="text-align:right;">Số dư Ví</th>
+                        </tr>
+                    </thead>
+                    <tbody id="side-markets-tbody"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- PANEL B: DANH SÁCH TÀI SẢN TRÊN TÀI KHOẢN -->
+        <div id="side-pane-wallet" class="side-pane-body" style="display:none;">
+            <input type="text" id="wallet-search-input" placeholder="🔍 Tìm coin trong ví..." style="width:100%; margin-bottom:7px;" oninput="renderSideWallet(true)" autocomplete="off">
+            <div class="filter-pills">
+                <button type="button" class="pill-btn active" id="wpill-tradeable" onclick="setWalletFilter('tradeable')">Giao dịch được</button>
+                <button type="button" class="pill-btn" id="wpill-priority" onclick="setWalletFilter('priority')">Coin Top</button>
+                <button type="button" class="pill-btn" id="wpill-all" onclick="setWalletFilter('all')">Tất cả Token</button>
+            </div>
+            <div class="side-list-box">
+                <table class="compact-table">
+                    <thead>
+                        <tr>
+                            <th>Tài sản</th>
+                            <th style="text-align:right;">Số lượng</th>
+                            <th style="text-align:right;">Giá Live</th>
+                            <th style="text-align:right;">USDT</th>
+                        </tr>
+                    </thead>
+                    <tbody id="side-wallet-tbody"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- THANH KÉO THAY ĐỔI ĐỘ RỘNG DRAWER THỊ TRƯỜNG & VÍ -->
+    <div class="splitter splitter-drawer" id="splitter-drawer" role="separator" aria-orientation="vertical" aria-label="Kéo để thay đổi độ rộng bảng Thị Trường và Ví (Nhấp đúp để đặt lại)" tabindex="0" title="Kéo trái/phải để đổi độ rộng • Nhấp đúp để đặt lại mặc định">
+        <span class="splitter-grip" aria-hidden="true"></span>
+    </div>
+</aside>
+
+<!-- STACKED TOAST NOTIFICATIONS -->
+<div class="toast-container" id="toast-container" aria-live="polite"></div>
+
+<!-- MODAL 0: TRUNG TÂM KẾT NỐI ĐA SÀN & QUẢN LÝ KHÓA API / MT5 (DESKTOP APP ONBOARDING & DPAPI VAULT) -->
+<div class="modal-backdrop" id="onboarding-modal" role="dialog" aria-modal="true" aria-hidden="true" aria-label="Trung tâm Kết nối Đa Sàn và Quản lý Khóa API / MT5" style="display:none;">
+    <div class="modal-dialog modal-dialog-onboarding">
+        <div class="modal-header">
+            <div style="display:flex; flex-direction:column; gap:2px;">
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <span class="modal-title">🚀 Trung Tâm Kết Nối Đa Sàn &amp; Quản Lý Tài Khoản (Binance • MT5 • Bybit • OKX • Bitget)</span>
+                    <span id="onb-active-env-badge" class="badge badge-blue">Đang chạy: 🧪 BINANCE TESTNET</span>
+                </div>
+                <span style="font-size:11px; color:var(--muted);">
+                    Hỗ trợ kết nối Crypto API (Binance / Bybit / OKX / Bitget) &amp; Tài khoản MetaTrader 5 (Forex, Vàng XAUUSD, Chỉ số) • Mã hóa bảo mật bằng Windows DPAPI
+                </span>
+            </div>
+            <button type="button" class="modal-close-x" onclick="closeOnboardingModal()" aria-label="Đóng">×</button>
+        </div>
+
+        <div class="modal-body">
+            <!-- BƯỚC 0: CHỌN SÀN GIAO DỊCH (5 PILLS TRỰC QUAN) -->
+            <div class="tmodal-section" style="margin-bottom:10px;">
+                <div class="tmodal-label-row">
+                    <span class="tmodal-sec-title">1. Chọn Sàn Giao Dịch / Nền Tảng Kết Nối</span>
+                    <span class="tmodal-sec-hint">Chuyển đổi nhanh giữa 4 sàn Crypto lớn và MetaTrader 5 (Forex/Vàng)</span>
+                </div>
+                <div class="onb-platform-tabs" id="onb-platform-tabs" role="tablist" aria-label="Chọn nền tảng sàn giao dịch">
+                    <button type="button" class="onb-plat-pill active" id="onb-plat-binance" onclick="selectOnboardingPlatform('BINANCE')">
+                        🟡 Binance
+                    </button>
+                    <button type="button" class="onb-plat-pill" id="onb-plat-mt5" onclick="selectOnboardingPlatform('MT5')">
+                        📈 MetaTrader 5 (MT5)
+                    </button>
+                    <button type="button" class="onb-plat-pill" id="onb-plat-bybit" onclick="selectOnboardingPlatform('BYBIT')">
+                        ⚫ Bybit
+                    </button>
+                    <button type="button" class="onb-plat-pill" id="onb-plat-okx" onclick="selectOnboardingPlatform('OKX')">
+                        ⚪ OKX
+                    </button>
+                    <button type="button" class="onb-plat-pill" id="onb-plat-bitget" onclick="selectOnboardingPlatform('BITGET')">
+                        🔵 Bitget
+                    </button>
+                </div>
+            </div>
+
+            <!-- BƯỚC 1: CHỌN MÔI TRƯỜNG GIAO DỊCH (2 THẺ LỚN TRỰC QUAN) -->
+            <div class="tmodal-section">
+                <div class="tmodal-label-row">
+                    <span class="tmodal-sec-title">2. Chọn Môi Trường Tài Khoản Ví Muốn Sử Dụng</span>
+                    <span class="tmodal-sec-hint">Nhấp chọn thẻ để thiết lập hoặc bấm nút Dùng Ngay nếu đã có cấu hình lưu sẵn</span>
+                </div>
+
+                <div class="onb-env-grid">
+                    <!-- THẺ 1: TESTNET / DEMO -->
+                    <div class="onb-env-card active" id="onb-card-testnet" onclick="selectOnboardingEnv('TESTNET')">
+                        <div class="onb-env-card-head">
+                            <span class="onb-env-title" id="onb-testnet-title" style="color:#38bdf8;">🧪 BINANCE TESTNET (Tiền Ảo Thử Nghiệm)</span>
+                            <span class="badge badge-blue" style="font-size:9.5px;">An Toàn 100%</span>
+                        </div>
+                        <p class="onb-env-desc" id="onb-testnet-desc">
+                            Khớp lệnh bằng tiền thử nghiệm + Giá Live thời gian thực từ sàn gốc. An toàn 100% để test chiến thuật &amp; Auto Bot.
+                        </p>
+                        <div class="onb-env-status is-ready" id="onb-testnet-status">🔒 Đang kiểm tra trạng thái khóa...</div>
+                        <button type="button" class="btn-outline onb-quick-btn" id="btn-onb-quick-testnet" onclick="quickActivateSavedEnv('TESTNET', event)">
+                            ⚡ Dùng Ngay Ví Testnet Đã Lưu
+                        </button>
+                    </div>
+
+                    <!-- THẺ 2: MAINNET / LIVE -->
+                    <div class="onb-env-card" id="onb-card-mainnet" onclick="selectOnboardingEnv('MAINNET')">
+                        <div class="onb-env-card-head">
+                            <span class="onb-env-title" id="onb-mainnet-title" style="color:var(--green);">🏦 BINANCE MAINNET (Ví Gốc Sàn Chính - Tiền Thật)</span>
+                            <span class="badge badge-green" style="font-size:9.5px;">Tiền Thật</span>
+                        </div>
+                        <p class="onb-env-desc" id="onb-mainnet-desc">
+                            Kết nối trực tiếp tài khoản sàn thật của bạn (Spot + USDT-M Futures). Mọi lệnh đặt sẽ dùng TIỀN THẬT.
+                        </p>
+                        <div class="onb-env-status is-ready" id="onb-mainnet-status">🔒 Đang kiểm tra trạng thái khóa...</div>
+                        <button type="button" class="btn-outline onb-quick-btn" id="btn-onb-quick-mainnet" onclick="quickActivateSavedEnv('MAINNET', event)">
+                            ⚡ Dùng Ngay Ví Gốc Đã Lưu
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- BƯỚC 2: NHẬP / CẬP NHẬT API KEY & SECRET HOẶC TÀI KHOẢN MT5 -->
+            <div class="onb-form-box">
+                <div class="onb-form-title" id="onb-form-title">
+                    🔑 Thiết Lập Khóa API Cho: <span style="color:#38bdf8;">🧪 BINANCE TESTNET</span>
+                </div>
+
+                <div class="onb-saved-banner is-configured" id="onb-saved-key-banner">
+                    Đang tải thông tin khóa API đã lưu...
+                </div>
+
+                <!-- NHÓM A: CRYPTO API FIELDS (BINANCE / BYBIT / OKX / BITGET) -->
+                <div class="tmodal-form-grid" id="onb-crypto-fields" style="margin-bottom:10px;">
+                    <div class="tmodal-field tmodal-span-2">
+                        <label for="onb-api-key" id="onb-api-key-label">API Key (Để trống nếu giữ nguyên khóa đang lưu sẵn)</label>
+                        <input type="text" id="onb-api-key" placeholder="Dán API Key mới vào đây nếu muốn thiết lập hoặc thay đổi..." autocomplete="off" spellcheck="false">
+                    </div>
+
+                    <div class="tmodal-field tmodal-span-2">
+                        <label for="onb-api-secret" id="onb-api-secret-label">Secret Key (Mã hóa DPAPI trên máy tính của bạn)</label>
+                        <div class="onb-secret-row">
+                            <input type="password" id="onb-api-secret" placeholder="Dán Secret Key mới vào đây..." autocomplete="off" spellcheck="false">
+                            <button type="button" class="btn-outline btn-nowrap" id="btn-onb-toggle-secret" onclick="toggleOnboardingSecret()">👁️ Hiện</button>
+                        </div>
+                    </div>
+
+                    <div class="tmodal-field tmodal-span-2" id="onb-passphrase-row" style="display:none;">
+                        <label for="onb-api-passphrase">API Passphrase (Bắt buộc đối với sàn OKX &amp; Bitget)</label>
+                        <input type="password" id="onb-api-passphrase" placeholder="Nhập cụm mật khẩu API Passphrase bạn đã đặt khi tạo API trên OKX / Bitget..." autocomplete="off" spellcheck="false">
+                    </div>
+                </div>
+
+                <!-- NHÓM B: METATRADER 5 DIAGNOSTICS, HƯỚNG DẪN 4 BƯỚC & CONNECTION FIELDS -->
+                <div class="onb-mt5-guide-box" id="onb-mt5-guide-box" style="display:none;">
+                    <!-- PART A: CHẨN ĐOÁN TRẠNG THÁI KẾT NỐI MT5 TRÊN MÁY TÍNH -->
+                    <div class="onb-mt5-diag-panel" id="onb-mt5-diag-panel">
+                        <div class="onb-mt5-sec-head">
+                            <span>🔍 Chẩn Đoán Trạng Thái Kết Nối MetaTrader 5 Trên Máy Tính Của Bạn</span>
+                            <span class="badge badge-blue" id="onb-mt5-diag-badge" style="font-size:9.5px;">Kiểm tra IPC</span>
+                        </div>
+                        <div class="onb-mt5-diag-rows">
+                            <div class="onb-mt5-diag-row">
+                                <span class="onb-mt5-diag-k">1. Thư viện Python <code>MetaTrader5</code>:</span>
+                                <span class="onb-mt5-diag-v" id="onb-mt5-diag-pkg">✅ Đã cài đặt sẵn sàng (v5.0.6231 IPC)</span>
+                            </div>
+                            <div class="onb-mt5-diag-row">
+                                <span class="onb-mt5-diag-k">2. Phần mềm <code>MetaTrader 5 Desktop (terminal64.exe)</code>:</span>
+                                <span class="onb-mt5-diag-v" id="onb-mt5-diag-term">🔴 Chưa phát hiện phần mềm MetaTrader 5 Desktop (terminal64.exe) trên máy (Mã lỗi IPC: -10003 — MetaTrader 5 x64 not found)</span>
+                            </div>
+                            <div class="onb-mt5-diag-row">
+                                <span class="onb-mt5-diag-k">3. Chế độ Giao dịch khả dụng ngay:</span>
+                                <span class="onb-mt5-diag-v" id="onb-mt5-diag-mode" style="color:var(--green); font-weight:700;">🟢 MT5 Demo Engine Tích Hợp Sẵn ($10,000 USD • Giá Vàng XAU/USD &amp; Forex Live — Dùng được ngay 100% không cần cài MT5!)</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- PART B: HƯỚNG DẪN CHI TIẾT 2 CÁCH ĐỂ VÀO GIAO DỊCH MT5 -->
+                    <div class="onb-mt5-steps-panel">
+                        <div class="onb-mt5-sec-head">
+                            <span>📘 Hướng Dẫn Chi Tiết 2 Cách Để Vào Giao Dịch MetaTrader 5 (Vàng XAU/USD • Forex • Chỉ Số)</span>
+                        </div>
+                        <div class="onb-mt5-ways-grid">
+                            <div class="onb-mt5-way-card is-instant">
+                                <div class="onb-mt5-way-title">⚡ Cách 1 — Giao Dịch Vàng (XAU/USD) &amp; Forex NGAY LẬP TỨC (Không cần cài MT5)</div>
+                                <p class="onb-mt5-way-p">
+                                    Bấm nút <strong><code>⚡ Kích Hoạt Ngay MT5 Demo</code></strong> ở thẻ bên trên (hoặc chọn <strong>🧪 MT5 DEMO</strong> rồi bấm <strong>🚀 Lưu &amp; Bắt Đầu Trên MT5 DEMO</strong>).
+                                    Hệ thống sẽ kích hoạt ngay <strong>MT5 Demo Engine tích hợp sẵn ($10,000 USD)</strong> với giá Vàng <code>XAU/USD</code>, Bạc, Dầu &amp; Forex thời gian thực, khối lượng chuẩn <code>0.01 Lot</code>, đầy đủ phân tích AI Quant 8 lớp + ICT và Auto Bot mà không cần cài thêm phần mềm ngoài.
+                                </p>
+                            </div>
+                            <div class="onb-mt5-way-card is-broker">
+                                <div class="onb-mt5-way-title">🏦 Cách 2 — Kết Nối Tài Khoản MT5 Thật (Live) Hoặc Demo Của Sàn (Exness, ICMarkets, FTMO...)</div>
+                                <p class="onb-mt5-way-p">
+                                    Vì MetaQuotes kết nối qua giao thức IPC với phần mềm <strong>MetaTrader 5 Desktop (<code>terminal64.exe</code>)</strong> trên Windows (nếu máy chưa cài sẽ báo mã lỗi <code>-10003: MetaTrader 5 x64 not found</code>), để đánh tài khoản sàn bạn làm đúng 4 bước:
+                                </p>
+                                <ol class="onb-mt5-step-list">
+                                    <li><strong>Bước 1:</strong> Tải &amp; cài đặt phần mềm <strong>MetaTrader 5 Desktop (64-bit)</strong> từ website sàn của bạn (VD: Exness MT5, ICMarkets MT5) hoặc từ <code>metatrader5.com</code>.</li>
+                                    <li><strong>Bước 2:</strong> Mở phần mềm MT5 trên Windows và đăng nhập vào tài khoản của bạn (<code>File → Login to Trade Account</code>).</li>
+                                    <li><strong>Bước 3:</strong> Trên thanh công cụ MT5, bấm bật nút <strong><code>Algo Trading</code></strong> sang màu xanh (hoặc vào <code>Tools → Options → Expert Advisors → tích chọn Allow Algorithmic Trading</code>).</li>
+                                    <li><strong>Bước 4:</strong> Quay lại bảng này, chọn <strong>🧪 MT5 DEMO</strong> hoặc <strong>🏦 MT5 LIVE</strong> → để trống ô Login để App <strong>tự động bắt sóng cửa sổ MT5 đang mở (Auto-Attach)</strong>, hoặc nhập <code>Login ID + Mật khẩu + Server</code> bên dưới rồi bấm <strong>🔌 Kiểm Tra Kết Nối &amp; Số Dư Thử</strong>.</li>
+                                </ol>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="tmodal-form-grid" id="onb-mt5-fields" style="display:none; margin-bottom:10px;">
+                    <div class="tmodal-field">
+                        <label for="onb-mt5-login">Số Tài Khoản MT5 (Login ID) — Để trống = Tự gắn MT5 đang mở / Demo Sim</label>
+                        <input type="text" id="onb-mt5-login" placeholder="VD: 50192834 (Để trống = Tự gắn hoặc chạy Demo Sim)" autocomplete="off" spellcheck="false">
+                    </div>
+
+                    <div class="tmodal-field">
+                        <label for="onb-mt5-password">Mật Khẩu MT5</label>
+                        <div class="onb-secret-row">
+                            <input type="password" id="onb-mt5-password" placeholder="Nhập mật khẩu giao dịch MT5..." autocomplete="off" spellcheck="false">
+                            <button type="button" class="btn-outline btn-nowrap" id="btn-onb-toggle-mt5-pwd" onclick="toggleOnboardingMt5Password()">👁️ Hiện</button>
+                        </div>
+                    </div>
+
+                    <div class="tmodal-field">
+                        <label for="onb-mt5-server">Máy Chủ Broker (VD: Exness-MT5Trial7, ICMarketsSC-Demo, MetaQuotes-Demo)</label>
+                        <input type="text" id="onb-mt5-server" placeholder="VD: Exness-MT5Trial7 hoặc MetaQuotes-Demo" autocomplete="off" spellcheck="false">
+                    </div>
+
+                    <div class="tmodal-field">
+                        <label for="onb-mt5-path">Đường dẫn terminal64.exe (Tùy chọn — Tự động dò tìm nếu để trống)</label>
+                        <input type="text" id="onb-mt5-path" placeholder="VD: C:\Program Files\MetaTrader 5\terminal64.exe" autocomplete="off" spellcheck="false">
+                    </div>
+                </div>
+
+                <!-- HỘP KẾT QUẢ KIỂM TRA KẾT NỐI TRỰC TIẾP -->
+                <div class="onb-verify-box" id="onb-verify-box" style="display:none;"></div>
+
+                <div class="onb-utility-row">
+                    <button type="button" class="btn-outline" id="btn-onb-verify" onclick="verifyOnboardingApi()" style="color:#38bdf8; border-color:rgba(56,189,248,0.5);">
+                        🔌 Kiểm Tra Kết Nối &amp; Số Dư Thử
+                    </button>
+                    <button type="button" class="btn-outline" id="btn-onb-clear-vault" onclick="clearOnboardingVaultKey()" style="display:none; color:var(--red); border-color:rgba(246,70,93,0.5);">
+                        🗑️ Xóa Key Lưu Trong App
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div class="modal-footer onb-footer">
+            <label class="onb-startup-check" for="onb-show-startup">
+                <input type="checkbox" id="onb-show-startup" checked onchange="onOnboardingStartupToggle()">
+                <span>Hiển thị bảng chọn ví này khi mở Desktop App</span>
+            </label>
+            <div style="display:flex; gap:8px; align-items:center;">
+                <button type="button" class="btn-outline" onclick="closeOnboardingModal()">Đóng</button>
+                <button type="button" class="btn-primary" id="btn-onb-save-start" onclick="saveAndStartOnboarding()">🚀 Lưu &amp; Bắt Đầu Giao Dịch</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL 1: CẤU HÌNH THAM SỐ & KIỂM TRA % VỐN / % RỦI RO AUTO BOT -->
+<div class="modal-backdrop" id="auto-bot-modal" role="dialog" aria-modal="true" aria-hidden="true" aria-label="Cấu hình tham số Auto Bot Toàn Sàn" style="display:none;">
+    <div class="modal-dialog modal-dialog-wide">
+        <div class="modal-header">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <span class="modal-title">🤖 Cấu Hình Auto Bot &amp; Quản Trị Vốn / Rủi Ro</span>
+                <span id="auto-modal-env-badge" class="badge badge-blue">🧪 TESTNET</span>
+            </div>
+            <button type="button" class="modal-close-x" onclick="closeAutoBotModal()" aria-label="Đóng">×</button>
+        </div>
+        <div class="modal-body">
+            <!-- 3 HỒ SƠ RỦI RO CHỌN NHANH -->
+            <div class="tmodal-section">
+                <div class="tmodal-label-row">
+                    <span class="tmodal-sec-title">⚡ Chọn Nhanh Hồ Sơ Rủi Ro (Presets)</span>
+                    <span class="tmodal-sec-hint">Tự động điền bộ tham số chuẩn theo khẩu vị rủi ro</span>
+                </div>
+                <div class="auto-preset-grid">
+                    <button type="button" class="auto-preset-btn" id="auto-preset-safe" onclick="applyAutoPreset('safe')">
+                        <span class="preset-head">🛡️ An Toàn</span>
+                        <span class="preset-sub">2 lệnh • Vốn 20%/lệnh • Rủi ro mất 1.0%/lệnh</span>
+                    </button>
+                    <button type="button" class="auto-preset-btn active" id="auto-preset-standard" onclick="applyAutoPreset('standard')">
+                        <span class="preset-head">⚖️ Tiêu Chuẩn</span>
+                        <span class="preset-sub">2 lệnh • Vốn 30%/lệnh • Rủi ro mất 1.5%/lệnh</span>
+                    </button>
+                    <button type="button" class="auto-preset-btn" id="auto-preset-aggressive" onclick="applyAutoPreset('aggressive')">
+                        <span class="preset-head">🔥 Tích Cực</span>
+                        <span class="preset-sub">3 lệnh • Vốn 35%/lệnh • Rủi ro mất 2.5%/lệnh</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- GRID CẤU HÌNH SỐ LỆNH, SỐ COIN & % VỐN / % RỦI RO -->
+            <div class="tmodal-form-grid">
+                <div class="tmodal-field">
+                    <label for="auto-cfg-max-pos">1. Số lượng lệnh mở tối đa cùng lúc (1–10)</label>
+                    <div class="tmodal-inline-control">
+                        <input type="number" id="auto-cfg-max-pos" min="1" max="10" step="1" value="2" oninput="updateAutoRiskPreview()">
+                        <div class="tmodal-quick-pills">
+                            <button type="button" class="pill-btn" id="auto-pos-pill-1" onclick="setAutoMaxPositions(1)">1 lệnh</button>
+                            <button type="button" class="pill-btn active" id="auto-pos-pill-2" onclick="setAutoMaxPositions(2)">2 lệnh</button>
+                            <button type="button" class="pill-btn" id="auto-pos-pill-3" onclick="setAutoMaxPositions(3)">3 lệnh</button>
+                            <button type="button" class="pill-btn" id="auto-pos-pill-5" onclick="setAutoMaxPositions(5)">5 lệnh</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="tmodal-field">
+                    <label for="auto-cfg-max-coins">2. Số lượng đồng coin thanh khoản cao quét mỗi chu kỳ (5–60)</label>
+                    <input type="number" id="auto-cfg-max-coins" min="5" max="60" step="1" value="40" oninput="updateAutoRiskPreview()">
+                </div>
+
+                <div class="tmodal-field tmodal-span-2">
+                    <label for="auto-cfg-symbols">3. Danh sách coin chỉ định cho phép Bot đánh (Tùy chọn)</label>
+                    <input type="text" id="auto-cfg-symbols" placeholder="Để trống = Toàn sàn (ưu tiên BTC, ETH, BNB) hoặc nhập VD: BTC/USDT, ETH/USDT, SOL/USDT" oninput="updateAutoRiskPreview()" autocomplete="off">
+                </div>
+
+                <div class="tmodal-field">
+                    <label for="auto-cfg-capital-pct">4. Trần % Vốn Ký Quỹ Tối Đa / 1 Lệnh (2% – 95%)</label>
+                    <input type="number" id="auto-cfg-capital-pct" min="2" max="95" step="1" value="30" oninput="updateAutoRiskPreview()">
+                </div>
+
+                <div class="tmodal-field">
+                    <label for="auto-cfg-risk-pct">5. % Vốn Có Thể Mất Tối Đa / 1 Lệnh khi chạm SL (0.2% – 15%)</label>
+                    <input type="number" id="auto-cfg-risk-pct" min="0.2" max="15" step="0.1" value="1.5" oninput="updateAutoRiskPreview()">
+                </div>
+
+                <div class="tmodal-field">
+                    <label for="auto-cfg-min-score">6. Điểm hội tụ 7 lớp tối thiểu để vào lệnh (45 – 95)</label>
+                    <input type="number" id="auto-cfg-min-score" min="45" max="95" step="1" value="62" oninput="updateAutoRiskPreview()">
+                </div>
+
+                <div class="tmodal-field">
+                    <label for="auto-cfg-min-win">7. Xác suất thắng tối thiểu để vào lệnh (50% – 90%)</label>
+                    <input type="number" id="auto-cfg-min-win" min="50" max="90" step="1" value="68" oninput="updateAutoRiskPreview()">
+                </div>
+            </div>
+
+            <!-- HỘP KIỂM TRA TRỰC TIẾP: BOT ĐANG TRADE BAO NHIÊU % VỐN & BAO NHIÊU % CÓ THỂ MẤT -->
+            <div class="auto-risk-preview-box" id="auto-cfg-risk-preview">
+                <div class="auto-risk-preview-title">
+                    📊 Hộp Kiểm Tra Trực Tiếp: Bot Đang Trade Bao Nhiêu % Vốn &amp; Bao Nhiêu % Có Thể Mất
+                </div>
+                <div class="auto-risk-row">
+                    <span class="auto-risk-k">Số dư ví tính toán hiện tại:</span>
+                    <strong class="auto-risk-v" id="auto-prev-balance">-- USDT</strong>
+                </div>
+                <div class="auto-risk-row">
+                    <span class="auto-risk-k">Mức vốn ký quỹ vào mỗi lệnh:</span>
+                    <span class="auto-risk-v" id="auto-prev-cap-one">--</span>
+                </div>
+                <div class="auto-risk-row">
+                    <span class="auto-risk-k">Vốn có thể mất tối đa / 1 lệnh (chạm SL):</span>
+                    <span class="auto-risk-v" id="auto-prev-risk-one">--</span>
+                </div>
+                <div class="auto-risk-row">
+                    <span class="auto-risk-k">Tổng rủi ro tối đa nếu cả N lệnh chạm SL:</span>
+                    <span class="auto-risk-v" id="auto-prev-risk-total">--</span>
+                </div>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn-outline" onclick="closeAutoBotModal()">Hủy</button>
+            <button type="button" class="btn-outline" id="btn-auto-save-only" onclick="saveAutoBotConfig(false)" style="color:var(--yellow); border-color:var(--yellow);">💾 Chỉ Lưu Cấu Hình</button>
+            <button type="button" class="btn-primary" id="btn-auto-save-enable" onclick="saveAutoBotConfig(true)">🚀 Lưu &amp; Bật Auto Bot Ngay</button>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL 2: CHỈNH SỬA TRỰC TIẾP GIÁ CHỐT LỜI (TP) & CẮT LỖ (SL) CỦA LỆNH ĐANG MỞ -->
+<div class="modal-backdrop" id="edit-tpsl-modal" role="dialog" aria-modal="true" aria-hidden="true" aria-label="Chỉnh sửa Chốt lời TP và Cắt lỗ SL" style="display:none;">
+    <div class="modal-dialog modal-dialog-tpsl">
+        <div class="modal-header">
+            <span class="modal-title">✏️ Chỉnh Sửa Giá Chốt Lời (TP) &amp; Cắt Lỗ (SL) Trực Tiếp</span>
+            <button type="button" class="modal-close-x" onclick="closeEditTpSlModal()" aria-label="Đóng">×</button>
+        </div>
+        <div class="modal-body">
+            <!-- THÔNG TIN TÓM TẮT VỊ THẾ ĐANG MỞ -->
+            <div class="tpsl-pos-summary" id="tpsl-pos-summary">
+                <div class="tpsl-pos-title-row" id="tpsl-pos-title">--</div>
+                <div class="tpsl-pos-metrics">
+                    <div class="tpsl-metric-item">
+                        <span class="tpsl-m-k">Giá Vào (Entry)</span>
+                        <strong class="tpsl-m-v" id="tpsl-entry-val">--</strong>
+                    </div>
+                    <div class="tpsl-metric-item">
+                        <span class="tpsl-m-k">Giá Mark Hiện Tại</span>
+                        <strong class="tpsl-m-v" id="tpsl-mark-val">--</strong>
+                    </div>
+                    <div class="tpsl-metric-item">
+                        <span class="tpsl-m-k">Lãi/Lỗ Tạm Tính</span>
+                        <strong class="tpsl-m-v" id="tpsl-cur-pnl">--</strong>
+                    </div>
+                </div>
+            </div>
+
+            <!-- INPUT 1: GIÁ CHỐT LỜI MỚI (TAKE-PROFIT) -->
+            <div class="tmodal-field" style="margin-bottom:12px;">
+                <label for="edit-pos-tp" style="color:var(--green); font-weight:700;">1. Giá Chốt Lời Mới — Take-Profit (USDT)</label>
+                <input type="number" step="any" min="0" id="edit-pos-tp" oninput="updateTpSlLivePreview()" placeholder="Nhập giá chốt lời TP mới...">
+                <div class="tmodal-quick-pills" style="margin-top:6px;">
+                    <button type="button" class="pill-btn" id="btn-tpsl-tp-2" onclick="applyTpQuickPct(2)">+2%</button>
+                    <button type="button" class="pill-btn" id="btn-tpsl-tp-4" onclick="applyTpQuickPct(4)">+4%</button>
+                    <button type="button" class="pill-btn" id="btn-tpsl-tp-6" onclick="applyTpQuickPct(6)">+6%</button>
+                    <button type="button" class="pill-btn" id="btn-tpsl-tp-10" onclick="applyTpQuickPct(10)">+10%</button>
+                    <button type="button" class="pill-btn" id="btn-tpsl-tp1-rec" onclick="applyTpQuickPct('tp1')" style="display:none; color:var(--green); border-color:rgba(14,203,129,0.45);">TP1 Gợi ý</button>
+                    <button type="button" class="pill-btn" id="btn-tpsl-tp3-rec" onclick="applyTpQuickPct('tp3')" style="display:none; color:#86efac; border-color:rgba(134,239,172,0.45);">TP3 Gợi ý</button>
+                </div>
+                <div id="edit-tp-pnl-preview" class="tpsl-live-preview">Dự kiến khi chạm TP mới: --</div>
+            </div>
+
+            <!-- INPUT 2: GIÁ CẮT LỖ MỚI (STOP-LOSS) -->
+            <div class="tmodal-field">
+                <label for="edit-pos-sl" style="color:var(--red); font-weight:700;">2. Giá Cắt Lỗ Mới — Stop-Loss (USDT)</label>
+                <input type="number" step="any" min="0" id="edit-pos-sl" oninput="updateTpSlLivePreview()" placeholder="Nhập giá cắt lỗ SL mới...">
+                <div class="tmodal-quick-pills" style="margin-top:6px;">
+                    <button type="button" class="pill-btn" id="btn-tpsl-sl-be" onclick="applySlQuickPct(0)" style="color:var(--yellow); border-color:rgba(240,185,11,0.5);">🛡️ Hòa Vốn (Entry)</button>
+                    <button type="button" class="pill-btn" id="btn-tpsl-sl-15" onclick="applySlQuickPct(1.5)">-1.5%</button>
+                    <button type="button" class="pill-btn" id="btn-tpsl-sl-25" onclick="applySlQuickPct(2.5)">-2.5%</button>
+                    <button type="button" class="pill-btn" id="btn-tpsl-sl-40" onclick="applySlQuickPct(4.0)">-4.0%</button>
+                </div>
+                <div id="edit-sl-pnl-preview" class="tpsl-live-preview">Nếu chạm SL mới: --</div>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn-outline" onclick="closeEditTpSlModal()">Hủy bỏ</button>
+            <button type="button" class="btn-primary" id="btn-save-tpsl" onclick="savePositionTpSl()">💾 Lưu TP / SL Mới</button>
+        </div>
+    </div>
+</div>
+
+<!-- CUSTOM IN-PAGE CONFIRMATION MODAL -->
+<div class="modal-backdrop" id="confirm-modal" role="dialog" aria-modal="true" aria-hidden="true" style="display:none;">
+    <div class="modal-dialog">
+        <div class="modal-header">
+            <span class="modal-title" id="confirm-modal-title">Xác nhận thao tác</span>
+            <button type="button" class="modal-close-x" id="confirm-modal-x" aria-label="Đóng">×</button>
+        </div>
+        <div class="modal-body">
+            <p id="confirm-modal-msg"></p>
+            <div class="modal-details" id="confirm-modal-details" style="display:none;"></div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn-outline" id="confirm-modal-cancel">Hủy bỏ</button>
+            <button type="button" class="btn-primary" id="confirm-modal-ok">Xác nhận</button>
+        </div>
+    </div>
+</div>
+
+<script src="/static/js/ui_helpers.js"></script>
+<script src="/static/js/state.js"></script>
+<script src="/static/js/chart.js"></script>
+<script src="/static/js/drawers.js"></script>
+<script src="/static/js/layout_manager.js"></script>
+<script src="/static/js/menubar.js"></script>
+<script src="/static/js/advisor_narrative.js"></script>
+<script src="/static/js/advisor_view.js"></script>
+<script src="/static/js/ws_manager.js"></script>
+<script src="/static/js/tables.js"></script>
+<script src="/static/js/order_panel.js"></script>
+<script src="/static/js/trade_modals.js"></script>
+<script src="/static/js/onboarding_modal.js"></script>
+<script src="/static/js/bot_docs_view.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

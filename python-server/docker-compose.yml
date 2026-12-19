@@ -1,0 +1,34 @@
+services:
+  quant-bot:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: quant-trading-bot
+    restart: unless-stopped
+    ports:
+      - "${QUANT_PORT:-8080}:${QUANT_PORT:-8080}"
+    environment:
+      QUANT_HOST: "0.0.0.0"
+      QUANT_PORT: "${QUANT_PORT:-8080}"
+      QUANT_SERVER_TOKEN: "${QUANT_SERVER_TOKEN:-}"
+      TRADING_SYMBOL: "${TRADING_SYMBOL:-BTC/USDT}"
+      TRADING_TIMEFRAME: "${TRADING_TIMEFRAME:-4h}"
+      TZ: "${TZ:-Asia/Ho_Chi_Minh}"
+    volumes:
+      # Giữ bền vững bot_state.json, credentials_vault.json và file log khi restart/nâng cấp container
+      - ./data:/app/data
+    healthcheck:
+      test:
+        - "CMD"
+        - "python"
+        - "-c"
+        - "import os, urllib.request; port = os.environ.get('QUANT_PORT', '8080'); tok = os.environ.get('QUANT_SERVER_TOKEN', '').strip(); req = urllib.request.Request(f'http://127.0.0.1:{port}/api/remote/health', headers={'X-Quant-Token': tok} if tok else {}); resp = urllib.request.urlopen(req, timeout=4); assert resp.status == 200"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"

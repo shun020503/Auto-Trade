@@ -1,0 +1,704 @@
+/* ============================================================================
+ * BOT ARCHITECTURE & QUANTITATIVE TECHNIQUES VIEW (#bpane-techdocs)
+ * Institutional Dark-Mode Documentation & Live Telemetry Stylesheet
+ * Multi-Platform AI Quant & Audited ICT Trading Terminal
+ * ============================================================================ */
+
+.tdoc-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 4px 2px 10px;
+    color: var(--text);
+    min-width: 0;
+}
+
+.tdoc-section,
+.tdoc-pipe-stage,
+.tdoc-plat-card,
+.tdoc-layer-card,
+.tdoc-ict-showcase,
+.tdoc-ict-box,
+.tdoc-grade-card,
+.tdoc-card,
+.tdoc-formula-panel {
+    min-width: 0;
+    overflow-wrap: break-word;
+}
+
+/* ----------------------------------------------------------------------------
+ * 1. HERO BANNER & LIVE TELEMETRY STRIP
+ * ---------------------------------------------------------------------------- */
+.tdoc-hero {
+    background: linear-gradient(135deg, rgba(16, 24, 42, 0.98) 0%, rgba(12, 18, 31, 0.98) 65%, rgba(14, 203, 129, 0.08) 100%);
+    border: 1px solid #28354f;
+    border-left: 4px solid var(--yellow);
+    border-radius: 10px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+}
+
+.tdoc-hero-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.tdoc-hero-title-group {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    max-width: 980px;
+}
+
+.tdoc-eyebrow-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+}
+
+.tdoc-ver-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.3px;
+    color: var(--yellow);
+    background: rgba(240, 185, 11, 0.14);
+    border: 1px solid rgba(240, 185, 11, 0.45);
+}
+
+.tdoc-arch-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #93c5fd;
+    background: rgba(59, 130, 246, 0.14);
+    border: 1px solid rgba(59, 130, 246, 0.38);
+}
+
+.tdoc-hero-title {
+    margin: 0;
+    font-size: 16.5px;
+    font-weight: 800;
+    line-height: 1.35;
+    color: #f8fafc;
+}
+
+.tdoc-hero-sub {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.52;
+    color: #cbd5e1;
+}
+
+.tdoc-hero-actions {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+}
+
+.tdoc-act-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 30px;
+    padding: 0 11px;
+    border-radius: 7px;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    border: 1px solid #2e3c59;
+    background: #141d30;
+    color: #e2e8f0;
+    transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.tdoc-act-btn:hover {
+    border-color: #60a5fa;
+    background: #1b2842;
+    color: #ffffff;
+}
+
+.tdoc-act-btn.is-primary {
+    background: rgba(240, 185, 11, 0.15);
+    border-color: rgba(240, 185, 11, 0.58);
+    color: var(--yellow);
+}
+
+.tdoc-act-btn.is-primary:hover {
+    background: rgba(240, 185, 11, 0.26);
+    color: #fff;
+}
+
+.tdoc-act-btn.is-mt5 {
+    background: rgba(56, 189, 248, 0.12);
+    border-color: rgba(56, 189, 248, 0.5);
+    color: #7dd3fc;
+}
+
+.tdoc-act-btn.is-mt5:hover {
+    background: rgba(56, 189, 248, 0.24);
+    color: #fff;
+}
+
+/* Live Runtime Telemetry Strip */
+.tdoc-live-strip {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px dashed #25324b;
+}
+
+.tdoc-live-chip {
+    background: rgba(11, 16, 27, 0.85);
+    border: 1px solid #232f47;
+    border-radius: 8px;
+    padding: 7px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+.tdoc-live-k {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.35px;
+    color: #94a3b8;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tdoc-live-v {
+    font-size: 11.8px;
+    font-weight: 800;
+    color: #f1f5f9;
+    line-height: 1.35;
+    word-break: break-word;
+}
+
+/* ----------------------------------------------------------------------------
+ * 2. FILTER PILLS BAR
+ * ---------------------------------------------------------------------------- */
+.tdoc-filter-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    flex-wrap: wrap;
+    background: #101624;
+    border: 1px solid #232e45;
+    border-radius: 9px;
+    padding: 8px 12px;
+}
+
+.tdoc-filter-pills {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.tdoc-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 11px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #cbd5e1;
+    background: #161f33;
+    border: 1px solid #2a3752;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.tdoc-pill:hover {
+    border-color: #60a5fa;
+    color: #ffffff;
+}
+
+.tdoc-pill.active {
+    background: rgba(240, 185, 11, 0.18);
+    border-color: var(--yellow);
+    color: var(--yellow);
+    box-shadow: 0 0 0 1px rgba(240, 185, 11, 0.22);
+}
+
+.tdoc-filter-hint {
+    font-size: 11px;
+    color: var(--muted);
+}
+
+/* ----------------------------------------------------------------------------
+ * 3. SECTION CONTAINERS
+ * ---------------------------------------------------------------------------- */
+.tdoc-section {
+    background: #111726;
+    border: 1px solid #243049;
+    border-radius: 10px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.tdoc-section.is-hidden {
+    display: none !important;
+}
+
+.tdoc-sec-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding-bottom: 9px;
+    border-bottom: 1px solid #1f2a40;
+}
+
+.tdoc-sec-title-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.tdoc-sec-title {
+    margin: 0;
+    font-size: 14.5px;
+    font-weight: 800;
+    color: var(--yellow);
+    line-height: 1.35;
+}
+
+.tdoc-sec-sub {
+    font-size: 11.5px;
+    color: #94a3b8;
+    line-height: 1.45;
+}
+
+.tdoc-sec-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 9px;
+    border-radius: 6px;
+    font-size: 10.5px;
+    font-weight: 800;
+    background: rgba(59, 130, 246, 0.14);
+    border: 1px solid rgba(59, 130, 246, 0.4);
+    color: #93c5fd;
+    white-space: nowrap;
+}
+
+/* ----------------------------------------------------------------------------
+ * 4. PART 1 — 5-STAGE ARCHITECTURE PIPELINE
+ * ---------------------------------------------------------------------------- */
+.tdoc-pipeline-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.tdoc-pipe-stage {
+    position: relative;
+    background: #0c121f;
+    border: 1px solid #25324c;
+    border-top: 3px solid #38bdf8;
+    border-radius: 8px;
+    padding: 11px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.tdoc-pipe-stage.stage-2 { border-top-color: #818cf8; }
+.tdoc-pipe-stage.stage-3 { border-top-color: var(--yellow); }
+.tdoc-pipe-stage.stage-4 { border-top-color: #fb923c; }
+.tdoc-pipe-stage.stage-5 { border-top-color: var(--green); }
+
+.tdoc-pipe-step {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.4px;
+    color: #7dd3fc;
+    text-transform: uppercase;
+}
+
+.tdoc-pipe-title {
+    font-size: 12.5px;
+    font-weight: 800;
+    color: #f8fafc;
+    line-height: 1.35;
+}
+
+.tdoc-pipe-desc {
+    margin: 0;
+    font-size: 11.3px;
+    line-height: 1.5;
+    color: #cbd5e1;
+}
+
+.tdoc-plat-strip {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.tdoc-plat-card {
+    background: #0d1422;
+    border: 1px solid #222e46;
+    border-radius: 7px;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.tdoc-plat-name {
+    font-size: 11.5px;
+    font-weight: 800;
+    color: #f8fafc;
+}
+
+.tdoc-plat-meta {
+    font-size: 10.8px;
+    color: #94a3b8;
+    line-height: 1.4;
+}
+
+/* ----------------------------------------------------------------------------
+ * 5. PART 2 — 8-LAYER CORE ANALYTICAL STACK + AUDITED ICT SHOWCASE
+ * ---------------------------------------------------------------------------- */
+.tdoc-layers-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.tdoc-layer-card {
+    background: #0c121f;
+    border: 1px solid #24314a;
+    border-radius: 8px;
+    padding: 11px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.tdoc-layer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding-bottom: 6px;
+    border-bottom: 1px dashed #212d45;
+}
+
+.tdoc-layer-num {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 800;
+    background: rgba(59, 130, 246, 0.16);
+    border: 1px solid rgba(59, 130, 246, 0.42);
+    color: #93c5fd;
+}
+
+.tdoc-layer-weight {
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--yellow);
+}
+
+.tdoc-layer-title {
+    font-size: 12.8px;
+    font-weight: 800;
+    color: #f8fafc;
+    line-height: 1.35;
+}
+
+.tdoc-spec-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 11.3px;
+    line-height: 1.48;
+    color: #cbd5e1;
+}
+
+.tdoc-spec-row strong {
+    color: #e2e8f0;
+}
+
+/* Layer 8 Full-Width Audited ICT Showcase */
+.tdoc-ict-showcase {
+    grid-column: 1 / -1;
+    background: linear-gradient(180deg, rgba(240, 185, 11, 0.08) 0%, rgba(12, 18, 31, 0.98) 42%);
+    border: 1.5px solid rgba(240, 185, 11, 0.45);
+    border-radius: 9px;
+    padding: 13px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.tdoc-ict-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.tdoc-ict-title-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.tdoc-ict-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 8px;
+    border-radius: 5px;
+    font-size: 10.5px;
+    font-weight: 800;
+    background: rgba(240, 185, 11, 0.2);
+    border: 1px solid rgba(240, 185, 11, 0.6);
+    color: var(--yellow);
+}
+
+.tdoc-ict-subgrid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.tdoc-ict-box {
+    background: rgba(10, 15, 25, 0.9);
+    border: 1px solid #26344e;
+    border-left: 3px solid var(--yellow);
+    border-radius: 7px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.tdoc-ict-box-title {
+    font-size: 12px;
+    font-weight: 800;
+    color: #fde68a;
+    line-height: 1.35;
+}
+
+.tdoc-ict-box-p {
+    margin: 0;
+    font-size: 11.3px;
+    line-height: 1.52;
+    color: #dbe4f0;
+}
+
+/* ----------------------------------------------------------------------------
+ * 6. PART 3, 4, 5, 6 — GRADES, TRADE PLAN, DUAL-CAP FORMULA & SECURITY CARDS
+ * ---------------------------------------------------------------------------- */
+.tdoc-grades-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.tdoc-grade-card {
+    background: #0c121f;
+    border: 1px solid #25324c;
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.tdoc-grade-card.grade-aplus { border-top: 3px solid var(--green); }
+.tdoc-grade-card.grade-a { border-top: 3px solid #38bdf8; }
+.tdoc-grade-card.grade-b { border-top: 3px solid var(--yellow); }
+.tdoc-grade-card.grade-c { border-top: 3px solid var(--red); }
+
+.tdoc-grade-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 800;
+}
+
+.tdoc-two-col {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.tdoc-three-col {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.tdoc-four-col {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.tdoc-card {
+    background: #0c121f;
+    border: 1px solid #24314a;
+    border-radius: 8px;
+    padding: 11px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.tdoc-card-title {
+    font-size: 12.5px;
+    font-weight: 800;
+    color: #f8fafc;
+    line-height: 1.35;
+}
+
+.tdoc-list {
+    margin: 0;
+    padding-left: 17px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 11.4px;
+    line-height: 1.52;
+    color: #cbd5e1;
+}
+
+.tdoc-list li strong {
+    color: #f1f5f9;
+}
+
+.tdoc-formula-panel {
+    background: linear-gradient(135deg, rgba(14, 22, 38, 0.98) 0%, rgba(15, 28, 46, 0.95) 100%);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    border-left: 4px solid #38bdf8;
+    border-radius: 8px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.tdoc-formula-title {
+    font-size: 12.5px;
+    font-weight: 800;
+    color: #7dd3fc;
+}
+
+.tdoc-code-block {
+    background: #080d17;
+    border: 1px solid #212e47;
+    border-radius: 7px;
+    padding: 9px 12px;
+    font-family: Consolas, 'Segoe UI', monospace;
+    font-size: 11.5px;
+    line-height: 1.6;
+    color: #e2e8f0;
+    overflow-x: auto;
+}
+
+.tdoc-shell code {
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(15, 23, 42, 0.92);
+    border: 1px solid #283652;
+    color: #93c5fd;
+    font-family: Consolas, 'Segoe UI', monospace;
+    font-size: 10.8px;
+}
+
+.tdoc-live-sim-note {
+    padding: 8px 11px;
+    border-radius: 7px;
+    background: rgba(14, 203, 129, 0.09);
+    border: 1px solid rgba(14, 203, 129, 0.36);
+    font-size: 11.4px;
+    line-height: 1.5;
+    color: #d1fae5;
+}
+
+/* ----------------------------------------------------------------------------
+ * 7. RESPONSIVE BREAKPOINTS (ZERO OVERLAP AT ALL RESOLUTIONS)
+ * ---------------------------------------------------------------------------- */
+@media (max-width: 1400px) {
+    .tdoc-pipeline-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .tdoc-live-strip {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .tdoc-layers-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 1024px) {
+    .tdoc-pipeline-grid,
+    .tdoc-plat-strip,
+    .tdoc-grades-grid,
+    .tdoc-four-col,
+    .tdoc-three-col,
+    .tdoc-two-col,
+    .tdoc-ict-subgrid,
+    .tdoc-live-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 680px) {
+    .tdoc-pipeline-grid,
+    .tdoc-plat-strip,
+    .tdoc-layers-grid,
+    .tdoc-grades-grid,
+    .tdoc-four-col,
+    .tdoc-three-col,
+    .tdoc-two-col,
+    .tdoc-ict-subgrid,
+    .tdoc-live-strip {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

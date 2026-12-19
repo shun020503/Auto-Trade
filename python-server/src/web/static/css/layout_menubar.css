@@ -1,0 +1,1658 @@
+/* =====================================================================
+ * Binance Quant Terminal - Top Menu Bar, Trading Toolbar & Resizable Layout
+ * Loaded after /static/styles.css
+ * ===================================================================== */
+
+:root {
+    --right-panel-width: 390px;
+    --main-panel-height: 580px;
+    --chart-viewport-height: 395px;
+    --drawer-width: 440px;
+    --menubar-bg: #0f1420;
+    --toolbar-bg: #141a27;
+    --menubar-border: #232c3f;
+    --splitter-track: transparent;
+    --splitter-grip: #323d54;
+    --splitter-active: #f0b90b;
+}
+
+body {
+    padding: 8px 10px 12px;
+}
+
+/* =====================================================================
+ * 2-ROW PROFESSIONAL TOP BAR SHELL (#app-menubar)
+ * ===================================================================== */
+.app-header-shell {
+    position: relative;
+    z-index: 200;
+    background: var(--menubar-bg);
+    border: 1px solid var(--menubar-border);
+    border-radius: 10px;
+    margin-bottom: 8px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+
+/* Row 1: Top Menu Bar (~38px) */
+.top-menubar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 8px;
+    min-height: 38px;
+    padding: 4px 10px;
+    background: var(--menubar-bg);
+    border-bottom: 1px solid var(--menubar-border);
+    border-radius: 9px 9px 0 0;
+    flex-wrap: nowrap;
+}
+
+.menubar-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+}
+
+.menubar-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding-right: 8px;
+    border-right: 1px solid #242e42;
+    font-size: 12.5px;
+    font-weight: 800;
+    letter-spacing: 0.35px;
+    color: var(--yellow);
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.menubar-nav {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    flex-wrap: nowrap;
+}
+
+.mbar-dropdown {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+}
+
+.mbar-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 28px;
+    padding: 0 8px;
+    border-radius: 6px;
+    background: transparent;
+    border: 1px solid transparent;
+    color: #cbd5e1;
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.mbar-item:hover {
+    background: rgba(255, 255, 255, 0.06);
+    color: #f8fafc;
+    opacity: 1;
+}
+
+.mbar-item.open,
+.mbar-dropdown.open > .mbar-item {
+    background: rgba(59, 130, 246, 0.16);
+    border-color: rgba(59, 130, 246, 0.45);
+    color: #fff;
+}
+
+.mbar-caret {
+    font-size: 10px;
+    opacity: 0.72;
+    transition: transform 0.16s ease;
+}
+
+.mbar-dropdown.open .mbar-caret {
+    transform: rotate(180deg);
+    opacity: 1;
+}
+
+/* Highlighted AI Quant Advisor Direct Button */
+.mbar-item-advisor {
+    background: rgba(59, 130, 246, 0.12);
+    border: 1px solid rgba(59, 130, 246, 0.36);
+    color: #bfdbfe;
+    font-weight: 700;
+}
+
+.mbar-item-advisor:hover {
+    background: rgba(59, 130, 246, 0.24);
+    border-color: #60a5fa;
+    color: #fff;
+}
+
+.mbar-item-advisor.active {
+    background: rgba(240, 185, 11, 0.18);
+    border-color: rgba(240, 185, 11, 0.65);
+    color: var(--yellow);
+    box-shadow: 0 0 0 1px rgba(240, 185, 11, 0.2);
+}
+
+/* Highlighted Bot Technical Docs Direct Button */
+.mbar-item-techdocs {
+    background: rgba(14, 203, 129, 0.1);
+    border: 1px solid rgba(14, 203, 129, 0.34);
+    color: #a7f3d0;
+    font-weight: 700;
+}
+
+.mbar-item-techdocs:hover {
+    background: rgba(14, 203, 129, 0.22);
+    border-color: var(--green);
+    color: #fff;
+}
+
+.mbar-item-techdocs.active {
+    background: rgba(240, 185, 11, 0.18);
+    border-color: rgba(240, 185, 11, 0.65);
+    color: var(--yellow);
+    box-shadow: 0 0 0 1px rgba(240, 185, 11, 0.2);
+}
+
+.mbar-grade-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 800;
+    line-height: 1.25;
+    background: rgba(59, 130, 246, 0.22);
+    color: #93c5fd;
+    border: 1px solid rgba(59, 130, 246, 0.45);
+}
+
+.mbar-grade-pill.grade-high {
+    background: rgba(14, 203, 129, 0.2);
+    color: var(--green);
+    border-color: rgba(14, 203, 129, 0.6);
+}
+
+.mbar-grade-pill.grade-mid {
+    background: rgba(240, 185, 11, 0.2);
+    color: var(--yellow);
+    border-color: rgba(240, 185, 11, 0.6);
+}
+
+.mbar-grade-pill.grade-low {
+    background: rgba(246, 70, 93, 0.2);
+    color: var(--red);
+    border-color: rgba(246, 70, 93, 0.6);
+}
+
+/* Dropdown Menu Panel */
+.mbar-menu {
+    display: none;
+    position: absolute;
+    top: calc(100% + 5px);
+    left: 0;
+    min-width: 320px;
+    max-width: min(360px, calc(100vw - 24px));
+    padding: 5px;
+    background: #141b2a;
+    border: 1px solid #2e3a52;
+    border-radius: 8px;
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 255, 255, 0.03);
+    z-index: 8500;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.mbar-dropdown.open .mbar-menu {
+    display: flex;
+    animation: mbar-pop 0.12s ease-out;
+}
+
+@keyframes mbar-pop {
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+.mbar-menu-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 7px 9px;
+    border-radius: 6px;
+    background: transparent;
+    border: 1px solid transparent;
+    color: #dbe3ef;
+    font-size: 11.5px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.mbar-menu-item:hover {
+    background: #1f293e;
+    color: #ffffff;
+    opacity: 1;
+}
+
+.mbar-menu-item.active-item {
+    background: rgba(240, 185, 11, 0.13);
+    border-color: rgba(240, 185, 11, 0.35);
+    color: var(--yellow);
+}
+
+.mbar-menu-item-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mbar-menu-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+}
+
+.mbar-count-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: #1c2436;
+    border: 1px solid #2d3850;
+    color: #94a3b8;
+    font-size: 10px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.mbar-menu-item.active-item .mbar-count-pill {
+    background: rgba(240, 185, 11, 0.2);
+    border-color: rgba(240, 185, 11, 0.5);
+    color: var(--yellow);
+}
+
+.mbar-kbd {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: #0d121d;
+    border: 1px solid #293348;
+    color: #8b99b0;
+    font-family: Consolas, 'Segoe UI', monospace;
+    font-size: 9.5px;
+    font-weight: 700;
+}
+
+.mbar-check {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 14px;
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--green);
+}
+
+.mbar-state-tag {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: #1c2436;
+    color: #94a3b8;
+    border: 1px solid #2d3850;
+}
+
+.mbar-state-tag.state-on {
+    background: rgba(14, 203, 129, 0.16);
+    color: var(--green);
+    border-color: rgba(14, 203, 129, 0.45);
+}
+
+.mbar-divider {
+    height: 1px;
+    background: #222b3e;
+    margin: 4px 4px;
+}
+
+.mbar-section-title {
+    padding: 3px 9px 2px;
+    font-size: 9.5px;
+    font-weight: 800;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    color: #64748b;
+}
+
+/* Row 1 Right Status & Quick Controls */
+.menubar-right {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+}
+
+.menubar-right select,
+.menubar-right button {
+    height: 26px;
+    padding: 0 6px;
+    font-size: 10.5px;
+    white-space: nowrap;
+}
+
+.menubar-right #env-select {
+    max-width: 124px;
+    padding: 0 5px;
+}
+
+.menubar-right .badge {
+    height: 23px;
+    padding: 0 6px;
+    font-size: 10px;
+}
+
+/* Prevent cross-origin TradingView iframe from swallowing clicks when dropdown is open */
+body.menubar-open #tv-chart-pane iframe {
+    pointer-events: none !important;
+}
+
+/* Eliminate Chromium cross-origin iframe (OOPIF) bleed-through over slide-over Drawer, #splitter-drawer & Modals */
+body.drawer-is-open #tv-chart-pane iframe,
+body.trade-modal-open #tv-chart-pane iframe,
+body.confirm-modal-open #tv-chart-pane iframe {
+    visibility: hidden !important;
+    pointer-events: none !important;
+}
+
+/* =====================================================================
+ * Row 2: Compact Trading Controls Toolbar (~38px)
+ * ===================================================================== */
+.trading-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 10px;
+    min-height: 38px;
+    padding: 5px 12px;
+    background: var(--toolbar-bg);
+    border-radius: 0 0 9px 9px;
+    flex-wrap: wrap;
+}
+
+.toolbar-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.toolbar-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+}
+
+.toolbar-pair-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+}
+
+.trading-toolbar #btn-mt5-guide-toolbar {
+    display: inline-flex;
+    align-items: center;
+    max-width: 215px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.trading-toolbar input[type="text"],
+.trading-toolbar select,
+.trading-toolbar button {
+    height: 28px;
+    padding: 0 9px;
+    font-size: 11.5px;
+}
+
+.trading-toolbar #platform-select {
+    font-weight: 800;
+    color: var(--yellow);
+    border-color: rgba(240, 185, 11, 0.55);
+    background: #0f172a;
+    max-width: 195px;
+}
+
+.trading-toolbar #symbol-input {
+    width: 118px;
+    padding: 0 8px;
+    font-weight: 700;
+}
+
+.toolbar-sep {
+    width: 1px;
+    height: 18px;
+    background: #252f44;
+    margin: 0 2px;
+    flex-shrink: 0;
+}
+
+.btn-reset-layout {
+    background: transparent;
+    color: #94a3b8;
+    border: 1px solid #2c364d;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 0 8px;
+    transition: color 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.btn-reset-layout:hover {
+    color: var(--yellow);
+    border-color: rgba(240, 185, 11, 0.55);
+    background: rgba(240, 185, 11, 0.08);
+    opacity: 1;
+}
+
+/* =====================================================================
+ * WALLET BAR COLLAPSE SUPPORT
+ * ===================================================================== */
+.wallet-bar {
+    margin-bottom: 8px;
+}
+
+.wallet-bar.is-hidden {
+    display: none !important;
+}
+
+/* =====================================================================
+ * RESIZABLE WORKSPACE LAYOUT & INTERACTIVE SPLITTERS
+ * ===================================================================== */
+body.is-resizing,
+body.is-resizing * {
+    user-select: none !important;
+    -webkit-user-select: none !important;
+}
+
+body.is-resizing iframe {
+    pointer-events: none !important;
+}
+
+body.is-resizing-h,
+body.is-resizing-h * {
+    cursor: col-resize !important;
+}
+
+body.is-resizing-v,
+body.is-resizing-v * {
+    cursor: row-resize !important;
+}
+
+.splitter {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--splitter-track);
+    touch-action: none;
+    outline: none;
+    transition: background-color 0.15s ease;
+}
+
+.splitter-grip {
+    display: block;
+    border-radius: 999px;
+    background: var(--splitter-grip);
+    transition: background-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease, width 0.15s ease, height 0.15s ease;
+}
+
+.splitter:hover,
+.splitter:focus-visible,
+.splitter.dragging {
+    background: rgba(59, 130, 246, 0.14);
+}
+
+.splitter:hover .splitter-grip,
+.splitter:focus-visible .splitter-grip,
+.splitter.dragging .splitter-grip {
+    background: var(--splitter-active);
+    box-shadow: 0 0 10px rgba(240, 185, 11, 0.55);
+}
+
+/* Horizontal Splitter (between #chart-card and #advisor-card) */
+.splitter-h {
+    width: 8px;
+    height: 100%;
+    cursor: col-resize;
+    border-radius: 4px;
+}
+
+.splitter-h .splitter-grip {
+    width: 3px;
+    height: 40px;
+}
+
+.splitter-h:hover .splitter-grip,
+.splitter-h:focus-visible .splitter-grip,
+.splitter-h.dragging .splitter-grip {
+    height: 64px;
+}
+
+/* Vertical Splitter (between .main-grid and .bottom-section) */
+.splitter-v {
+    width: 100%;
+    height: 10px;
+    margin: 1px 0;
+    cursor: row-resize;
+    border-radius: 5px;
+}
+
+.splitter-v .splitter-grip {
+    width: 52px;
+    height: 3px;
+}
+
+.splitter-v:hover .splitter-grip,
+.splitter-v:focus-visible .splitter-grip,
+.splitter-v.dragging .splitter-grip {
+    width: 84px;
+}
+
+/* Desktop 3-Track Resizable Main Grid (>= 1100px) */
+@media (min-width: 1100px) {
+    .main-grid {
+        display: grid;
+        grid-template-columns: minmax(440px, 1fr) 8px var(--right-panel-width, 390px);
+        gap: 0;
+        height: var(--main-panel-height, 580px);
+        margin-bottom: 0;
+        align-items: stretch;
+    }
+
+    .main-grid > .chart-card {
+        height: 100%;
+        min-height: 0;
+        overflow: hidden;
+    }
+
+    .main-grid > .chart-card .ticker-header,
+    .main-grid > .chart-card .chart-toolbar,
+    .main-grid > .chart-card .bot-plan-strip,
+    .main-grid > .chart-card .chart-footer-bar {
+        flex-shrink: 0;
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    .main-grid > .chart-card .chart-viewport {
+        flex: 1 1 0;
+        height: var(--chart-viewport-height, 395px);
+        min-height: 180px;
+    }
+
+    .main-grid > .advisor-card {
+        height: 100%;
+        min-height: 0;
+        overflow-y: auto;
+        overflow-x: hidden;
+        scrollbar-width: thin;
+        scrollbar-color: #2b354b transparent;
+    }
+
+    .main-grid > .advisor-card::-webkit-scrollbar {
+        width: 6px;
+    }
+
+    .main-grid > .advisor-card::-webkit-scrollbar-track {
+        background: transparent;
+    }
+
+    .main-grid > .advisor-card::-webkit-scrollbar-thumb {
+        background: #2b354b;
+        border-radius: 999px;
+    }
+
+    .main-grid > .advisor-card::-webkit-scrollbar-thumb:hover {
+        background: #3d4b6a;
+    }
+}
+
+/* Tablet & Narrow Viewports (< 1100px): Clean stacked layout, splitters hidden */
+@media (max-width: 1099px) {
+    .main-grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 10px;
+        height: auto;
+        margin-bottom: 10px;
+    }
+
+    #splitter-main-h,
+    #splitter-main-v {
+        display: none;
+    }
+
+    .main-grid > .chart-card,
+    .main-grid > .advisor-card {
+        height: auto;
+        overflow: visible;
+    }
+
+    .main-grid > .chart-card .chart-viewport {
+        height: 460px;
+        min-height: 360px;
+        flex: 0 0 auto;
+    }
+}
+
+/* Preserve Fullscreen Chart Geometry Above All Layout Vars */
+.chart-card.chart-fullscreen {
+    height: 100vh !important;
+    max-height: 100vh !important;
+    overflow: hidden !important;
+}
+
+.chart-card.chart-fullscreen .chart-viewport {
+    height: auto !important;
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+}
+
+/* =====================================================================
+ * DRAWER WIDTH RESIZING (#markets-wallet-drawer + #splitter-drawer)
+ * ===================================================================== */
+.markets-drawer {
+    width: min(var(--drawer-width, 440px), calc(100vw - 24px));
+}
+
+.splitter-drawer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 6px;
+    cursor: col-resize;
+    z-index: 25;
+}
+
+.splitter-drawer .splitter-grip {
+    width: 2px;
+    height: 44px;
+}
+
+.splitter-drawer:hover .splitter-grip,
+.splitter-drawer:focus-visible .splitter-grip,
+.splitter-drawer.dragging .splitter-grip {
+    width: 3px;
+    height: 70px;
+}
+
+/* =====================================================================
+ * AI QUANT ADVISOR TAB BUTTON ACCENT
+ * ===================================================================== */
+#btab-btn-advisor {
+    border-color: rgba(59, 130, 246, 0.35);
+    color: #bfdbfe;
+}
+
+#btab-btn-advisor:hover {
+    border-color: #60a5fa;
+    color: #fff;
+}
+
+#btab-btn-advisor.active {
+    background: rgba(240, 185, 11, 0.16);
+    color: var(--yellow);
+    border-color: var(--yellow);
+}
+
+#btab-btn-techdocs {
+    border-color: rgba(14, 203, 129, 0.35);
+    color: #a7f3d0;
+}
+
+#btab-btn-techdocs:hover {
+    border-color: var(--green);
+    color: #fff;
+}
+
+#btab-btn-techdocs.active {
+    background: rgba(240, 185, 11, 0.16);
+    color: var(--yellow);
+    border-color: var(--yellow);
+}
+
+/* Compact single-line Row 1 & Row 2 for 1280x800, 1366x768, 1440x900 & 1600px desktops (1181px .. 1650px) */
+@media (max-width: 1650px) {
+    .top-menubar {
+        justify-content: space-between;
+        flex-wrap: nowrap;
+        gap: 8px;
+        padding: 3px 8px;
+    }
+
+    .menubar-left {
+        gap: 2px;
+        min-width: 0;
+        flex-shrink: 1;
+        flex-wrap: nowrap;
+    }
+
+    .menubar-brand {
+        font-size: 10px;
+        letter-spacing: 0.1px;
+        padding-right: 5px;
+        gap: 4px;
+    }
+
+    .menubar-nav {
+        gap: 1px;
+        flex-wrap: nowrap;
+    }
+
+    .mbar-item {
+        height: 24px;
+        padding: 1px 5px;
+        font-size: 9.8px;
+        gap: 2px;
+    }
+
+    .mbar-grade-pill {
+        font-size: 8.8px;
+        padding: 1px 3px;
+    }
+
+    .menubar-right {
+        gap: 5px;
+        flex-shrink: 0;
+        flex-wrap: nowrap;
+    }
+
+    .menubar-right select,
+    .menubar-right button {
+        height: 23px;
+        padding: 1px 5px;
+        font-size: 9.3px;
+    }
+
+    .menubar-right #env-select {
+        max-width: 136px;
+        font-size: 9.3px;
+        padding: 1px 5px;
+    }
+
+    .menubar-right #btn-open-onboarding,
+    .menubar-right #btn-toggle-auto,
+    .menubar-right #btn-auto-config {
+        padding: 1px 5px;
+        font-size: 9.3px;
+    }
+
+    .menubar-right .badge {
+        height: 21px;
+        padding: 0 5px;
+        font-size: 8.8px;
+    }
+
+    .trading-toolbar {
+        justify-content: space-between;
+        flex-wrap: nowrap;
+        gap: 6px;
+        padding: 4px 8px;
+    }
+
+    .toolbar-left,
+    .toolbar-right {
+        gap: 4px;
+        flex-wrap: nowrap;
+    }
+
+    .trading-toolbar input[type="text"],
+    .trading-toolbar select,
+    .trading-toolbar button {
+        height: 26px;
+        padding: 0 6px;
+        font-size: 10.5px;
+        white-space: nowrap;
+    }
+
+    .trading-toolbar #platform-select {
+        max-width: 158px;
+    }
+
+    .trading-toolbar #symbol-input {
+        width: 96px;
+        padding: 0 6px;
+    }
+
+    .trading-toolbar #tf-select {
+        max-width: 118px;
+    }
+
+    .trading-toolbar #market-select {
+        max-width: 136px;
+    }
+
+    .trading-toolbar #lev-select {
+        max-width: 86px;
+    }
+
+    .trading-toolbar #btn-mt5-guide-toolbar {
+        padding: 0 6px;
+        font-size: 10px;
+        max-width: 176px;
+    }
+}
+
+/* Extra-compact calibration for 1280x800 & 1366x768 so gap between left & right stays > 60px even in MT5 mode */
+@media (max-width: 1400px) {
+    .menubar-brand {
+        font-size: 9.5px;
+        padding-right: 4px;
+    }
+
+    .mbar-item {
+        height: 23px;
+        padding: 1px 4px;
+        font-size: 9.2px;
+        gap: 2px;
+    }
+
+    .mbar-caret {
+        font-size: 8.5px;
+    }
+
+    .menubar-right {
+        gap: 4px;
+    }
+
+    .menubar-right select,
+    .menubar-right button {
+        padding: 1px 4px;
+        font-size: 8.9px;
+    }
+
+    .menubar-right #env-select {
+        max-width: 118px;
+        font-size: 8.9px;
+    }
+
+    .menubar-right .badge {
+        padding: 0 4px;
+        font-size: 8.5px;
+    }
+
+    .trading-toolbar input[type="text"],
+    .trading-toolbar select,
+    .trading-toolbar button {
+        height: 25px;
+        padding: 0 5px;
+        font-size: 9.6px;
+    }
+
+    .trading-toolbar #platform-select {
+        max-width: 132px;
+    }
+
+    .trading-toolbar #symbol-input {
+        width: 82px;
+    }
+
+    .trading-toolbar #tf-select {
+        max-width: 98px;
+    }
+
+    .trading-toolbar #market-select {
+        max-width: 114px;
+    }
+
+    .trading-toolbar #lev-select {
+        max-width: 74px;
+    }
+
+    .trading-toolbar #btn-mt5-guide-toolbar {
+        padding: 0 5px;
+        font-size: 9.2px;
+        max-width: 156px;
+    }
+}
+
+/* Allow graceful wrapping on smaller viewports (<= 1200px) to prevent horizontal overflow */
+@media (max-width: 1200px) {
+    .top-menubar,
+    .menubar-left,
+    .menubar-nav,
+    .menubar-right,
+    .trading-toolbar,
+    .toolbar-left,
+    .toolbar-right {
+        flex-wrap: wrap;
+    }
+}
+
+/* Responsive polish for compact screens */
+@media (max-width: 768px) {
+    .menubar-brand {
+        border-right: none;
+        padding-right: 0;
+    }
+
+    .toolbar-sep {
+        display: none;
+    }
+
+    .mbar-menu {
+        min-width: 260px;
+    }
+}
+
+/* =====================================================================
+ * AUTO BOT SETUP MODAL (#auto-bot-modal) & TP/SL EDITOR MODAL (#edit-tpsl-modal)
+ * ===================================================================== */
+#btn-auto-config {
+    border-color: rgba(240, 185, 11, 0.5);
+    color: var(--yellow);
+    background: rgba(240, 185, 11, 0.08);
+    font-weight: 700;
+}
+
+#btn-auto-config:hover {
+    border-color: var(--yellow);
+    background: rgba(240, 185, 11, 0.18);
+    color: #fff;
+}
+
+.modal-dialog.modal-dialog-wide {
+    max-width: 720px;
+    max-height: calc(100vh - 28px);
+    display: flex;
+    flex-direction: column;
+}
+
+.modal-dialog.modal-dialog-tpsl {
+    max-width: 540px;
+    max-height: calc(100vh - 28px);
+    display: flex;
+    flex-direction: column;
+}
+
+.modal-dialog-wide .modal-body,
+.modal-dialog-tpsl .modal-body {
+    overflow-y: auto;
+}
+
+.tmodal-section {
+    margin-bottom: 12px;
+}
+
+.tmodal-label-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+}
+
+.tmodal-sec-title {
+    font-size: 11.5px;
+    font-weight: 800;
+    color: var(--yellow);
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+}
+
+.tmodal-sec-hint {
+    font-size: 11px;
+    color: var(--muted);
+}
+
+.auto-preset-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.auto-preset-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    padding: 8px 10px;
+    border-radius: 7px;
+    background: #0f1522;
+    border: 1px solid #29344b;
+    color: #dbe3ef;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.auto-preset-btn:hover {
+    border-color: #60a5fa;
+    background: #161f33;
+}
+
+.auto-preset-btn.active {
+    border-color: var(--yellow);
+    background: rgba(240, 185, 11, 0.14);
+    box-shadow: 0 0 0 1px rgba(240, 185, 11, 0.25);
+}
+
+.preset-head {
+    font-size: 12px;
+    font-weight: 800;
+    color: var(--yellow);
+}
+
+.preset-sub {
+    font-size: 10.5px;
+    color: #94a3b8;
+    line-height: 1.3;
+}
+
+.tmodal-form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px;
+    margin-bottom: 12px;
+}
+
+.tmodal-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.tmodal-field.tmodal-span-2 {
+    grid-column: span 2;
+}
+
+.tmodal-field label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #cbd5e1;
+}
+
+.tmodal-field input[type="number"],
+.tmodal-field input[type="text"] {
+    width: 100%;
+    height: 32px;
+    padding: 0 10px;
+    font-size: 12.5px;
+    font-weight: 700;
+}
+
+.tmodal-inline-control {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.tmodal-inline-control input[type="number"] {
+    width: 72px;
+    flex-shrink: 0;
+}
+
+.tmodal-quick-pills {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+}
+
+.auto-risk-preview-box {
+    background: #0d1320;
+    border: 1px solid rgba(56, 189, 248, 0.4);
+    border-left: 4px solid #38bdf8;
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.auto-risk-preview-title {
+    font-size: 11.5px;
+    font-weight: 800;
+    color: #7dd3fc;
+    margin-bottom: 2px;
+}
+
+.auto-risk-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 11.5px;
+    padding-top: 4px;
+    border-top: 1px dashed #1e293b;
+}
+
+.auto-risk-k {
+    color: #94a3b8;
+    font-weight: 600;
+    flex-shrink: 0;
+}
+
+.auto-risk-v {
+    color: #f1f5f9;
+    text-align: right;
+    flex: 1 1 240px;
+}
+
+.tpsl-pos-summary {
+    background: #0e1422;
+    border: 1px solid #263147;
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+}
+
+.tpsl-pos-title-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+}
+
+.tpsl-pos-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    padding-top: 7px;
+    border-top: 1px dashed #222c40;
+}
+
+.tpsl-metric-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.tpsl-m-k {
+    font-size: 10.5px;
+    color: var(--muted);
+}
+
+.tpsl-m-v {
+    font-size: 12.5px;
+    font-weight: 800;
+    color: var(--text);
+}
+
+.tpsl-live-preview {
+    margin-top: 6px;
+    padding: 7px 10px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    background: #0d121d;
+    border: 1px solid #242f46;
+    color: #cbd5e1;
+}
+
+.tpsl-live-preview.is-profit {
+    background: rgba(14, 203, 129, 0.09);
+    border-color: rgba(14, 203, 129, 0.4);
+    color: #a7f3d0;
+}
+
+.tpsl-live-preview.is-loss,
+.tpsl-live-preview.is-warn {
+    background: rgba(240, 185, 11, 0.08);
+    border-color: rgba(240, 185, 11, 0.38);
+    color: #fde68a;
+}
+
+.tpsl-live-preview.is-error {
+    background: rgba(246, 70, 93, 0.12);
+    border-color: rgba(246, 70, 93, 0.55);
+    color: #fecdd3;
+    font-weight: 700;
+}
+
+@media (max-width: 640px) {
+    .auto-preset-grid,
+    .tmodal-form-grid,
+    .tpsl-pos-metrics,
+    .onb-env-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .tmodal-field.tmodal-span-2 {
+        grid-column: span 1;
+    }
+}
+
+/* =====================================================================
+ * DESKTOP APP ONBOARDING & DPAPI API KEY MANAGER (#onboarding-modal)
+ * ===================================================================== */
+#btn-open-onboarding {
+    border-color: rgba(56, 189, 248, 0.55);
+    color: #7dd3fc;
+    background: rgba(56, 189, 248, 0.1);
+    font-weight: 700;
+}
+
+#btn-open-onboarding:hover {
+    border-color: #38bdf8;
+    background: rgba(56, 189, 248, 0.22);
+    color: #fff;
+}
+
+.modal-dialog.modal-dialog-onboarding {
+    max-width: 760px;
+    max-height: calc(100vh - 24px);
+    display: flex;
+    flex-direction: column;
+}
+
+.modal-dialog-onboarding .modal-body {
+    overflow-y: auto;
+}
+
+.onb-env-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.onb-env-card {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 12px;
+    border-radius: 9px;
+    background: #0e1422;
+    border: 1.5px solid #263147;
+    cursor: pointer;
+    transition: border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.onb-env-card:hover {
+    border-color: #60a5fa;
+    background: #131b2e;
+}
+
+.onb-env-card.active {
+    border-color: var(--yellow);
+    background: rgba(240, 185, 11, 0.09);
+    box-shadow: 0 0 0 1px rgba(240, 185, 11, 0.28);
+}
+
+.onb-env-card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+}
+
+.onb-env-title {
+    font-size: 12.5px;
+    font-weight: 800;
+}
+
+.onb-env-desc {
+    margin: 0;
+    font-size: 11px;
+    color: #94a3b8;
+    line-height: 1.4;
+}
+
+.onb-env-status {
+    padding: 5px 8px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    background: #0b101b;
+    border: 1px solid #222c40;
+}
+
+.onb-env-status.is-ready {
+    color: #86efac;
+    border-color: rgba(14, 203, 129, 0.35);
+    background: rgba(14, 203, 129, 0.08);
+}
+
+.onb-env-status.is-missing {
+    color: #fde68a;
+    border-color: rgba(240, 185, 11, 0.35);
+    background: rgba(240, 185, 11, 0.08);
+}
+
+.onb-quick-btn {
+    width: 100%;
+    justify-content: center;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 6px 10px;
+    color: var(--yellow);
+    border-color: rgba(240, 185, 11, 0.45);
+}
+
+.onb-form-box {
+    background: #0d1320;
+    border: 1px solid #253147;
+    border-radius: 9px;
+    padding: 12px;
+}
+
+.onb-form-title {
+    font-size: 12.5px;
+    font-weight: 800;
+    color: var(--text);
+    margin-bottom: 8px;
+}
+
+.onb-saved-banner {
+    padding: 8px 10px;
+    border-radius: 7px;
+    font-size: 11.5px;
+    line-height: 1.45;
+    margin-bottom: 10px;
+    border: 1px solid #28354e;
+    background: #111829;
+    color: #cbd5e1;
+}
+
+.onb-saved-banner.is-configured {
+    border-color: rgba(56, 189, 248, 0.4);
+    background: rgba(56, 189, 248, 0.08);
+    color: #e0f2fe;
+}
+
+.onb-saved-banner.is-empty {
+    border-color: rgba(240, 185, 11, 0.4);
+    background: rgba(240, 185, 11, 0.08);
+    color: #fef3c7;
+}
+
+.onb-secret-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.onb-secret-row input {
+    flex: 1 1 auto;
+}
+
+.onb-verify-box {
+    margin-bottom: 10px;
+    padding: 8px 11px;
+    border-radius: 7px;
+    font-size: 12px;
+    line-height: 1.45;
+    border: 1px solid #2b3852;
+    background: #101726;
+    color: #e2e8f0;
+}
+
+.onb-verify-box.is-info {
+    border-color: rgba(56, 189, 248, 0.45);
+    background: rgba(56, 189, 248, 0.1);
+    color: #bae6fd;
+}
+
+.onb-verify-box.is-success {
+    border-color: rgba(14, 203, 129, 0.5);
+    background: rgba(14, 203, 129, 0.12);
+    color: #a7f3d0;
+}
+
+.onb-verify-box.is-error {
+    border-color: rgba(246, 70, 93, 0.55);
+    background: rgba(246, 70, 93, 0.13);
+    color: #fecdd3;
+}
+
+.onb-utility-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.onb-footer {
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.onb-startup-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    color: #cbd5e1;
+    cursor: pointer;
+    user-select: none;
+}
+
+/* Platform Tabs Pill Strip inside #onboarding-modal */
+.onb-platform-tabs {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 7px;
+}
+
+.onb-plat-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 34px;
+    padding: 0 10px;
+    border-radius: 8px;
+    font-size: 11.5px;
+    font-weight: 800;
+    color: #cbd5e1;
+    background: #0e1422;
+    border: 1.5px solid #263147;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.onb-plat-pill:hover {
+    border-color: #60a5fa;
+    background: #151e32;
+    color: #ffffff;
+}
+
+.onb-plat-pill.active {
+    border-color: var(--yellow);
+    background: rgba(240, 185, 11, 0.14);
+    color: var(--yellow);
+    box-shadow: 0 0 0 1px rgba(240, 185, 11, 0.25);
+}
+
+@media (max-width: 720px) {
+    .onb-platform-tabs {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+/* MT5 Diagnostics & 4-Step Setup Guide Box inside #onboarding-modal */
+.onb-mt5-guide-box {
+    display: block;
+    margin-bottom: 12px;
+}
+
+.onb-mt5-guide-box > * + * {
+    margin-top: 10px;
+}
+
+.onb-mt5-guide-box code {
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(15, 23, 42, 0.9);
+    border: 1px solid #2b3a55;
+    color: #93c5fd;
+    font-family: Consolas, 'Segoe UI', monospace;
+    font-size: 10.5px;
+}
+
+.onb-mt5-diag-panel {
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid rgba(56, 189, 248, 0.38);
+    border-left: 3.5px solid #38bdf8;
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.onb-mt5-sec-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 11.5px;
+    font-weight: 800;
+    color: #7dd3fc;
+    padding-bottom: 5px;
+    border-bottom: 1px dashed #24324b;
+}
+
+.onb-mt5-diag-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.onb-mt5-diag-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 11.5px;
+    line-height: 1.45;
+}
+
+.onb-mt5-diag-k {
+    color: #94a3b8;
+    font-weight: 600;
+    flex-shrink: 0;
+}
+
+.onb-mt5-diag-v {
+    color: #f1f5f9;
+    font-weight: 600;
+    text-align: right;
+    flex: 1 1 260px;
+}
+
+.onb-mt5-steps-panel {
+    background: #101726;
+    border: 1px solid #26334d;
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.onb-mt5-ways-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.onb-mt5-way-card {
+    background: #0b101b;
+    border: 1px solid #222e45;
+    border-radius: 7px;
+    padding: 9px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.onb-mt5-way-card.is-instant {
+    border-top: 2.5px solid var(--green);
+}
+
+.onb-mt5-way-card.is-broker {
+    border-top: 2.5px solid var(--yellow);
+}
+
+.onb-mt5-way-title {
+    font-size: 11.5px;
+    font-weight: 800;
+    color: #f8fafc;
+    line-height: 1.35;
+}
+
+.onb-mt5-way-card.is-instant .onb-mt5-way-title {
+    color: #86efac;
+}
+
+.onb-mt5-way-card.is-broker .onb-mt5-way-title {
+    color: var(--yellow);
+}
+
+.onb-mt5-way-p {
+    margin: 0;
+    font-size: 11px;
+    line-height: 1.5;
+    color: #cbd5e1;
+}
+
+.onb-mt5-step-list {
+    margin: 0;
+    padding-left: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 11px;
+    line-height: 1.48;
+    color: #dbe4f0;
+}
+
+.onb-mt5-step-list li strong {
+    color: var(--yellow);
+}
+
+@media (max-width: 720px) {
+    .onb-mt5-ways-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

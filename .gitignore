@@ -1,0 +1,55 @@
+# ==============================================================================
+# Secrets, Credentials & Runtime Trading State (NEVER COMMIT)
+# ==============================================================================
+.env
+.env.*
+!.env.example
+**/credentials_vault.json
+**/bot_state*.json
+**/bot_session_meta.json
+**/settings.json
+**/*.log
+**/chrome_app_profile/
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+
+# ==============================================================================
+# Android / Gradle / Kotlin Build Artifacts
+# ==============================================================================
+android-app/local.properties
+local.properties
+android-app/.gradle/
+.gradle/
+android-app/.kotlin/
+.kotlin/
+android-app/.idea/
+.idea/
+android-app/build/
+android-app/app/build/
+**/build/
+*.iml
+.externalNativeBuild/
+.cxx/
+captures/
+
+# ==============================================================================
+# Python / Docker / Local IDE
+# ==============================================================================
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.vscode/
+*.exe
+*.bak
+*.tmp
+*.orig
+*~
+.DS_Store
+Thumbs.db

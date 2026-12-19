@@ -1,0 +1,35 @@
+[Unit]
+Description=Quant Trading Bot 24/7 Headless Server (Binance / Bybit / OKX / Bitget)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Đổi sang user Linux không phải root của VPS (VD: ubuntu trên Oracle Cloud Free Tier)
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/quant-bot
+
+# Chứa QUANT_SERVER_TOKEN, QUANT_HOST=0.0.0.0, QUANT_PORT=8080 (chmod 600 /opt/quant-bot/.env)
+EnvironmentFile=-/opt/quant-bot/.env
+Environment=PYTHONUNBUFFERED=1
+Environment=QUANT_HOST=0.0.0.0
+Environment=QUANT_PORT=8080
+
+ExecStart=/opt/quant-bot/.venv/bin/python /opt/quant-bot/server_headless.py
+
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=20
+
+# Tăng cường bảo mật tiến trình trên Linux VPS (khuyến nghị vùng Singapore / Tokyo tránh Binance HTTP 451)
+NoNewPrivileges=true
+PrivateTmp=true
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=quant-bot
+
+[Install]
+WantedBy=multi-user.target
