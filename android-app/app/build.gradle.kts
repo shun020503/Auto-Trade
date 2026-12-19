@@ -14,8 +14,8 @@ android {
         applicationId = "com.example.mybot"
         minSdk = 24
         targetSdk = 36
-        versionCode = 56
-        versionName = "5.5.0-guardian-mtf-liquidity-cloud"
+        versionCode = 57
+        versionName = "5.6.0-playbook-exness-guardian"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

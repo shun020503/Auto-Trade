@@ -60,7 +60,6 @@ object AuditedIctAnalyzer {
 
     private data class SweepInfo(
         val detected: Boolean,
-        val sweptLevel: Double,
         val wickExtreme: Double
     )
 
@@ -861,7 +860,7 @@ object AuditedIctAnalyzer {
 
     private fun detectSslSweep(lows: DoubleArray, currentPrice: Double): SweepInfo {
         val n = lows.size
-        if (n < 4) return SweepInfo(false, 0.0, 0.0)
+        if (n < 4) return SweepInfo(false, 0.0)
         val scanStart = max(2, n - 8)
         for (j in (n - 1) downTo scanStart) {
             val priorStart = max(0, j - 15)
@@ -871,15 +870,15 @@ object AuditedIctAnalyzer {
                 if (lows[k].isFinite() && lows[k] < priorLow) priorLow = lows[k]
             }
             if (priorLow.isFinite() && lows[j] < priorLow && currentPrice > priorLow) {
-                return SweepInfo(true, priorLow, lows[j])
+                return SweepInfo(true, lows[j])
             }
         }
-        return SweepInfo(false, 0.0, 0.0)
+        return SweepInfo(false, 0.0)
     }
 
     private fun detectBslSweep(highs: DoubleArray, currentPrice: Double): SweepInfo {
         val n = highs.size
-        if (n < 4) return SweepInfo(false, 0.0, 0.0)
+        if (n < 4) return SweepInfo(false, 0.0)
         val scanStart = max(2, n - 8)
         for (j in (n - 1) downTo scanStart) {
             val priorStart = max(0, j - 15)
@@ -889,10 +888,10 @@ object AuditedIctAnalyzer {
                 if (highs[k].isFinite() && highs[k] > priorHigh) priorHigh = highs[k]
             }
             if (priorHigh.isFinite() && highs[j] > priorHigh && currentPrice < priorHigh) {
-                return SweepInfo(true, priorHigh, highs[j])
+                return SweepInfo(true, highs[j])
             }
         }
-        return SweepInfo(false, 0.0, 0.0)
+        return SweepInfo(false, 0.0)
     }
 
     private fun detectMss(

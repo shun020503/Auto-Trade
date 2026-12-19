@@ -4,7 +4,22 @@ All notable releases are preserved chronologically via Git commits, annotated ta
 
 ## Releases
 
-### `v5.5.0` — 3-Tier 24/7 Guardian/Cloud, MTF Top-Down, Hard Liquidity Filter & Exness Live API *(Latest)*
+### `v5.6.0` — Android 15/16 Hardened Guardian, Exness-Only MT5 Chart, Binance Pure-Crypto Liquidity, All-5-Platform Manual Timeframe SL/TP & Playbook Discipline *(Latest)*
+- **Tag:** `v5.6.0`
+- **APK:** [`releases/apk/QuantTerminalPro-v5.6-debug.apk`](releases/apk/QuantTerminalPro-v5.6-debug.apk) (`versionCode = 57`)
+- **Source:** `android-app/` (**165/165 unit tests PASS**, **0 Lint errors**) + `python-server/` (7/7 unit tests PASS)
+- **New Features (`feat:`):**
+  - Inline manual-order timeframe selector (`1m | 5m | 15m | 30m | 1h | 4h | 1d`) across **all 5 platforms** (Binance, MT5, Bybit, OKX, Bitget) with timeframe-calibrated `TimeframePlanProfile` SL/TP suggestions and `entryTimeframe` persistence.
+  - `Mt5TimeConverter` converting MT5 EET/EEST Open Time (Summer UTC+3 `+4h` / Winter UTC+2 `+5h`) into Vietnam `UTC+7`, plus exact **PIP** conversion & display (Gold `1 price = 10 PIP`, FX majors, JPY crosses, Silver, US Indices) on Trade & Wallet cards.
+  - `PlaybookPriceActionAnalyzer` (closed-bar anti-repaint): MA 7/34/89 confirmation + MA 200 dynamic S&R anchor (H1+), Hard vs Soft S&R (`Cản cứng`), Dinosaur Volume (`>= 2.0x`), Fake Break Bull/Bear Trap detection, completed W/M/Flag/Broadening (Loa) patterns, unfilled 2-candle Gaps (auto-erased when filled), Sideway (TR) vs Breakout phase, and M1 early-watch guard.
+  - `TradingDisciplineGuard` & AutoBot Discipline UI: UTC+7 Daily/Weekly/Monthly PnL tracker, configurable Daily Profit Target & Daily Max Loss caps, automatic cooling-off pause after 3 consecutive losses (30m) or 4 consecutive wins (15m), live Exness spread spike guard (`> 35% ATR`), and Fake Break / Loa / M1 / negative-DCA safeguards.
+- **Fixes & Refactoring (`refactor:`):**
+  - Hardened `BotGuardianService` for Android 15/16 (`targetSdk = 36`): `onTimeout()` handler (prevents `RemoteServiceException` on 6h `dataSync` quota), independent 4-minute Heartbeat Watchdog (`GuardianWatchdogPolicy`) renewing `WakeLock`/`WifiLock` and reconnecting stale feeds (`>= 45s`), `ConnectivityManager.NetworkCallback` Wi-Fi ↔ 4G/5G handoff recovery, `BootGuardianReceiver`, and non-exported `GuardianRecoveryAlarmReceiver`.
+  - Removed TradingView completely from MT5 (`TradeFragment` & `FullscreenChartDialog` render exclusively from Exness MT5 API with live Bid/Ask/Spread overlays; Binance/Bybit/OKX/Bitget keep dual-mode TradingView intact).
+  - Blocked all stocks, TradFi equities, indices, commodities & leveraged tokens on Binance (`MarketCapRanker.isNonCryptoStockOrIndex` + dynamic `/fapi/v1/exchangeInfo` filtering with mode-isolated `inactiveSymbolsByMode` preventing Futures→Spot bleed) and enforced 24h liquidity-descending sort.
+  - Fixed stuck SL/TP values when switching timeframes on the same symbol in manual order entry, fixed 5-bar swing pivot false positives on flat bars next to spikes, and deleted 4 unused `res/anim/slide_*.xml` resources & dead field `sweptLevel`.
+
+### `v5.5.0` — 3-Tier 24/7 Guardian/Cloud, MTF Top-Down, Hard Liquidity Filter & Exness Live API
 - **APK:** [`releases/apk/QuantTerminalPro-v5.5-debug.apk`](releases/apk/QuantTerminalPro-v5.5-debug.apk) (`versionCode = 56`)
 - **Source:** `android-app/` (144/144 unit tests PASS, 0 Lint errors) + `python-server/` (7/7 unit tests PASS)
 - **Highlights:**

@@ -136,6 +136,7 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         container.isUiInForeground = true
+        BotGuardianService.cancelRecoveryAlertNotification(this)
         if (!isShowingOnboarding) {
             container.marketRepository.startRealtimeLoops()
             maybeRequestNotificationPermissionForGuardian()

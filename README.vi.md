@@ -21,21 +21,21 @@ Hệ thống tích hợp **Bộ chấm điểm hợp lưu 8 Lớp + Smart Money 
 
 ---
 
-## Tính Năng Nổi Bật (v5.5.0)
+## Tính Năng Nổi Bật (v5.6.0)
 
-### 1. Kiến Trúc Bảo Vệ & Chạy Nền 24/7 (3 Tầng)
+### 1. Kiến Trúc Bảo Vệ & Chạy Nền 24/7 Chuẩn Android 15/16 (3 Tầng)
 - **Tầng 1 — Lệnh bảo vệ cứng trên máy chủ sàn:** Tự động đặt, cập nhật và hủy đồng thời **cả `STOP_MARKET` (SL) và `TAKE_PROFIT_MARKET` (TP)** (`closePosition=true`, `workingType=MARK_PRICE`, `priceProtect=true`) trên Binance Futures, cùng `TRADE_ACTION_SLTP` trực tiếp lên máy chủ Exness MT5.
-- **Tầng 2 — Android Foreground Service (`BotGuardianService`):** Tự động giữ WebSocket giá, cắt SL/TP, Auto-BE và Trailing SL chạy liên tục khi bạn khóa màn hình hoặc ẩn app, hiển thị thanh thông báo trạng thái trực tiếp kèm phím tắt tắt tối ưu pin trong Cài Đặt.
+- **Tầng 2 — Android Foreground Service Gia Cố API 35/36 (`BotGuardianService`):** Override `onTimeout()` xử lý mượt giới hạn 6 giờ `dataSync` không crash kèm `GuardianRecoveryAlarmReceiver` nội bộ, chạy Heartbeat Watchdog 4 phút tự gia hạn `WakeLock`/`WifiLock` & tự nối lại WebSocket đóng băng (`>45s`), phục hồi mạng tức thì qua `ConnectivityManager.NetworkCallback` (Wi-Fi ↔ 4G/5G) và tự kích hoạt lại sau khởi động máy qua `BootGuardianReceiver`.
 - **Tầng 3 — Máy Chủ Cloud / VPS 24/7 (`python-server/`):** Bộ máy chủ Python đóng gói sẵn Docker / `systemd` / Cloudflare Tunnel có xác thực `QUANT_SERVER_TOKEN` — chạy **100% 24/7 ngay cả khi tắt hẳn app hoặc tắt nguồn điện thoại**.
 
-### 2. Phân Tích Đa Khung (MTF Top-Down) & Tự Chọn Khung Đánh Cho AutoBot
-- Cho phép thiết lập khung đánh riêng cho AutoBot: **`1m`, `3m`, `5m`, `15m`, `30m`, `1h`, `4h`, `1d`** hoặc `Theo Chart` (không còn cố định ở `4h`).
-- Tự động đối chiếu khung xu hướng lớn (**HTF**: `1m/3m → 15m+1h`, `5m/15m/30m → 1h+4h`, `1h → 4h+1d`, `4h → 1d`, `1d → 1w`) với bộ đệm TTL nhẹ RAM, chế độ **Đồng pha HTF** chặn vào ngược sóng lớn, tự rút ngắn cooldown còn 2 phút khi đánh Scalp (`1m/3m/5m`), và hiển thị **Ma Trận Đa Khung** ngay trong AI Advisor & Tab Giao Dịch.
+### 2. Đặt Lệnh Tay Chọn Khung SL/TP (5 Sàn), Đa Khung MTF & Chiến Lược Playbook
+- **Chọn Khung Thời Gian Trong Phiếu Đặt Lệnh Tay (Cả 5 Sàn):** Chọn trực tiếp `1m | 5m | 15m | 30m | 1h | 4h | 1d` ngay trong Phiếu Đặt Lệnh Nhanh để bot tự tính & điền tức thì Entry/SL/TP chuẩn theo từng khung (`TimeframePlanProfile`) và lưu `entryTimeframe` cho Trailing SL.
+- **Phân Tích Price Action Playbook & Quy Ước MT5:** Tích hợp `PlaybookPriceActionAnalyzer` đóng nến chống repaint (MA 7/34/89 + cản động MA 200 từ H1+, Cản cứng/mềm, Volume khủng long `>= 2.0x`, Bẫy Fake Break Bull/Bear Trap, Mẫu hình W/M/Cờ/Loa, Gap 2 nến chưa lấp, Sideway TR vs Breakout, cảnh báo khung M1 chỉ xem dấu hiệu sớm), `Mt5TimeConverter` quy đổi Open Time MT5 (UTC+3 mùa hè `+4h` / UTC+2 mùa đông `+5h` → giờ VN UTC+7) và hiển thị **PIP** chuẩn Vàng (1 giá = 10 PIP), Forex, JPY, Chỉ số.
 
-### 3. Lõi Phân Tích 8 Lớp + ICT, Dòng Tiền Volume & Bộ Lọc Thanh Khoản Cứng
-- **5 Trụ Cột Trực Giao (100 điểm):** EMA 21/50/200, Supertrend(10, 3.0), ADX/±DI, RSI/StochRSI, MACD, VWAP/RVOL/Bollinger %B, ATR/Swing, và Smart Money ICT (Dealing Range, Premium/Discount, OTE 62%–79%, OB/FVG chưa lấp, Quét thanh khoản EQH/EQL, MSS, Killzone giờ New York).
-- **Phân tích Volume (Mua vs Bán), Dòng tiền & Thanh khoản:** Tách lực mua/bán chủ động từ dữ liệu Taker Buy thật của Binance (cả REST lẫn WebSocket live trường `"V"`), tính CMF(20), MFI(14), CVD/phân kỳ OBV, RVOL và phân tầng cảnh báo trượt giá (Slippage).
-- **Bộ lọc thanh khoản cứng:** Ưu tiên quét coin thanh khoản cao và chặn cứng coin rác/mỏng (`minVolume24hUsd` mặc định **\$20M** với chip chọn nhanh `\$10M / \$20M / \$50M / \$100M / Tắt` + lọc `RVOL < 0.45x`).
+### 3. Binance Thuần Crypto Thanh Khoản Lớn, Biểu Đồ Exness Cho MT5 & Kỷ Luật Vốn
+- **Binance Thuần Crypto & Ưu Tiên Thanh Khoản 24h:** Chặn sạch mã chứng khoán, cổ phiếu TradFi, chỉ số, hàng hóa & leveraged token (`TSLA`, `NVDA`, `PAXG`, `XAU`, `SPX`, `BTCDOM`, `DEFI`...) bằng bộ lọc 2 lớp tĩnh + động `/fapi/v1/exchangeInfo` tách riêng theo Futures/Spot, mặc định xếp theo Volume 24h giảm dần kèm sàn thanh khoản `\$20M`.
+- **Biểu Đồ MT5 Dùng Riêng API Exness:** Loại bỏ TradingView trên MT5 để vẽ trực tiếp từ nến & Bid/Ask/Spread thực của Exness MT5 Bridge; giữ nguyên biểu đồ TradingView chế độ kép cho Binance, Bybit, OKX, Bitget.
+- **Kỷ Luật Vốn & Tâm Lý (`TradingDisciplineGuard`):** Thống kê PnL Ngày/Tuần/Tháng theo giờ VN (`UTC+7`), tùy chọn Target lãi ngày % & Giới hạn lỗ ngày %, tự tạm nghỉ 30 phút sau chuỗi 3 lệnh thua / 15 phút sau chuỗi 4 lệnh thắng, chặn Spread Exness giãn rộng (`>35% ATR`), chặn DCA âm & bẫy Fake Break/Loa/M1.
 
 ### 4. Quản Trị Vốn, Giữ Lệnh Đa Phiên & Biểu Đồ Chế Độ Kép
 - **Cấp Hạn Mức Vốn Cho Bot (`\$100 / \$10,000`) & Đặt Vốn Demo Tùy Chỉnh (`>= \$10`):** Giới hạn tổng vốn bot được phép chia lệnh và quản trị rủi ro Dual-Cap độc lập với tổng số dư ví.
@@ -59,7 +59,7 @@ Auto-Trade/
 │       ├── main/java/com/example/mybot/
 │       │   ├── core/                      # Contracts, DI, Keystore Vault, BotStateStore, Foreground Service, Cloud Client
 │       │   └── feature/                   # Các tính năng cô lập hoàn toàn (analysis, exchange, autobot, trade, advisor, wallet, markets, settings, techdocs, logs)
-│       └── test/                          # 144 bài unit & integration test offline (gồm CleanArchitectureBoundaryTest)
+│       └── test/                          # 165 bài unit & integration test offline (gồm CleanArchitectureBoundaryTest)
 ├── python-server/                         # Máy chủ Python 24/7 Cloud/VPS & Exness MT5 Live Bridge
 │   ├── server_headless.py                 # Entrypoint chạy nền 24/7 không mở trình duyệt
 │   ├── Dockerfile & docker-compose.yml    # Đóng gói chạy Docker 1 lệnh
@@ -67,7 +67,7 @@ Auto-Trade/
 │   ├── src/                               # Lõi phân tích định lượng, adapter Binance/CCXT/Exness MT5, HTTP API
 │   └── tests/                             # Bộ unittest kiểm chứng HTTP API & Exness MT5 Bridge
 └── releases/
-    └── apk/                               # Kho lưu trữ APK đã xác thực các phiên bản (v5.2, v5.3, v5.3.1, v5.5)
+    └── apk/                               # Kho lưu trữ APK đã xác thực các phiên bản (v5.2, v5.3, v5.3.1, v5.5, v5.6)
 ```
 
 ---
@@ -75,9 +75,9 @@ Auto-Trade/
 ## Hướng Dẫn Cài Đặt & Sử Dụng
 
 ### Cách 1 — Cài Trực Tiếp File APK Android
-Tải và cài đặt bản mới nhất tại [`releases/apk/QuantTerminalPro-v5.5-debug.apk`](releases/apk/QuantTerminalPro-v5.5-debug.apk).
+Tải và cài đặt bản mới nhất tại [`releases/apk/QuantTerminalPro-v5.6-debug.apk`](releases/apk/QuantTerminalPro-v5.6-debug.apk).
 
-Các bản APK cũ đã kiểm chứng được lưu đầy đủ trong [`releases/apk/`](releases/apk/) kèm Git tag (`v5.2.0`, `v5.3.0`, `v5.3.1`, `v5.5.0`) để quay lui bất cứ khi nào cần (xem [`CHANGELOG.md`](CHANGELOG.md)).
+Các bản APK cũ đã kiểm chứng được lưu đầy đủ trong [`releases/apk/`](releases/apk/) kèm Git tag (`v5.2.0`, `v5.3.0`, `v5.3.1`, `v5.5.0`, `v5.6.0`) để quay lui bất cứ khi nào cần (xem [`CHANGELOG.md`](CHANGELOG.md)).
 
 ### Cách 2 — Tự Build App Android Từ Mã Nguồn
 Yêu cầu: **JDK 17+** (hoặc JBR đi kèm Android Studio), **Android SDK API 36** (`minSdk = 24`).

@@ -21,21 +21,22 @@ It integrates an **8-Layer Quantitative Confluence Engine + Audited Smart Money 
 
 ---
 
-## Key Features (v5.5.0)
+## Key Features (v5.6.0)
 
-### 1. 3-Tier 24/7 Uninterrupted Trade Protection
+### 1. 3-Tier 24/7 Uninterrupted Trade Protection (Android 15/16 Hardened)
 - **Tier 1 — Exchange Server-Side Orders:** Automatically places, updates, and cancels both **`STOP_MARKET` (SL)** and **`TAKE_PROFIT_MARKET` (TP)** (`closePosition=true`, `workingType=MARK_PRICE`, `priceProtect=true`) on Binance Futures, plus native `TRADE_ACTION_SLTP` on Exness MT5 live positions.
-- **Tier 2 — Android Foreground Service (`BotGuardianService`):** Keeps WebSocket price feeds, SL/TP checks, Auto-Breakeven, and Structural Trailing SL running continuously when the screen locks or the app is backgrounded, with a live status notification and battery-optimization whitelist shortcut.
+- **Tier 2 — Hardened Android Foreground Service (`BotGuardianService`, API 35/36 Ready):** Handles Android 15/16 6-hour `dataSync` quota via `onTimeout()` + private `GuardianRecoveryAlarmReceiver`, runs an independent 4-minute Heartbeat Watchdog (`WakeLock` + `WifiLock` + stale-feed auto-reconnect >45s), recovers half-open sockets on Wi-Fi ↔ 4G/5G handoffs via `ConnectivityManager.NetworkCallback`, and re-arms after reboot via `BootGuardianReceiver`.
 - **Tier 3 — 24/7 Python Cloud/VPS Server (`python-server/`):** Production Docker / `systemd` / Windows Cloudflare Tunnel server with `QUANT_SERVER_TOKEN` Bearer authentication so the engine keeps running 24/7 even when the phone is powered off.
 
-### 2. Multi-Timeframe (MTF) Top-Down & Selectable AutoBot Timeframe
-- Configure AutoBot independently on **`1m`, `3m`, `5m`, `15m`, `30m`, `1h`, `4h`, `1d`**, or `FOLLOW_CHART` (no longer locked to `4h`).
-- Automatic Top-Down HTF alignment (`1m/3m → 15m+1h`, `5m/15m/30m → 1h+4h`, `1h → 4h+1d`, `4h → 1d`, `1d → 1w`) with TTL-cached HTF candles, strict counter-trend blocking (`STRICT_HTF_ALIGN`), dynamic 2-minute scalp cooldowns, and a dedicated **MTF Matrix Card** in AI Advisor & Trade.
+### 2. All-5-Platform Manual Timeframe Selector, MTF Top-Down & Playbook Price Action
+- **Manual Order Timeframe Selector (All 5 Platforms):** Pick `1m | 5m | 15m | 30m | 1h | 4h | 1d` right inside the Order Ticket to dynamically recalculate timeframe-calibrated Entry/SL/TP (`TimeframePlanProfile`) and persist `entryTimeframe` for Trailing SL.
+- **Multi-Timeframe (MTF) Top-Down & Selectable AutoBot Timeframe:** Configure AutoBot independently on `1m..1d` or `FOLLOW_CHART` with automatic HTF alignment (`STRICT_HTF_ALIGN`) and dynamic 2-minute scalp cooldowns.
+- **Playbook Price Action & MT5 Conventions:** Closed-bar `PlaybookPriceActionAnalyzer` (MA 7/34/89 + MA 200 dynamic S&R on H1+, Hard vs Soft S&R, Dinosaur Volume `>= 2.0x`, Fake Break Bull/Bear Trap detection, W/M/Flag/Loa patterns, unfilled 2-candle Gaps, Sideway TR vs Breakout, M1 early-watch guard), `Mt5TimeConverter` (EET/EEST UTC+3/UTC+2 → Vietnam UTC+7), and exact **PIP** PnL/SL/TP readouts (Gold `1 price = 10 PIP`, FX majors, JPY crosses).
 
-### 3. Quantitative 8-Layer + ICT Engine, Volume Flow & Hard Liquidity Filter
-- **5-Pillar Orthogonal Scorer (100 pts):** EMA 21/50/200, Supertrend(10, 3.0), Wilder ADX/±DI, RSI/StochRSI, MACD, VWAP/RVOL/Bollinger %B, ATR/Swing, and Audited ICT (Dealing Range, Premium/Discount, OTE 62%–79%, unmitigated OB/FVG, EQH/EQL Liquidity Sweeps, MSS, NY Killzones).
-- **Volume Dominance, Money Flow & Liquidity Analyzer:** Real Binance Taker Buy orderflow (`takerBuyVolume` on both REST klines & live WebSocket `"V"` frames) + OHLCV mirror-symmetric decomposition, CMF(20), MFI(14), CVD slope/OBV divergence, RVOL, and slippage depth tiers.
-- **Hard Liquidity Filter:** Prioritizes high-liquidity pairs and blocks thin/illiquid altcoins (`minVolume24hUsd` default **\$20M** with quick chips `\$10M / \$20M / \$50M / \$100M / Off` + `minRvol = 0.45x`).
+### 3. Pure-Crypto High-Liquidity Binance, Exness-Only MT5 Chart & Capital Discipline
+- **Binance Pure-Crypto Liquidity Priority:** Excludes all stocks, TradFi equities, indices, commodities & leveraged tokens (`TSLA`, `NVDA`, `PAXG`, `XAU`, `SPX`, `BTCDOM`, `DEFI`, etc.) via static + `/fapi/v1/exchangeInfo` mode-isolated filtering, sorted by 24h volume descending with hard liquidity floor (`$20M`).
+- **Exness MT5 Live API Chart:** MetaTrader 5 renders exclusively from Exness MT5 API candles & live Bid/Ask/Spread overlays (no TradingView widget on MT5), while Binance, Bybit, OKX, and Bitget keep full Dual-Mode TradingView charts (`Bot Structure` ↔ `TV Web`).
+- **Trading Discipline Guard:** UTC+7 Daily/Weekly/Monthly PnL tracking, configurable Daily Profit Target & Daily Max Loss caps, automatic cooling-off pause after 3 consecutive losses (30 min) or 4 consecutive wins (15 min), live Exness spread-spike protection (`> 35% ATR`), and anti-negative-DCA / Fake Break / Loa / M1 safeguards.
 
 ### 4. Risk Management, Multi-Session Persistence & Charting
 - **Allocated Bot Capital Cap (`\$100 / \$10,000`) & Custom Demo Balance (`>= \$10`):** Cap total working capital across all open positions independently of full wallet equity, with live Dual-Cap Risk Sizing preview.
@@ -59,7 +60,7 @@ Auto-Trade/
 │       ├── main/java/com/example/mybot/
 │       │   ├── core/                      # Contracts, DI, Keystore Vault, BotStateStore, Foreground Service, Cloud Client
 │       │   └── feature/                   # Isolated feature modules (analysis, exchange, autobot, trade, advisor, wallet, markets, settings, techdocs, logs)
-│       └── test/                          # 144 offline unit & integration tests (incl. CleanArchitectureBoundaryTest)
+│       └── test/                          # 165 offline unit & integration tests (incl. CleanArchitectureBoundaryTest)
 ├── python-server/                         # 24/7 Cloud/VPS Python Server & Exness MT5 Live Bridge
 │   ├── server_headless.py                 # 24/7 headless runner (SIGINT/SIGTERM safe)
 │   ├── Dockerfile & docker-compose.yml    # One-command container deployment
@@ -67,7 +68,7 @@ Auto-Trade/
 │   ├── src/                               # Quantitative engine, Binance/CCXT/Exness MT5 adapters, HTTP API
 │   └── tests/                             # Automated Python HTTP & MT5 bridge unit tests
 └── releases/
-    └── apk/                               # Archived verified APKs (v5.2, v5.3, v5.3.1, v5.5)
+    └── apk/                               # Archived verified APKs (v5.2, v5.3, v5.3.1, v5.5, v5.6)
 ```
 
 ---
@@ -75,9 +76,9 @@ Auto-Trade/
 ## Quick Start
 
 ### Option 1 — Install Prebuilt Android APK
-Download and install the latest verified APK from [`releases/apk/QuantTerminalPro-v5.5-debug.apk`](releases/apk/QuantTerminalPro-v5.5-debug.apk).
+Download and install the latest verified APK from [`releases/apk/QuantTerminalPro-v5.6-debug.apk`](releases/apk/QuantTerminalPro-v5.6-debug.apk).
 
-Older verified builds are archived in [`releases/apk/`](releases/apk/) and tagged in Git (`v5.2.0`, `v5.3.0`, `v5.3.1`, `v5.5.0`) for instant rollback. See [`CHANGELOG.md`](CHANGELOG.md).
+Older verified builds are archived in [`releases/apk/`](releases/apk/) and tagged in Git (`v5.2.0`, `v5.3.0`, `v5.3.1`, `v5.5.0`, `v5.6.0`) for instant rollback. See [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Option 2 — Build Android App from Source (Android Studio / Gradle)
 Requirements: **JDK 17+** (or Android Studio bundled JBR), **Android SDK API 36** (`minSdk = 24`).
