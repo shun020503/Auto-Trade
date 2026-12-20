@@ -2,6 +2,7 @@ package com.example.mybot.core.contracts
 
 import java.security.MessageDigest
 import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Pure-Kotlin Single Source of Truth (SSOT) domain entities & value objects shared across
@@ -477,7 +478,8 @@ data class TradeRecommendation(
     val volumeFlow: VolumeFlowAnalysis = VolumeFlowAnalysis(),
     val mtf: MultiTimeframeAnalysis = MultiTimeframeAnalysis(),
     val playbook: PlaybookAnalysis = PlaybookAnalysis(),
-    val reasons: List<String> = emptyList()
+    val reasons: List<String> = emptyList(),
+    val generatedAtMs: Long = 0L
 )
 
 data class AdvisorNarrative(
@@ -491,6 +493,18 @@ data class AdvisorNarrative(
     val tp3Body: String,
     val manageTag: String,
     val manageBody: String
+)
+
+data class PositionRrMetrics(
+    val hasValidRr: Boolean = false,
+    val hasRiskUnit: Boolean = false,
+    val targetRr: Double = 0.0,
+    val currentR: Double = 0.0,
+    val lockedR: Double = 0.0,
+    val isRiskLocked: Boolean = false,
+    val riskUsd: Double = 0.0,
+    val rewardUsd: Double = 0.0,
+    val lockedProfitUsd: Double = 0.0
 )
 
 data class PositionItem(
@@ -536,6 +550,114 @@ data class PositionItem(
     fun roePct(livePrice: Double = markPrice): Double {
         if (marginUsed <= 0.0) return 0.0
         return (unrealizedPnl(livePrice) / marginUsed) * 100.0
+    }
+
+    fun computeRrMetrics(livePrice: Double = markPrice): PositionRrMetrics {
+        if (!entryPrice.isFinite() || entryPrice <= 0.0) {
+            return PositionRrMetrics(hasValidRr = false, hasRiskUnit = false)
+        }
+        val safeContract = if (contractSize.isFinite() && contractSize > 0.0) contractSize else 1.0
+        val baseVpp = if (valuePerPoint.isFinite() && valuePerPoint > 0.0) {
+            valuePerPoint
+        } else {
+            safeContract.coerceAtLeast(1.0)
+        }
+        val isUsdBaseLot = isLotUnit && symbol.trim().uppercase(Locale.US).startsWith("USD/")
+        fun vppAt(levelPrice: Double): Double =
+            if (isUsdBaseLot && levelPrice.isFinite() && levelPrice > 0.0) {
+                safeContract / levelPrice
+            } else {
+                baseVpp
+            }
+
+        val safeAmt = if (amount.isFinite() && amount > 0.0) amount else 0.0
+        val p = if (livePrice.isFinite() && livePrice > 0.0) livePrice else entryPrice
+
+        val riskAnchorSl = when (side) {
+            TradeSide.LONG -> when {
+                initialStopLoss.isFinite() && initialStopLoss > 0.0 && initialStopLoss < entryPrice -> initialStopLoss
+                stopLoss.isFinite() && stopLoss > 0.0 && stopLoss < entryPrice -> stopLoss
+                else -> 0.0
+            }
+            TradeSide.SHORT -> when {
+                initialStopLoss.isFinite() && initialStopLoss > entryPrice -> initialStopLoss
+                stopLoss.isFinite() && stopLoss > entryPrice -> stopLoss
+                else -> 0.0
+            }
+        }
+        val riskDist = if (riskAnchorSl.isFinite() && riskAnchorSl > 0.0) abs(entryPrice - riskAnchorSl) else 0.0
+        val hasRiskUnit = riskDist.isFinite() && riskDist > 1e-12
+
+        val currentR = if (hasRiskUnit) {
+            val signedMove = if (side == TradeSide.LONG) (p - entryPrice) else (entryPrice - p)
+            val raw = signedMove / riskDist
+            if (raw.isFinite()) raw else 0.0
+        } else {
+            0.0
+        }
+
+        val rewardDist = when (side) {
+            TradeSide.LONG -> if (takeProfit.isFinite() && takeProfit > entryPrice) (takeProfit - entryPrice) else 0.0
+            TradeSide.SHORT -> if (takeProfit.isFinite() && takeProfit > 0.0 && takeProfit < entryPrice) (entryPrice - takeProfit) else 0.0
+        }
+        val rawRewardUsd = if (rewardDist > 0.0) rewardDist * safeAmt * vppAt(takeProfit) else 0.0
+        val rewardUsd = if (rawRewardUsd.isFinite() && rawRewardUsd >= 0.0) rawRewardUsd else 0.0
+
+        val rawTargetRr = if (hasRiskUnit && rewardDist > 0.0) rewardDist / riskDist else 0.0
+        val targetRr = if (rawTargetRr.isFinite() && rawTargetRr > 0.0) rawTargetRr else 0.0
+        val hasValidRr = hasRiskUnit && rewardDist > 0.0 && targetRr > 0.0 && targetRr.isFinite()
+
+        val longLocked = side == TradeSide.LONG &&
+            stopLoss.isFinite() &&
+            stopLoss > 0.0 &&
+            stopLoss >= entryPrice - 1e-12
+        val shortLocked = side == TradeSide.SHORT &&
+            stopLoss.isFinite() &&
+            stopLoss > 0.0 &&
+            stopLoss <= entryPrice + 1e-12
+
+        val isRiskLocked: Boolean
+        val lockedR: Double
+        val lockedProfitUsd: Double
+        val riskUsd: Double
+
+        if (longLocked || shortLocked) {
+            val lockedDist = if (side == TradeSide.LONG) {
+                (stopLoss - entryPrice).coerceAtLeast(0.0)
+            } else {
+                (entryPrice - stopLoss).coerceAtLeast(0.0)
+            }
+            val rawLockedR = if (hasRiskUnit) lockedDist / riskDist else 0.0
+            val rawLockedUsd = lockedDist * safeAmt * vppAt(stopLoss)
+            isRiskLocked = true
+            lockedR = if (rawLockedR.isFinite() && rawLockedR >= 0.0) rawLockedR else 0.0
+            lockedProfitUsd = if (rawLockedUsd.isFinite() && rawLockedUsd >= 0.0) rawLockedUsd else 0.0
+            riskUsd = 0.0
+        } else {
+            val activeRiskSl = when {
+                stopLoss.isFinite() && stopLoss > 0.0 -> stopLoss
+                hasRiskUnit -> riskAnchorSl
+                else -> 0.0
+            }
+            val currentRiskDist = if (activeRiskSl > 0.0) abs(entryPrice - activeRiskSl) else 0.0
+            val rawRiskUsd = if (currentRiskDist > 0.0) currentRiskDist * safeAmt * vppAt(activeRiskSl) else 0.0
+            isRiskLocked = false
+            lockedR = 0.0
+            lockedProfitUsd = 0.0
+            riskUsd = if (rawRiskUsd.isFinite() && rawRiskUsd >= 0.0) rawRiskUsd else 0.0
+        }
+
+        return PositionRrMetrics(
+            hasValidRr = hasValidRr,
+            hasRiskUnit = hasRiskUnit,
+            targetRr = targetRr,
+            currentR = currentR,
+            lockedR = lockedR,
+            isRiskLocked = isRiskLocked,
+            riskUsd = riskUsd,
+            rewardUsd = rewardUsd,
+            lockedProfitUsd = lockedProfitUsd
+        )
     }
 }
 
@@ -756,7 +878,7 @@ data class Mt5Diagnostics(
     val bridgeUrl: String = "",
     val liveFeedSource: String = "Live Gold/FX Price Engine + MT5 Demo (\$10k)",
     val errorCode: Int = -10003,
-    val diagnosisVi: String = "Android không chạy trực tiếp tiến trình Windows terminal64.exe (IPC -10003). Bạn có thể giao dịch ngay trên MT5 Demo Engine (\$10,000 USD) với giá Vàng/Forex thực, hoặc kết nối Bridge tới máy tính Windows đang chạy Quant Terminal MT5.",
+    val diagnosisVi: String = "Android không chạy trực tiếp tiến trình Windows terminal64.exe (IPC -10003). Bạn có thể giao dịch ngay trên MT5 Demo Engine (\$10,000 USD) với giá Vàng/Forex thực, hoặc kết nối Bridge tới máy tính Windows đang chạy ApexQuant MT5 Bridge.",
     val exnessLiveFeedActive: Boolean = false,
     val exnessSymbolSuffix: String = "m"
 )

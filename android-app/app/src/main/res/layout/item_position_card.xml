@@ -279,6 +279,81 @@
                         tools:text="91,520.00" />
                 </LinearLayout>
             </LinearLayout>
+
+            <!-- Dedicated High-Visibility Live R:R Strip -->
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:layout_marginTop="8dp"
+                android:layout_marginBottom="7dp"
+                android:background="@color/border_subtle" />
+
+            <LinearLayout
+                android:id="@+id/layoutPosRrRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tvPosRrRatio"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_pill_bull"
+                        android:ellipsize="end"
+                        android:fontFamily="monospace"
+                        android:maxLines="1"
+                        android:paddingStart="8dp"
+                        android:paddingTop="2dp"
+                        android:paddingEnd="8dp"
+                        android:paddingBottom="2dp"
+                        android:textColor="@color/bull_green"
+                        android:textSize="11sp"
+                        android:textStyle="bold"
+                        tools:text="R:R 1:2.40" />
+
+                    <View
+                        android:layout_width="0dp"
+                        android:layout_height="1dp"
+                        android:layout_weight="1" />
+
+                    <TextView
+                        android:id="@+id/tvPosCurrentR"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:background="@drawable/bg_pill_bull"
+                        android:ellipsize="end"
+                        android:fontFamily="monospace"
+                        android:maxLines="1"
+                        android:paddingStart="8dp"
+                        android:paddingTop="2dp"
+                        android:paddingEnd="8dp"
+                        android:paddingBottom="2dp"
+                        android:textColor="@color/bull_green"
+                        android:textSize="11sp"
+                        android:textStyle="bold"
+                        tools:text="+1.15R" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvPosRrDetail"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="5dp"
+                    android:ellipsize="end"
+                    android:fontFamily="monospace"
+                    android:lineSpacingMultiplier="1.15"
+                    android:maxLines="2"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="10.5sp"
+                    tools:text="Rủi ro -15.00 → Mục tiêu +36.00 USDT" />
+            </LinearLayout>
         </LinearLayout>
 
         <!-- Clean 2x2 Action Buttons Grid (Zero Clipping) -->

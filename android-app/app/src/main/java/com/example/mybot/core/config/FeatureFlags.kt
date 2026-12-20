@@ -18,6 +18,7 @@ enum class FeatureFlagKey {
     SETTINGS_ENABLED,
     TECH_DOCS_ENABLED,
     LOGS_ENABLED,
+    NOTIFICATIONS_ENABLED,
     TRADINGVIEW_WEBVIEW_ENABLED,
     ONBOARDING_ENABLED
 }
@@ -31,6 +32,7 @@ data class FeatureFlagConfig(
     val settingsEnabled: Boolean = true,
     val techDocsEnabled: Boolean = true,
     val logsEnabled: Boolean = true,
+    val notificationsEnabled: Boolean = true,
     val tradingViewWebViewEnabled: Boolean = true,
     val onboardingEnabled: Boolean = true
 ) {
@@ -43,6 +45,7 @@ data class FeatureFlagConfig(
         FeatureFlagKey.SETTINGS_ENABLED -> settingsEnabled
         FeatureFlagKey.TECH_DOCS_ENABLED -> techDocsEnabled
         FeatureFlagKey.LOGS_ENABLED -> logsEnabled
+        FeatureFlagKey.NOTIFICATIONS_ENABLED -> notificationsEnabled
         FeatureFlagKey.TRADINGVIEW_WEBVIEW_ENABLED -> tradingViewWebViewEnabled
         FeatureFlagKey.ONBOARDING_ENABLED -> onboardingEnabled
     }
@@ -56,6 +59,7 @@ data class FeatureFlagConfig(
         FeatureFlagKey.SETTINGS_ENABLED -> copy(settingsEnabled = enabled)
         FeatureFlagKey.TECH_DOCS_ENABLED -> copy(techDocsEnabled = enabled)
         FeatureFlagKey.LOGS_ENABLED -> copy(logsEnabled = enabled)
+        FeatureFlagKey.NOTIFICATIONS_ENABLED -> copy(notificationsEnabled = enabled)
         FeatureFlagKey.TRADINGVIEW_WEBVIEW_ENABLED -> copy(tradingViewWebViewEnabled = enabled)
         FeatureFlagKey.ONBOARDING_ENABLED -> copy(onboardingEnabled = enabled)
     }
@@ -74,13 +78,5 @@ class FeatureFlags(
 
     fun setFlag(key: FeatureFlagKey, enabled: Boolean) {
         _config.update { it.withOverride(key, enabled) }
-    }
-
-    fun updateConfig(newConfig: FeatureFlagConfig) {
-        _config.value = newConfig
-    }
-
-    fun resetDefaults() {
-        _config.value = FeatureFlagConfig()
     }
 }

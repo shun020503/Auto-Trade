@@ -30,6 +30,7 @@ import com.example.mybot.core.contracts.TradingPlatform
 import com.example.mybot.core.contracts.WalletAsset
 import com.example.mybot.core.contracts.WalletCategory
 import com.example.mybot.core.logging.AppLogger
+import com.example.mybot.core.notifications.TradeAlertEvent
 import com.example.mybot.core.storage.BotStateStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -98,7 +99,16 @@ class DefaultPortfolioRepository(
     var onWalletAssetsUpdated: (() -> Unit)? = null
 
     @Volatile
+    var onTradeAlert: ((TradeAlertEvent) -> Unit)? = null
+
+    @Volatile
     private var lastObservedModeKey: String = ""
+
+    @Volatile
+    private var lastReportedOpenCount: Int = -1
+
+    @Volatile
+    private var lastReportedBgCount: Int = -1
 
     private val exceptionHandler = createSafeExceptionHandler(logger, FEATURE, LAYER)
     private val slotLock = Any()
@@ -573,6 +583,23 @@ class DefaultPortfolioRepository(
         val unitStr = if (opened.isLotUnit) "Lot" else opened.symbol.substringBefore("/")
         val successMsg = "Đã mở ${opened.side.id} ${PriceFormatter.formatAmount(opened.amount, opened.isLotUnit)} $unitStr ${opened.symbol} @ ${PriceFormatter.formatSmartPrice(opened.entryPrice)}"
         logger.success(FEATURE, "TRADE", "$successMsg | $reason", context = mapOf("margin" to opened.marginUsed))
+        emitTradeAlert(
+            TradeAlertEvent.OrderOpened(
+                symbol = opened.symbol,
+                sideId = opened.side.id,
+                amountText = "${PriceFormatter.formatAmount(opened.amount, opened.isLotUnit)} $unitStr",
+                entryPrice = opened.entryPrice,
+                stopLoss = opened.stopLoss,
+                takeProfit = opened.takeProfit,
+                rrText = opened.computeRrMetrics()
+                    .takeIf { it.hasValidRr }
+                    ?.let { String.format(Locale.US, "1:%.2f", it.targetRr) }
+                    .orEmpty(),
+                sourceLabel = reason.ifBlank { "Đánh tay" },
+                scopeLabel = targetScope.shortLabel(),
+                eventId = opened.id
+            )
+        )
 
         if (isActiveAttached) {
             val prices = HashMap(latestMap).apply { put(normSym, entryPrice) }
@@ -671,6 +698,19 @@ class DefaultPortfolioRepository(
         }
         val msg = "Đã đóng ${closedPos.side.id} ${closedPos.symbol} @ ${PriceFormatter.formatSmartPrice(exitPrice)} | PnL: ${PriceFormatter.formatUsdt(historyItem.pnlUsd, signed = true)} ${closedPos.quoteCurrency}"
         logger.success(FEATURE, "CLOSE", "$msg ($reason)")
+        emitTradeAlert(
+            TradeAlertEvent.OrderClosed(
+                symbol = closedPos.symbol,
+                sideId = closedPos.side.id,
+                exitPrice = historyItem.exitPrice,
+                pnlUsd = historyItem.pnlUsd,
+                roePct = historyItem.roePct,
+                quoteCurrency = closedPos.quoteCurrency,
+                reason = historyItem.reason.ifBlank { reason },
+                scopeLabel = targetScope.shortLabel(),
+                eventId = closedPos.id
+            )
+        )
 
         if (activeScope == targetScope && isAttached && isScopeCurrentlyBoundToCredentials(targetScope)) {
             onSymbolClosed?.invoke(closedPos.symbol)
@@ -773,6 +813,21 @@ class DefaultPortfolioRepository(
                 }
                 rebuildBackgroundSummaries()
             }
+            for ((closedPos, historyItem) in closedPairs) {
+                emitTradeAlert(
+                    TradeAlertEvent.OrderClosed(
+                        symbol = closedPos.symbol,
+                        sideId = closedPos.side.id,
+                        exitPrice = historyItem.exitPrice,
+                        pnlUsd = historyItem.pnlUsd,
+                        roePct = historyItem.roePct,
+                        quoteCurrency = closedPos.quoteCurrency,
+                        reason = historyItem.reason.ifBlank { reason },
+                        scopeLabel = targetScope.shortLabel(),
+                        eventId = closedPos.id
+                    )
+                )
+            }
         }
 
         if (failedClosures.isNotEmpty()) {
@@ -813,6 +868,20 @@ class DefaultPortfolioRepository(
             publishActiveAndBackgroundState(prices)
             val updated = slot.engine.getPositionById(positionId)
             if (updated != null && updated.stopLoss > 0.0) {
+                if (abs(updated.stopLoss - previousSl) > 1e-12) {
+                    emitTradeAlert(
+                        TradeAlertEvent.StopLossMoved(
+                            symbol = updated.symbol,
+                            sideId = updated.side.id,
+                            oldStopLoss = previousSl,
+                            newStopLoss = updated.stopLoss,
+                            stageLabel = "Dời Hòa Vốn (BE)",
+                            impactSummary = "Đã dời SL về hòa vốn @ ${PriceFormatter.formatSmartPrice(updated.stopLoss)}",
+                            scopeLabel = slot.scope.shortLabel(),
+                            eventId = updated.id
+                        )
+                    )
+                }
                 syncExchangeStopLossAsync(slot, updated, previousStopLoss = previousSl, triggerTag = "MANUAL_BE")
                 if (slot.scope.platform.isMt5) {
                     syncMt5BridgeSlTpAsync(slot, updated, triggerTag = "MANUAL_BE")
@@ -845,6 +914,46 @@ class DefaultPortfolioRepository(
             val updated = slot.engine.getPositionById(positionId)
             if (updated != null) {
                 if (newSl.isFinite() && newSl > 0.0) {
+                    if (abs(updated.stopLoss - previousSl) > 1e-12) {
+                        val slDiff = if (updated.side == TradeSide.LONG) {
+                            updated.stopLoss - updated.entryPrice
+                        } else {
+                            updated.entryPrice - updated.stopLoss
+                        }
+                        val safeContract = if (updated.contractSize.isFinite() && updated.contractSize > 0.0) {
+                            updated.contractSize
+                        } else {
+                            1.0
+                        }
+                        val vpp = if (updated.isLotUnit &&
+                            updated.symbol.uppercase(Locale.US).startsWith("USD/") &&
+                            updated.stopLoss > 0.0
+                        ) {
+                            safeContract / updated.stopLoss
+                        } else if (updated.valuePerPoint.isFinite() && updated.valuePerPoint > 0.0) {
+                            updated.valuePerPoint
+                        } else {
+                            safeContract.coerceAtLeast(1.0)
+                        }
+                        val projectedPnl = slDiff * updated.amount * vpp
+                        val impact = if (projectedPnl >= 0.0) {
+                            "🔒 Khóa lãi dự kiến: ${PriceFormatter.formatUsdt(projectedPnl, signed = true)} ${updated.quoteCurrency}"
+                        } else {
+                            "🛡️ Rủi ro chạm SL dự kiến: ${PriceFormatter.formatUsdt(projectedPnl, signed = true)} ${updated.quoteCurrency}"
+                        }
+                        emitTradeAlert(
+                            TradeAlertEvent.StopLossMoved(
+                                symbol = updated.symbol,
+                                sideId = updated.side.id,
+                                oldStopLoss = previousSl,
+                                newStopLoss = updated.stopLoss,
+                                stageLabel = "Cập nhật SL thủ công",
+                                impactSummary = impact,
+                                scopeLabel = slot.scope.shortLabel(),
+                                eventId = updated.id
+                            )
+                        )
+                    }
                     syncExchangeStopLossAsync(slot, updated, previousStopLoss = previousSl, triggerTag = "EDIT_SL")
                 }
                 val tpChangedOrUnsynced = newTp.isFinite() && newTp > 0.0 &&
@@ -1239,6 +1348,18 @@ class DefaultPortfolioRepository(
                         messages.add(msg)
                         logger.success(FEATURE, "AUTO_BE", msg)
                         navigationBus.emit(AppNavCommand.ShowSnackbar(msg, isError = false))
+                        emitTradeAlert(
+                            TradeAlertEvent.StopLossMoved(
+                                symbol = ev.position.symbol,
+                                sideId = ev.position.side.id,
+                                oldStopLoss = ev.oldStopLoss,
+                                newStopLoss = ev.position.stopLoss,
+                                stageLabel = "Auto-BE Hòa Vốn",
+                                impactSummary = "Tự động bảo vệ hòa vốn khi giá chạm ${PriceFormatter.formatSmartPrice(ev.triggerPrice)}",
+                                scopeLabel = slot.scope.shortLabel(),
+                                eventId = ev.position.id
+                            )
+                        )
                         if (ev.position.stopLoss > 0.0) {
                             syncExchangeStopLossAsync(
                                 slot = slot,
@@ -1267,6 +1388,18 @@ class DefaultPortfolioRepository(
                         messages.add(msg)
                         logger.success(FEATURE, "TRAIL_SL", msg)
                         navigationBus.emit(AppNavCommand.ShowSnackbar(msg, isError = false))
+                        emitTradeAlert(
+                            TradeAlertEvent.StopLossMoved(
+                                symbol = ev.position.symbol,
+                                sideId = ev.position.side.id,
+                                oldStopLoss = ev.oldStopLoss,
+                                newStopLoss = ev.newStopLoss,
+                                stageLabel = ev.stageLabel.ifBlank { if (ev.isRiskReductionOnly) "Thu hẹp SL" else "Trailing SL" },
+                                impactSummary = impactText,
+                                scopeLabel = slot.scope.shortLabel(),
+                                eventId = ev.position.id
+                            )
+                        )
                         syncExchangeStopLossAsync(
                             slot = slot,
                             positionSnapshot = ev.position,
@@ -1292,9 +1425,30 @@ class DefaultPortfolioRepository(
 
                         val closedPos = ev.closedPosition
                         val exitPrice = ev.historyItem.exitPrice
+                        val closedAlert = TradeAlertEvent.OrderClosed(
+                            symbol = closedPos.symbol,
+                            sideId = closedPos.side.id,
+                            exitPrice = ev.historyItem.exitPrice,
+                            pnlUsd = ev.historyItem.pnlUsd,
+                            roePct = ev.historyItem.roePct,
+                            quoteCurrency = closedPos.quoteCurrency,
+                            reason = ev.historyItem.reason.ifBlank { ev.message },
+                            scopeLabel = slot.scope.shortLabel(),
+                            eventId = closedPos.id
+                        )
                         if (isExchangeBackedPosition(closedPos, slot.scope, strategy, creds)) {
-                            closeAndThenCancelExchangeStopAsync(slot, closedPos, exitPrice)
+                            val deferAlertUntilConfirmed = !slot.scope.env.isTestnet
+                            if (!deferAlertUntilConfirmed) {
+                                emitTradeAlert(closedAlert)
+                            }
+                            closeAndThenCancelExchangeStopAsync(
+                                slot = slot,
+                                closedPos = closedPos,
+                                exitPrice = exitPrice,
+                                deferredCloseAlert = if (deferAlertUntilConfirmed) closedAlert else null
+                            )
                         } else {
+                            emitTradeAlert(closedAlert)
                             cleanupAndCancelExchangeStopAsync(slot, closedPos)
                         }
                     }
@@ -1393,6 +1547,18 @@ class DefaultPortfolioRepository(
                     )
                 )
                 navigationBus.emit(AppNavCommand.ShowSnackbar(msg, isError = false))
+                emitTradeAlert(
+                    TradeAlertEvent.StopLossMoved(
+                        symbol = ev.position.symbol,
+                        sideId = ev.position.side.id,
+                        oldStopLoss = ev.oldStopLoss,
+                        newStopLoss = ev.newStopLoss,
+                        stageLabel = ev.stageLabel.ifBlank { if (ev.isRiskReductionOnly) "Thu hẹp SL" else "Trailing SL cấu trúc" },
+                        impactSummary = impactText,
+                        scopeLabel = slot.scope.shortLabel(),
+                        eventId = ev.position.id
+                    )
+                )
                 syncExchangeStopLossAsync(
                     slot = slot,
                     positionSnapshot = ev.position,
@@ -1868,7 +2034,8 @@ class DefaultPortfolioRepository(
     private fun closeAndThenCancelExchangeStopAsync(
         slot: SessionSlot,
         closedPos: PositionItem,
-        exitPrice: Double
+        exitPrice: Double,
+        deferredCloseAlert: TradeAlertEvent.OrderClosed? = null
     ) {
         val slotScope = slot.scope
         val key = stopSyncKey(closedPos.symbol, closedPos.side)
@@ -1921,6 +2088,10 @@ class DefaultPortfolioRepository(
                             )
                         }
                         return@withLock
+                    }
+
+                    if (deferredCloseAlert != null) {
+                        emitTradeAlert(deferredCloseAlert)
                     }
 
                     val stopOrderId = closedPos.exchangeStopOrderId
@@ -2208,7 +2379,6 @@ class DefaultPortfolioRepository(
         _positions.value = posSnapshot
         _history.value = histSnapshot
         _accountSummary.value = summary
-        onPositionsCountChanged?.invoke(posSnapshot.size)
         rebuildBackgroundSummaries()
     }
 
@@ -2249,6 +2419,33 @@ class DefaultPortfolioRepository(
                 .thenBy { it.accountId }
         )
         _backgroundSessions.value = summaries
+        notifyPositionsCountIfChanged(
+            openCount = _positions.value.size,
+            bgCount = summaries.sumOf { it.openPositionsCount }
+        )
+    }
+
+    private fun notifyPositionsCountIfChanged(openCount: Int, bgCount: Int) {
+        val changed = synchronized(slotLock) {
+            if (openCount == lastReportedOpenCount && bgCount == lastReportedBgCount) {
+                false
+            } else {
+                lastReportedOpenCount = openCount
+                lastReportedBgCount = bgCount
+                true
+            }
+        }
+        if (changed) {
+            onPositionsCountChanged?.invoke(openCount)
+        }
+    }
+
+    private fun emitTradeAlert(event: TradeAlertEvent) {
+        try {
+            onTradeAlert?.invoke(event)
+        } catch (t: Throwable) {
+            logger.w(FEATURE, "ALERT", "Lỗi phát sự kiện thông báo lệnh", throwable = t)
+        }
     }
 
     private fun persistSlotState(slot: SessionSlot) {

@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Pure white Material You monochrome silhouette (zero dark knockout fills) -->
+    <!-- Outer hex-diamond shield frame -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,23L79.5,36.5L79.5,67L54,83.5L28.5,67L28.5,36.5Z"
+        android:strokeWidth="1.8"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineJoin="round" />
+
+    <!-- Upper ApexQuant "A" crown above the breakout pulse gap -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M42.8,52.5L54,29.5L65.2,52.5L59.4,52.5L54,41.5L48.6,52.5Z" />
+
+    <!-- Lower "A" feet cleanly separated below the breakout pulse -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M35.5,67.5L39.6,59.0L46.0,59.0L42.3,67.5Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M62.0,59.0L68.4,59.0L72.5,67.5L65.7,67.5Z" />
+
+    <!-- 3 Ascending Bullish Candlestick Bars -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M46.9,66.2L49.5,66.2L49.5,71.2L46.9,71.2Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M52.7,62.8L55.3,62.8L55.3,72.0L52.7,72.0Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M58.5,59.5L61.1,59.5L61.1,70.0L58.5,70.0Z" />
+
+    <!-- Upward Breakout Pulse Vector & Arrowhead -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M36.5,57.5L47.5,51.0L53.5,54.5L70.5,41.2"
+        android:strokeWidth="2.7"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M66.2,39.8L74.0,38.4L71.7,45.8L69.5,42.0Z" />
+</vector>

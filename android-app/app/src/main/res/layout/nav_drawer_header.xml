@@ -16,15 +16,12 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <TextView
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:background="@drawable/bg_pill_gold"
-            android:gravity="center"
-            android:text="Q"
-            android:textColor="@color/binance_gold"
-            android:textSize="18sp"
-            android:textStyle="bold" />
+        <ImageView
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:contentDescription="ApexQuant"
+            android:scaleType="fitCenter"
+            android:src="@mipmap/ic_launcher_round" />
 
         <LinearLayout
             android:layout_width="0dp"
@@ -36,7 +33,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="QUANT TERMINAL PRO"
+                android:text="APEXQUANT PRO"
                 android:textColor="@color/binance_gold"
                 android:textSize="15sp"
                 android:textStyle="bold" />
@@ -44,7 +41,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="v3.4 • 8-Layer Quant &amp; Audited ICT"
+                android:text="v5.7 • Multi-Exchange Quant &amp; ICT"
                 android:textColor="@color/text_muted"
                 android:textSize="11sp" />
         </LinearLayout>

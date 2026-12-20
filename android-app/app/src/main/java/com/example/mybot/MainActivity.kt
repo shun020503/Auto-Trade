@@ -169,7 +169,9 @@ class MainActivity : AppCompatActivity() {
     private fun maybeRequestNotificationPermissionForGuardian() {
         if (notificationPermissionRequested) return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        if (!container.shouldKeepGuardianAlive()) return
+        val needsPermission = container.tradeNotificationController.preferences.value.masterEnabled ||
+            container.shouldKeepGuardianAlive()
+        if (!needsPermission) return
         val granted = ContextCompat.checkSelfPermission(
             this,
             Manifest.permission.POST_NOTIFICATIONS
@@ -757,6 +759,7 @@ class MainActivity : AppCompatActivity() {
             AppNavCommand.OpenAdvisor -> openBottomTabById(ID_ADVISOR)
             AppNavCommand.OpenWallet -> openBottomTabById(ID_WALLET)
             AppNavCommand.OpenAutoBot -> openBottomTabById(ID_AUTOBOT)
+            AppNavCommand.OpenNotifications -> openDrawerFeatureById(ID_NOTIFICATIONS)
             is AppNavCommand.OpenSettings -> {
                 val args = cmd.focusPlatform?.let { plat ->
                     Bundle().apply { putString(ARG_FOCUS_PLATFORM, plat.id) }
@@ -844,6 +847,7 @@ class MainActivity : AppCompatActivity() {
         private const val ID_AUTOBOT = "autobot"
         private const val ID_WALLET = "wallet"
         private const val ID_SETTINGS = "settings"
+        private const val ID_NOTIFICATIONS = "notifications"
 
         private const val TAG_ONBOARDING = "first_launch_onboarding"
         private const val ARG_FOCUS_PLATFORM = "focus_platform"

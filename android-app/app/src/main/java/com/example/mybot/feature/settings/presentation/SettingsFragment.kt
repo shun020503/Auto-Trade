@@ -18,6 +18,7 @@ import com.example.mybot.appContainer
 import com.example.mybot.core.common.CredentialSanitizer
 import com.example.mybot.core.common.PriceFormatter
 import com.example.mybot.core.contracts.AccountEnv
+import com.example.mybot.core.contracts.AppNavCommand
 import com.example.mybot.core.contracts.PlatformCredentials
 import com.example.mybot.core.contracts.RemoteCloudStatus
 import com.example.mybot.core.contracts.TradingPlatform
@@ -168,6 +169,9 @@ class SettingsFragment : Fragment() {
         binding.btnOpenBatterySettings.setOnClickListener {
             openBatteryOptimizationSettings()
         }
+        binding.btnOpenNotificationSettings.setOnClickListener {
+            requireContext().appContainer.navigationBus.emit(AppNavCommand.OpenNotifications)
+        }
         listOf(
             "m" to binding.chipExnessStdM,
             "c" to binding.chipExnessCentC,
@@ -220,7 +224,7 @@ class SettingsFragment : Fragment() {
                 )
                 UiExtensions.showQuantSnackbar(
                     binding.root,
-                    "Hãy mở Cài đặt Android → Ứng dụng → MyBot → Pin → Không hạn chế.",
+                    "Hãy mở Cài đặt Android → Ứng dụng → ApexQuant → Pin → Không hạn chế.",
                     isError = false
                 )
             }
@@ -456,12 +460,5 @@ class SettingsFragment : Fragment() {
 
     companion object {
         const val ARG_FOCUS_PLATFORM = "focus_platform"
-
-        fun newInstance(focusPlatform: TradingPlatform? = null): SettingsFragment =
-            SettingsFragment().apply {
-                if (focusPlatform != null) {
-                    arguments = Bundle().apply { putString(ARG_FOCUS_PLATFORM, focusPlatform.id) }
-                }
-            }
     }
 }

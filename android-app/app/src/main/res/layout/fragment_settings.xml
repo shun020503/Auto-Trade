@@ -683,6 +683,16 @@
                     android:text="🔋 Tắt Tối Ưu Pin (Tránh Android Ngắt Bot)"
                     android:textSize="11.5sp" />
 
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnOpenNotificationSettings"
+                    style="@style/QuantBtnOutline"
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp"
+                    android:layout_marginTop="8dp"
+                    android:minHeight="40dp"
+                    android:text="🔔 Cấu Hình Thông Báo Lệnh (Vào / Dời SL / Cắt)"
+                    android:textSize="11.5sp" />
+
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
@@ -704,7 +714,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:lineSpacingMultiplier="1.2"
-                    android:text="Kết nối máy chủ Quant Server trên Cloud/VPS để duy trì Auto Bot, Trailing SL và Exness MT5 liên tục ngay cả khi tắt hẳn ứng dụng hoặc điện thoại."
+                    android:text="Kết nối máy chủ ApexQuant Cloud trên Cloud/VPS để duy trì Auto Bot, Trailing SL và Exness MT5 liên tục ngay cả khi tắt hẳn ứng dụng hoặc điện thoại."
                     android:textColor="@color/text_muted"
                     android:textSize="11.5sp" />
 
@@ -859,7 +869,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:lineSpacingMultiplier="1.3"
-                    android:text="Bước 1: Mở MetaTrader 5 trên máy tính Windows, đăng nhập Broker và bật Algo Trading.\nBước 2: Chạy dịch vụ Quant Terminal PC Bridge trên cùng mạng Wi-Fi (cổng 8080).\nBước 3: Nhập địa chỉ http://&lt;PC-IP&gt;:8080 vào ô PC Bridge URL ở trên.\nBước 4: Nhấn '🔌 Kiểm Tra' rồi chọn '🚀 Lưu &amp; Kích Hoạt'."
+                    android:text="Bước 1: Mở MetaTrader 5 trên máy tính Windows, đăng nhập Broker và bật Algo Trading.\nBước 2: Chạy dịch vụ ApexQuant PC Bridge trên cùng mạng Wi-Fi (cổng 8080).\nBước 3: Nhập địa chỉ http://&lt;PC-IP&gt;:8080 vào ô PC Bridge URL ở trên.\nBước 4: Nhấn '🔌 Kiểm Tra' rồi chọn '🚀 Lưu &amp; Kích Hoạt'."
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp" />
 

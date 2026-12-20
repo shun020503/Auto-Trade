@@ -28,6 +28,8 @@ import com.example.mybot.core.logging.AppLogger
 import com.example.mybot.core.logging.DefaultAppLogger
 import com.example.mybot.core.network.HttpClientProvider
 import com.example.mybot.core.network.RemoteCloudEngineClient
+import com.example.mybot.core.notifications.TradeNotificationController
+import com.example.mybot.core.notifications.TradeNotificationModule
 import com.example.mybot.core.service.BotGuardianService
 import com.example.mybot.core.storage.BotStateStore
 import com.example.mybot.core.storage.CredentialVault
@@ -110,6 +112,8 @@ class AppContainer(
     val featureFlags: FeatureFlags = FeatureFlags(initialFlags)
     val navigationBus: AppNavigationBus = DefaultAppNavigationBus()
     val featureRegistry: FeatureRegistry = FeatureRegistry(featureFlags)
+    val tradeNotificationController: TradeNotificationController =
+        TradeNotificationModule.createController(appContext, logger)
     private val appContextRef: Context? = appContext?.applicationContext
 
     @Volatile
@@ -397,6 +401,9 @@ class AppContainer(
             marketRepoImpl.refreshTickerHeldBalances()
             marketRepoImpl.recalculateActiveAnalysisFromCache()
         }
+        portfolioRepoImpl.onTradeAlert = { ev ->
+            tradeNotificationController.onTradeEvent(ev)
+        }
 
         autoBotRepoImpl.onConfigUpdated = {
             marketRepoImpl.recalculateActiveAnalysisFromCache()
@@ -406,10 +413,6 @@ class AppContainer(
         autoBotRepoImpl.onEnabledTriggered = {
             syncGuardianServiceIfAndroid()
             applicationScope.launch(dispatchers.io + appExceptionHandler) {
-                val cached = marketRepoImpl.scannerResults.value
-                if (cached.isNotEmpty()) {
-                    autoBotRepoImpl.evaluateCycle(cached)
-                }
                 marketRepoImpl.scanMarket(walletOnly = false)
             }
         }

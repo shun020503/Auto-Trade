@@ -6,4 +6,5 @@
     <item name="nav_autobot" type="id" />
     <item name="nav_wallet" type="id" />
     <item name="drawer_settings" type="id" />
+    <item name="drawer_notifications" type="id" />
 </resources>
