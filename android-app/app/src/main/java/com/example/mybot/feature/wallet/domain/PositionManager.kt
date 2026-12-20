@@ -45,7 +45,6 @@ class PositionManager(
     private val idCounter = AtomicLong(0L)
     private val positions = mutableListOf<PositionItem>()
     private val history = mutableListOf<TradeHistoryItem>()
-    private val lastClosedBySymbol = HashMap<String, Long>()
     private val timestampFormatter = object : ThreadLocal<SimpleDateFormat>() {
         override fun initialValue(): SimpleDateFormat = SimpleDateFormat("dd/MM HH:mm:ss", Locale.US)
     }
@@ -85,7 +84,6 @@ class PositionManager(
         realizedPnlTotal = 0.0
         positions.clear()
         history.clear()
-        lastClosedBySymbol.clear()
     }
 
     override fun snapshotPositions(): List<PositionItem> = synchronized(lock) { positions.toList() }
@@ -94,10 +92,6 @@ class PositionManager(
 
     override fun getPositionById(positionId: String): PositionItem? = synchronized(lock) {
         positions.firstOrNull { it.id == positionId }
-    }
-
-    override fun getCooldownMap(): Map<String, Long> = synchronized(lock) {
-        HashMap(lastClosedBySymbol)
     }
 
     override fun availableBalance(): Double = synchronized(lock) {
@@ -535,7 +529,6 @@ class PositionManager(
         while (history.size > MAX_HISTORY_ITEMS) {
             history.removeAt(history.lastIndex)
         }
-        lastClosedBySymbol[pos.symbol.uppercase(Locale.US)] = nowMs
         AppResult.Success(pos to item)
     }
 

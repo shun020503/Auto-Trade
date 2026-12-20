@@ -98,7 +98,6 @@ interface PositionEnginePort {
     fun snapshotPositions(): List<PositionItem>
     fun snapshotHistory(): List<TradeHistoryItem>
     fun getPositionById(positionId: String): PositionItem?
-    fun getCooldownMap(): Map<String, Long>
     fun availableBalance(): Double
 
     /**

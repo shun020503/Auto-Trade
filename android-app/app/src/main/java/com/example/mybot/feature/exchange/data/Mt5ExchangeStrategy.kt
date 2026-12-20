@@ -655,7 +655,7 @@ class Mt5ExchangeStrategy(
                 bridgeUrl = bridgeUrl,
                 liveFeedSource = feedLabel,
                 errorCode = -10003,
-                diagnosisVi = "Android không chạy trực tiếp tiến trình Windows terminal64.exe (IPC -10003). Bạn có thể giao dịch ngay trên MT5 Demo Engine (\$10,000 USD) với giá Vàng/Forex thực, hoặc kết nối Bridge tới máy tính Windows đang chạy Quant Terminal MT5.",
+                diagnosisVi = "Android không chạy trực tiếp tiến trình Windows terminal64.exe (IPC -10003). Bạn có thể giao dịch ngay trên MT5 Demo Engine (\$10,000 USD) với giá Vàng/Forex thực, hoặc kết nối Bridge tới máy tính Windows đang chạy ApexQuant MT5 Bridge.",
                 exnessLiveFeedActive = false,
                 exnessSymbolSuffix = suffix
             )

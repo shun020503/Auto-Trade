@@ -177,7 +177,8 @@ class AutoTraderEngine(
         nowMs: Long = System.currentTimeMillis(),
         autoEnabled: Boolean = true,
         recentHistory: List<TradeHistoryItem> = emptyList(),
-        liveSpreadBySymbol: Map<String, Double> = emptyMap()
+        liveSpreadBySymbol: Map<String, Double> = emptyMap(),
+        livePricesBySymbol: Map<String, Double> = emptyMap()
     ): AutoEvaluationResult {
         if (scannerResults.isEmpty()) {
             return AutoEvaluationResult(
@@ -254,7 +255,13 @@ class AutoTraderEngine(
                 null
             }
 
-            val skipReason = when {
+            val livePrice: Double? = (
+                livePricesBySymbol[normSym]
+                    ?: livePricesBySymbol[rec.symbol]
+                    ?: livePricesBySymbol[rec.symbol.uppercase(Locale.US)]
+                )?.takeIf { it.isFinite() && it > 0.0 }
+
+            val preFreshnessSkip = when {
                 discipline.isPaused ->
                     discipline.pauseReasonVi
                 allowedSet.isNotEmpty() && normSym !in allowedSet ->
@@ -282,6 +289,9 @@ class AutoTraderEngine(
                     rec.playbook.chartPattern == "BROADENING_LOA" &&
                     !rec.playbook.patternCompleted ->
                     "Playbook Mẫu hình Loa (biên mở rộng) — đứng ngoài chờ break xác nhận"
+                config.enforcePlaybookGuards &&
+                    rec.playbook.isMidRangeChop ->
+                    "Playbook Sideway: Giá kẹt giữa biên tích lũy (Mid-Range Chop) — đứng ngoài"
                 enforceCryptoLiquidity &&
                     rec.volumeUsdt > 0.0 &&
                     config.minVolume24hUsd > 0.0 &&
@@ -316,21 +326,29 @@ class AutoTraderEngine(
                 else -> ""
             }
 
+            val skipReason = if (preFreshnessSkip.isNotEmpty()) {
+                preFreshnessSkip
+            } else {
+                val freshness = EntryFreshnessGuard.evaluateCandidateFreshness(rec, livePrice, nowMs)
+                if (!freshness.isFresh) freshness.reasonVi else ""
+            }
+
             var finalEligible = skipReason.isEmpty()
             var finalSkip = skipReason
 
             if (finalEligible && autoEnabled) {
                 if (orders.size >= slotsRemaining) {
+                    finalEligible = false
                     finalSkip = if (slotsRemaining == 0) {
-                        "Đã đủ tối đa ${config.maxPositions} lệnh đang mở"
+                        "Đủ ${openPositions.size}/${config.maxPositions} lệnh — Không xếp hàng chờ (quét kèo mới khi trống slot)"
                     } else {
-                        "Chờ lượt (đã chọn đủ slot trống)"
+                        "Đã chọn đủ slot trống — Không lưu hàng chờ"
                     }
                 } else if (capitalBudget.isCapped && remainingBalance <= 0.0) {
                     finalEligible = false
                     finalSkip = "Đã dùng hết vốn cấp cho Bot (${String.format(Locale.US, "%.2f", capitalBudget.allocatedCapUsd)} USD/USDT)"
                 } else {
-                    val entryPrice = rec.currentPrice
+                    val entryPrice = livePrice ?: rec.currentPrice
                     val limits = limitsProvider(normSym, entryPrice)
                     val (amount, marginReq) = computeDualCapAmount(
                         totalEquityUsd = effectiveEquity,
@@ -411,7 +429,7 @@ class AutoTraderEngine(
                 "AutoBot chọn mở ${orders.size} lệnh: $names"
             }
             slotsRemaining == 0 ->
-                "Đã đạt giới hạn ${openPositions.size}/${config.maxPositions} vị thế — Đang theo dõi SL/TP & Auto-BE"
+                "Đã đạt giới hạn ${openPositions.size}/${config.maxPositions} vị thế — Không xếp hàng chờ, sẽ quét kèo tươi khi trống slot"
             else -> {
                 val topReason = topCandidatesList.firstOrNull()?.let { "${it.symbol}: ${it.skipReason}" }
                     ?: "Không có kèo đạt ngưỡng"

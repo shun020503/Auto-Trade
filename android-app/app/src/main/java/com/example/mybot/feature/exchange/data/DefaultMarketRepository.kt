@@ -195,6 +195,9 @@ class DefaultMarketRepository(
     @Volatile
     private var lastAnyTickMs: Long = 0L
 
+    @Volatile
+    private var activeScanIsWalletOnly: Boolean = false
+
     private var fastLoopJob: Job? = null
     private var marketLoopJob: Job? = null
     private var scanJob: Job? = null
@@ -291,7 +294,7 @@ class DefaultMarketRepository(
         logger.i(
             FEATURE,
             "INIT",
-            "Khởi động Quant Terminal: ${platform.shortBadge} (${env.labelFor(platform)}) | AutoBot: TẮT (An toàn)",
+            "Khởi động ApexQuant: ${platform.shortBadge} (${env.labelFor(platform)}) | AutoBot: TẮT (An toàn)",
             context = mapOf("symbol" to activeSym, "timeframe" to _session.value.timeframe)
         )
     }
@@ -524,6 +527,7 @@ class DefaultMarketRepository(
         }
         if (scanContextChanged) {
             scanGeneration.incrementAndGet()
+            _scannerResults.value = emptyList()
         }
 
         val updated = current.copy(
@@ -560,23 +564,32 @@ class DefaultMarketRepository(
 
     override suspend fun scanMarket(walletOnly: Boolean): AppResult<List<TradeRecommendation>> =
         withContext(dispatchers.io) {
-            val scanGen = scanGeneration.get()
-            if (!scanMutex.tryLock()) {
-                // Another scan is already active; wait cleanly instead of spawning duplicate API load
+            var waitedForWalletScan = false
+            while (true) {
+                if (scanMutex.tryLock()) {
+                    break
+                }
+                val inFlightWasWalletOnly = activeScanIsWalletOnly
+                if (!walletOnly && inFlightWasWalletOnly && !waitedForWalletScan) {
+                    waitedForWalletScan = true
+                    scanMutex.withLock {
+                        logger.d(FEATURE, "SCANNER", "Waited for in-flight walletOnly scan before running full market scan")
+                    }
+                    continue
+                }
+                // Another equivalent or broader scan is already active; wait cleanly instead of spawning duplicate API load.
                 scanMutex.withLock {
                     logger.d(FEATURE, "SCANNER", "Waited for in-flight market scan to finish")
                 }
-                val fresh = _scannerResults.value
-                if (fresh.isNotEmpty() && scanGen == scanGeneration.get()) {
-                    onScanCompleted?.invoke(fresh)
-                }
-                return@withContext AppResult.Success(fresh)
+                return@withContext AppResult.Success(_scannerResults.value)
             }
 
             var completedScan: List<TradeRecommendation>? = null
+            val capturedScanGen: Long
             try {
+                activeScanIsWalletOnly = walletOnly
                 val snap = _session.value
-                val activeScanGen = scanGeneration.get()
+                capturedScanGen = scanGeneration.get()
                 val strategy = strategyRegistry.get(snap.platform)
                 val sizing = sizingParamsProvider()
                 val scanTimeframe = AutoBotConfig(tradingTimeframe = sizing.tradingTimeframe)
@@ -637,7 +650,7 @@ class DefaultMarketRepository(
                         .thenByDescending { it.winProbability }
                 )
 
-                if (activeScanGen != scanGeneration.get()) {
+                if (capturedScanGen != scanGeneration.get()) {
                     return@withContext AppResult.Success(emptyList())
                 }
 
@@ -661,13 +674,14 @@ class DefaultMarketRepository(
                     )
                 )
             } finally {
+                activeScanIsWalletOnly = false
                 _isScanning.value = false
                 scanMutex.unlock()
             }
 
             val scannedOut = completedScan ?: emptyList()
-            if (scanGen == scanGeneration.get()) {
-                // Hand off scanned recommendations to AutoBotRepository for ranking & optional execution
+            if (!walletOnly && capturedScanGen == scanGeneration.get()) {
+                // Hand off full-market scanned recommendations to AutoBotRepository for ranking & optional execution
                 onScanCompleted?.invoke(scannedOut)
             }
             AppResult.Success(scannedOut)
@@ -717,6 +731,7 @@ class DefaultMarketRepository(
         }
         if (scanContextChanged) {
             scanGeneration.incrementAndGet()
+            _scannerResults.value = emptyList()
         }
 
         _session.value = current.copy(
@@ -1224,7 +1239,9 @@ class DefaultMarketRepository(
             if (candles.size < 30) return null
             val enriched = analysisEngine.enrichCandles(candles)
             val livePrice = enriched.last().close
-            latestPrices[symbol] = livePrice
+            if (livePrice.isFinite() && livePrice > 0.0) {
+                latestPrices.putIfAbsent(symbol, livePrice)
+            }
             val limits = strategy.getMarketLimits(symbol, livePrice, marketMode)
             val baseRec = analysisEngine.analyzeCandles(
                 symbol = symbol,

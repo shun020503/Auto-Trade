@@ -76,24 +76,6 @@ class RemoteCloudEngineClient(
             AppResult.Success(baseStatus)
         }
 
-    suspend fun fetchState(config: RemoteCloudConfig): AppResult<RemoteCloudStatus> =
-        withContext(dispatchers.io) {
-            val baseUrl = normalizeServerUrl(config.serverUrl)
-            if (baseUrl.isBlank()) {
-                return@withContext AppResult.Failure(
-                    AppError.ValidationError(
-                        technicalMessage = "Remote Cloud serverUrl is blank",
-                        userMessage = "Chưa cấu hình URL máy chủ Cloud/VPS."
-                    )
-                )
-            }
-
-            when (val res = executeJsonGet("$baseUrl/api/remote/state", config.apiToken, "state")) {
-                is AppResult.Success -> AppResult.Success(parseStatusJson(res.data, baseUrl))
-                is AppResult.Failure -> res
-            }
-        }
-
     suspend fun sendAction(
         config: RemoteCloudConfig,
         action: String,

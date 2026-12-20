@@ -92,31 +92,6 @@ object Mt5TimeConverter {
         )
     }
 
-    /**
-     * Converts a numeric MT5 server epoch (seconds or milliseconds) to true UTC epoch milliseconds.
-     * - When [isServerLocalEpoch] is `true` (MT5 Python `position.time` / `rate['time']` pseudo-UTC
-     *   encoded in broker EET/EEST time), subtracts the EET/EEST server offset (`2h` or `3h`).
-     * - When [isServerLocalEpoch] is `false` (already true UTC epoch), returns milliseconds unchanged.
-     */
-    fun convertMt5EpochToUtcMs(
-        rawEpoch: Long,
-        isServerLocalEpoch: Boolean = true,
-        serverOffsetOverride: Int? = null
-    ): Long {
-        if (rawEpoch <= 0L) return 0L
-        val ms = if (rawEpoch < 10_000_000_000L) rawEpoch * 1000L else rawEpoch
-        if (!isServerLocalEpoch) return ms
-        val cal = Calendar.getInstance(UTC_TZ, Locale.US).apply { timeInMillis = ms }
-        val offset = resolveMt5ServerOffsetHours(
-            year = cal.get(Calendar.YEAR),
-            month1Based = cal.get(Calendar.MONTH) + 1,
-            day = cal.get(Calendar.DAY_OF_MONTH),
-            hour = cal.get(Calendar.HOUR_OF_DAY),
-            serverOffsetOverride = serverOffsetOverride
-        )
-        return ms - offset * MS_PER_HOUR
-    }
-
     fun formatVietnamTime(
         utcEpochMs: Long,
         pattern: String = "dd/MM HH:mm:ss"

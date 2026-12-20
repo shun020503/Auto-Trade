@@ -1,6 +1,5 @@
 package com.example.mybot.core.service
 
-import android.Manifest
 import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -9,7 +8,6 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
@@ -26,9 +24,9 @@ import com.example.mybot.MainActivity
 import com.example.mybot.MyBotApplication
 import com.example.mybot.R
 import com.example.mybot.appContainer
-import com.example.mybot.core.common.PriceFormatter
 import com.example.mybot.core.common.createSafeExceptionHandler
 import com.example.mybot.core.contracts.TradingPlatform
+import com.example.mybot.core.notifications.TradeNotificationModule
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -36,6 +34,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
@@ -59,21 +58,17 @@ import java.util.concurrent.atomic.AtomicBoolean
 class BotGuardianService : Service() {
 
     companion object {
-        const val CHANNEL_ID = "quant_bot_guardian_channel"
         const val NOTIFICATION_ID = 7001
-        const val ALERT_CHANNEL_ID = "quant_bot_guardian_alert_channel"
+        const val ALERT_CHANNEL_ID = "apexquant_guardian_recovery_v1"
         const val ALERT_NOTIFICATION_ID = 7002
         const val ACTION_START_GUARDIAN = "com.example.mybot.action.START_GUARDIAN"
-        const val ACTION_STOP_GUARDIAN = "com.example.mybot.action.STOP_GUARDIAN"
         const val ACTION_GUARDIAN_RECOVERY_ALARM = "com.example.mybot.action.GUARDIAN_RECOVERY_ALARM"
 
         private const val FEATURE = "SERVICE"
         private const val LAYER = "GUARDIAN"
-        private const val NOTIFICATION_THROTTLE_MS = 3_000L
-        private const val WAKELOCK_TAG = "QuantTerminal:BotGuardianWakeLock"
-        private const val WIFILOCK_TAG = "QuantTerminal:BotGuardianWifiLock"
+        private const val WAKELOCK_TAG = "ApexQuant:BotGuardianWakeLock"
+        private const val WIFILOCK_TAG = "ApexQuant:BotGuardianWifiLock"
         private const val PI_REQ_OPEN_APP = 1001
-        private const val PI_REQ_STOP_GUARDIAN = 1002
         private const val PI_REQ_ALERT_OPEN_APP = 1003
         private const val PI_REQ_RECOVERY_ALARM = 1004
 
@@ -81,9 +76,16 @@ class BotGuardianService : Service() {
         var isRunning: Boolean = false
             private set
 
+        @Volatile
+        private var hasPendingRecoveryAlarm: Boolean = false
+
+        @Volatile
+        private var hasPendingRecoveryAlert: Boolean = false
+
         /**
-         * Synchronizes foreground service lifecycle with [com.example.mybot.core.di.AppContainer.shouldKeepGuardianAlive].
-         * Catches API 31+ `ForegroundServiceStartNotAllowedException` gracefully without crashing.
+         * Strictly idempotent synchronization of foreground service lifecycle with
+         * [com.example.mybot.core.di.AppContainer.shouldKeepGuardianAlive].
+         * Executes ZERO Binder/Service/Alarm IPC when current running state already matches target state.
          */
         fun syncWithContainer(context: Context) {
             val appCtx = context.applicationContext
@@ -95,10 +97,16 @@ class BotGuardianService : Service() {
                 return
             }
             val shouldRun = container.shouldKeepGuardianAlive()
-            val serviceIntent = Intent(appCtx, BotGuardianService::class.java).apply {
-                action = if (shouldRun) ACTION_START_GUARDIAN else ACTION_STOP_GUARDIAN
+            if (shouldRun && isRunning) return
+            if (!shouldRun && !isRunning) {
+                if (hasPendingRecoveryAlarm) cancelRecoveryAlarm(appCtx)
+                if (hasPendingRecoveryAlert) cancelRecoveryAlertNotification(appCtx)
+                return
             }
             if (shouldRun) {
+                val serviceIntent = Intent(appCtx, BotGuardianService::class.java).apply {
+                    action = ACTION_START_GUARDIAN
+                }
                 try {
                     ContextCompat.startForegroundService(appCtx, serviceIntent)
                 } catch (t: Throwable) {
@@ -181,18 +189,26 @@ class BotGuardianService : Service() {
         fun postRecoveryAlertNotification(context: Context, title: String, body: String) {
             val appCtx = context.applicationContext
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    val granted = ContextCompat.checkSelfPermission(
+                if (!TradeNotificationModule.hasNotificationPermission(appCtx)) {
+                    logWarnSafe(
                         appCtx,
-                        Manifest.permission.POST_NOTIFICATIONS
-                    ) == PackageManager.PERMISSION_GRANTED
-                    if (!granted) {
-                        logWarnSafe(
-                            appCtx,
-                            "Chưa có quyền POST_NOTIFICATIONS — không thể hiển thị cảnh báo phục hồi giám sát"
-                        )
-                        return
+                        "Thông báo hệ thống đang bị tắt hoặc chưa có quyền POST_NOTIFICATIONS — không thể hiển thị cảnh báo phục hồi giám sát"
+                    )
+                    return
+                }
+                val masterEnabled = (appCtx as? MyBotApplication)?.let { app ->
+                    try {
+                        app.container.tradeNotificationController.preferences.value.masterEnabled
+                    } catch (t: Throwable) {
+                        true
                     }
+                } ?: true
+                if (!masterEnabled) {
+                    logWarnSafe(
+                        appCtx,
+                        "Người dùng đang tắt công tắc tổng thông báo — bỏ qua hiển thị cảnh báo phục hồi giám sát"
+                    )
+                    return
                 }
                 ensureAlertNotificationChannel(appCtx)
                 val manager = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
@@ -210,7 +226,7 @@ class BotGuardianService : Service() {
                     piFlags
                 )
                 val alertNotification = NotificationCompat.Builder(appCtx, ALERT_CHANNEL_ID)
-                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setSmallIcon(R.drawable.ic_stat_apexquant)
                     .setContentTitle(title)
                     .setContentText(body)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -220,6 +236,7 @@ class BotGuardianService : Service() {
                     .setContentIntent(openPendingIntent)
                     .build()
                 manager.notify(ALERT_NOTIFICATION_ID, alertNotification)
+                hasPendingRecoveryAlert = true
             } catch (t: Throwable) {
                 logWarnSafe(appCtx, "Không thể hiển thị thông báo cảnh báo phục hồi giám sát", t)
             }
@@ -227,6 +244,7 @@ class BotGuardianService : Service() {
 
         fun cancelRecoveryAlertNotification(context: Context) {
             val appCtx = context.applicationContext
+            hasPendingRecoveryAlert = false
             try {
                 val manager = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                     ?: return
@@ -251,6 +269,7 @@ class BotGuardianService : Service() {
                     triggerAtMs,
                     pendingIntent
                 )
+                hasPendingRecoveryAlarm = true
             } catch (t: Throwable) {
                 logWarnSafe(appCtx, "Không thể đặt lịch AlarmManager phục hồi giám sát", t)
             }
@@ -258,6 +277,7 @@ class BotGuardianService : Service() {
 
         fun cancelRecoveryAlarm(context: Context) {
             val appCtx = context.applicationContext
+            hasPendingRecoveryAlarm = false
             try {
                 val alarmManager = appCtx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
                     ?: return
@@ -320,14 +340,6 @@ class BotGuardianService : Service() {
         }
     }
 
-    private data class GuardianTelemetry(
-        val totalPositions: Int,
-        val totalUnrealizedPnl: Double,
-        val quoteCurrency: String,
-        val autoBotEnabled: Boolean,
-        val wsTag: String
-    )
-
     @Volatile
     private var serviceScope: CoroutineScope? = null
     private var observerJob: Job? = null
@@ -350,19 +362,10 @@ class BotGuardianService : Service() {
     private var watchdogTickCount: Long = 0L
 
     @Volatile
-    private var lastNotificationUpdateMs: Long = 0L
-
-    @Volatile
     private var lastWakeLockAcquireMs: Long = 0L
 
     @Volatile
     private var lastNetworkReconnectMs: Long = 0L
-
-    @Volatile
-    private var lastNotifiedPositions: Int = -1
-
-    @Volatile
-    private var lastNotifiedAutoOn: Boolean = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -373,14 +376,15 @@ class BotGuardianService : Service() {
         val errHandler = createSafeExceptionHandler(container.logger, FEATURE, LAYER)
         serviceScope = CoroutineScope(SupervisorJob() + container.dispatchers.io + errHandler)
 
-        ensureNotificationChannel()
+        TradeNotificationModule.deleteLegacyNoisyChannels(this, container.logger)
+        TradeNotificationModule.ensureSilentBackgroundChannel(this, container.logger)
         ensureAlertNotificationChannel(this)
-        if (promoteToForeground(buildNotification("Đang khởi động chế độ giám sát 24/7..."))) {
+        if (promoteToForeground(buildSilentKeeperNotification())) {
             isRunning = true
             acquireOrRenewWakeLock()
             acquireWifiLock()
             registerNetworkCallback()
-            container.logger.i(FEATURE, LAYER, "BotGuardianService đã khởi động (Foreground dataSync)")
+            container.logger.i(FEATURE, LAYER, "BotGuardianService đã khởi động (Silent Background Keeper dataSync)")
         } else {
             isRunning = false
             stopSelf()
@@ -389,19 +393,6 @@ class BotGuardianService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val container = applicationContext.appContainer
-        if (intent?.action == ACTION_STOP_GUARDIAN) {
-            container.logger.i(FEATURE, LAYER, "Người dùng bấm Tạm Dừng giám sát nền trên thông báo")
-            container.settingsRepository.setGuardianKeepAliveEnabled(false)
-            cancelRecoveryAlarm(this)
-            cancelRecoveryAlertNotification(this)
-            if (!container.isUiInForeground) {
-                container.marketRepository.stopRealtimeLoops()
-            }
-            isRunning = false
-            stopSelf()
-            return START_NOT_STICKY
-        }
-
         if (!container.shouldKeepGuardianAlive()) {
             container.logger.i(FEATURE, LAYER, "Không có vị thế mở và AutoBot đang TẮT — dừng BotGuardianService để tiết kiệm pin")
             cancelRecoveryAlarm(this)
@@ -417,20 +408,24 @@ class BotGuardianService : Service() {
         if (serviceStartedAtMs <= 0L) {
             serviceStartedAtMs = System.currentTimeMillis()
         }
-        if (!promoteToForeground(buildNotification(formatCurrentSummaryText()))) {
-            isRunning = false
-            stopSelf()
-            return START_NOT_STICKY
+        if (!isRunning) {
+            TradeNotificationModule.deleteLegacyNoisyChannels(this, container.logger)
+            TradeNotificationModule.ensureSilentBackgroundChannel(this, container.logger)
+            if (!promoteToForeground(buildSilentKeeperNotification())) {
+                isRunning = false
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            isRunning = true
         }
         isTerminating.set(false)
-        isRunning = true
-        cancelRecoveryAlarm(this)
-        cancelRecoveryAlertNotification(this)
+        if (hasPendingRecoveryAlarm) cancelRecoveryAlarm(this)
+        if (hasPendingRecoveryAlert) cancelRecoveryAlertNotification(this)
         acquireOrRenewWakeLock()
         acquireWifiLock()
         registerNetworkCallback()
         container.marketRepository.startRealtimeLoops()
-        startTelemetryObserverIfNeeded()
+        startLifecycleObserverIfNeeded()
         startHeartbeatWatchdogIfNeeded()
         return START_STICKY
     }
@@ -531,7 +526,7 @@ class BotGuardianService : Service() {
         super.onDestroy()
     }
 
-    private fun startTelemetryObserverIfNeeded() {
+    private fun startLifecycleObserverIfNeeded() {
         if (observerJob?.isActive == true) return
         val container = applicationContext.appContainer
         val scope = serviceScope ?: return
@@ -541,26 +536,15 @@ class BotGuardianService : Service() {
                 combine(
                     container.portfolioRepository.positions,
                     container.portfolioRepository.backgroundSessions,
-                    container.portfolioRepository.accountSummary,
                     container.autoBotRepository.status,
-                    container.marketRepository.livePrice
-                ) { positions, bgSessions, account, autoStatus, livePrice ->
+                    container.settingsRepository.guardianKeepAliveEnabled
+                ) { positions, bgSessions, autoStatus, keepAlive ->
                     val totalPos = positions.size + bgSessions.sumOf { it.openPositionsCount }
-                    val totalPnl = account.unrealizedPnl + bgSessions.sumOf { it.unrealizedPnlUsd }
-                    val wsTag = when {
-                        livePrice.wsConnected -> "LIVE"
-                        livePrice.wsStatusText.isNotBlank() -> livePrice.wsStatusText.take(18)
-                        else -> "SYNC"
-                    }
-                    GuardianTelemetry(
-                        totalPositions = totalPos,
-                        totalUnrealizedPnl = if (totalPnl.isFinite()) totalPnl else 0.0,
-                        quoteCurrency = account.quoteCurrency.ifBlank { "USDT" },
-                        autoBotEnabled = autoStatus.enabled,
-                        wsTag = wsTag
-                    )
-                }.collect { telemetry ->
-                    if (!container.shouldKeepGuardianAlive()) {
+                    keepAlive && (totalPos > 0 || autoStatus.enabled)
+                }
+                    .distinctUntilChanged()
+                    .collect { shouldStayAlive ->
+                    if (!shouldStayAlive || !container.shouldKeepGuardianAlive()) {
                         container.logger.i(
                             FEATURE,
                             LAYER,
@@ -577,15 +561,6 @@ class BotGuardianService : Service() {
                     if (GuardianWatchdogPolicy.shouldRenewWakeLock(now, lastWakeLockAcquireMs)) {
                         acquireOrRenewWakeLock()
                         acquireWifiLock()
-                    }
-                    val stateChanged = telemetry.totalPositions != lastNotifiedPositions ||
-                        telemetry.autoBotEnabled != lastNotifiedAutoOn
-                    if (stateChanged || (now - lastNotificationUpdateMs) >= NOTIFICATION_THROTTLE_MS) {
-                        lastNotificationUpdateMs = now
-                        lastNotifiedPositions = telemetry.totalPositions
-                        lastNotifiedAutoOn = telemetry.autoBotEnabled
-                        val content = formatTelemetryText(telemetry)
-                        updateNotification(content)
                     }
                 }
             } catch (ce: CancellationException) {
@@ -726,10 +701,6 @@ class BotGuardianService : Service() {
                             )
                         }
                     }
-
-                    val watchdogTag = if (stale) " • Đang phục hồi WS" else " • Watchdog OK"
-                    lastNotificationUpdateMs = System.currentTimeMillis()
-                    updateNotification(formatCurrentSummaryText() + watchdogTag)
                 } catch (ce: CancellationException) {
                     throw ce
                 } catch (t: Throwable) {
@@ -870,9 +841,6 @@ class BotGuardianService : Service() {
                         throwable = t
                     )
                 }
-
-                lastNotificationUpdateMs = System.currentTimeMillis()
-                updateNotification(formatCurrentSummaryText())
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
@@ -886,69 +854,25 @@ class BotGuardianService : Service() {
         }
     }
 
-    private fun formatCurrentSummaryText(): String {
-        val container = applicationContext.appContainer
-        val positions = container.portfolioRepository.positions.value
-        val bg = container.portfolioRepository.backgroundSessions.value
-        val acc = container.portfolioRepository.accountSummary.value
-        val autoOn = container.autoBotRepository.status.value.enabled
-        val live = container.marketRepository.livePrice.value
-        val telemetry = GuardianTelemetry(
-            totalPositions = positions.size + bg.sumOf { it.openPositionsCount },
-            totalUnrealizedPnl = acc.unrealizedPnl + bg.sumOf { it.unrealizedPnlUsd },
-            quoteCurrency = acc.quoteCurrency.ifBlank { "USDT" },
-            autoBotEnabled = autoOn,
-            wsTag = if (live.wsConnected) "LIVE" else live.wsStatusText.ifBlank { "SYNC" }.take(18)
-        )
-        return formatTelemetryText(telemetry)
-    }
-
-    private fun formatTelemetryText(t: GuardianTelemetry): String {
-        val pnlStr = "${PriceFormatter.formatUsdt(t.totalUnrealizedPnl, signed = true)} ${t.quoteCurrency}"
-        val autoLabel = if (t.autoBotEnabled) "BẬT" else "TẮT"
-        return "${t.totalPositions} vị thế mở • PnL $pnlStr • AutoBot: $autoLabel • ${t.wsTag}"
-    }
-
-    private fun ensureNotificationChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            "Giám sát giao dịch 24/7",
-            NotificationManager.IMPORTANCE_LOW
-        ).apply {
-            description = "Giữ kết nối WebSocket, Trailing SL và AutoBot ổn định khi chạy nền."
-            setSound(null, null)
-            enableVibration(false)
-            setShowBadge(false)
-        }
-        manager.createNotificationChannel(channel)
-    }
-
-    private fun buildNotification(contentText: String): Notification {
+    private fun buildSilentKeeperNotification(): Notification {
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val openPendingIntent = PendingIntent.getActivity(this, PI_REQ_OPEN_APP, openIntent, piFlags)
 
-        val stopIntent = Intent(this, BotGuardianService::class.java).apply {
-            action = ACTION_STOP_GUARDIAN
-        }
-        val stopPendingIntent = PendingIntent.getService(this, PI_REQ_STOP_GUARDIAN, stopIntent, piFlags)
-
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("🛡️ Quant Terminal — Đang giám sát 24/7")
-            .setContentText(contentText)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(contentText))
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
+        return NotificationCompat.Builder(this, TradeNotificationModule.SILENT_BG_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_apexquant)
+            .setContentTitle("ApexQuant")
+            .setContentText("Đang bảo vệ lệnh ngầm • Chỉ báo khi có sự kiện lệnh")
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
             .setSilent(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setOnlyAlertOnce(true)
+            .setOngoing(false)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(openPendingIntent)
-            .addAction(0, "⏹ Tạm Dừng", stopPendingIntent)
             .build()
     }
 
@@ -973,20 +897,6 @@ class BotGuardianService : Service() {
                 throwable = t
             )
             false
-        }
-    }
-
-    private fun updateNotification(contentText: String) {
-        try {
-            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            manager.notify(NOTIFICATION_ID, buildNotification(contentText))
-        } catch (t: Throwable) {
-            applicationContext.appContainer.logger.w(
-                FEATURE,
-                LAYER,
-                "Không cập nhật được notification BotGuardianService",
-                throwable = t
-            )
         }
     }
 

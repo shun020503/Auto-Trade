@@ -1,4 +1,4 @@
-# Quant Terminal Pro — Bot Giao Dịch Định Lượng Đa Nền Tảng (Android & Máy Chủ 24/7)
+# ApexQuant — Bot Giao Dịch Định Lượng Đa Nền Tảng (Android & Máy Chủ 24/7)
 
 <p align="center">
   <strong>🌐 Ngôn ngữ:</strong>
@@ -15,13 +15,18 @@
 
 ## Giới Thiệu
 
-**Quant Terminal Pro (`Auto-Trade`)** là hệ thống bot giao dịch định lượng hoàn chỉnh kết hợp giữa **ứng dụng Android Native tối ưu RAM** (`android-app/`) và **máy chủ Python chạy nền 24/7 + Cầu nối dữ liệu thật Exness MT5** (`python-server/`).
+**ApexQuant (`Auto-Trade`)** là hệ thống bot giao dịch định lượng hoàn chỉnh kết hợp giữa **ứng dụng Android Native tối ưu RAM** (`android-app/`) và **máy chủ Python chạy nền 24/7 + Cầu nối dữ liệu thật Exness MT5** (`python-server/`).
 
 Hệ thống tích hợp **Bộ chấm điểm hợp lưu 8 Lớp + Smart Money (ICT)**, **Phân tích Đa Khung (MTF Top-Down)**, **Phân tích Volume Mua/Bán – Dòng tiền – Bộ lọc thanh khoản cứng**, **Trailing SL theo cấu trúc 3 tầng**, **Quản lý đa phiên cô lập theo mã băm API Key**, và **Kiến trúc bảo vệ lệnh 24/7 3 tầng** giúp lệnh vẫn cắt SL/TP và dời SL ngay cả khi tắt màn hình hoặc tắt hẳn điện thoại.
 
 ---
 
-## Tính Năng Nổi Bật (v5.6.0)
+## Tính Năng Nổi Bật (v5.7.0)
+
+### 0. Thông Báo Sự Kiện Độc Lập, Chạy Ngầm Im Lặng, R:R Trực Quan & Chống Hàng Chờ Trễ Vị Thế (Mới v5.7.0)
+- **Module Thông Báo Độc Lập (`core/notifications/TradeNotificationModule.kt`):** Tách riêng hoàn toàn thành 1 file độc lập với ma trận 4 kênh Android 8+ (`âm thanh × rung`) và màn hình cấu hình ngay trong app (`🔔 Thông Báo Lệnh`). Loại bỏ hoàn toàn thông báo cập nhật liên tục (`IMPORTANCE_MIN`, `VISIBILITY_SECRET`, `FOREGROUND_SERVICE_DEFERRED`) nhưng vẫn giữ chạy ngầm 24/7 — **CHỈ** thông báo khi **Vào lệnh**, **Dời Stop-Loss**, và **Cắt/Đóng lệnh**.
+- **Chống Hàng Chờ & Quá Hạn Vị Thế (`EntryFreshnessGuard`):** Không lưu hàng chờ kèo cũ; khi trống slot chỉ quét kèo tươi mới với 5 lớp kiểm duyệt (TTL theo khung `45s/90s/120s`, chặn đu đỉnh/đáy xa EMA21, chặn sóng căng RSI/BB, kiểm tra giá live thật ngay trước lúc vào lệnh, chặn giá chạy quá 45% tới TP1 hoặc tụt R:R, và cô lập `"Quét Ví"` khỏi AutoBot).
+- **Hiển Thị R:R Lệnh Đang Chạy & Nhận Diện ApexQuant:** Mỗi thẻ lệnh đang chạy hiển thị rõ mục tiêu `R:R 1:X.XX`, tiến độ `+/-X.XXR`, Rủi ro / Lãi đã khóa → Mục tiêu TP (tính chuẩn cả VPP động cặp `USD/*` MT5 và lệnh đồng bộ sàn), kèm tên app mới **ApexQuant** và bộ icon Fintech vàng–ngọc lục bảo (Adaptive + Monochrome + 5 mật độ PNG).
 
 ### 1. Kiến Trúc Bảo Vệ & Chạy Nền 24/7 Chuẩn Android 15/16 (3 Tầng)
 - **Tầng 1 — Lệnh bảo vệ cứng trên máy chủ sàn:** Tự động đặt, cập nhật và hủy đồng thời **cả `STOP_MARKET` (SL) và `TAKE_PROFIT_MARKET` (TP)** (`closePosition=true`, `workingType=MARK_PRICE`, `priceProtect=true`) trên Binance Futures, cùng `TRADE_ACTION_SLTP` trực tiếp lên máy chủ Exness MT5.
@@ -59,7 +64,7 @@ Auto-Trade/
 │       ├── main/java/com/example/mybot/
 │       │   ├── core/                      # Contracts, DI, Keystore Vault, BotStateStore, Foreground Service, Cloud Client
 │       │   └── feature/                   # Các tính năng cô lập hoàn toàn (analysis, exchange, autobot, trade, advisor, wallet, markets, settings, techdocs, logs)
-│       └── test/                          # 165 bài unit & integration test offline (gồm CleanArchitectureBoundaryTest)
+│       └── test/                          # 212 bài unit & integration test offline (gồm CleanArchitectureBoundaryTest)
 ├── python-server/                         # Máy chủ Python 24/7 Cloud/VPS & Exness MT5 Live Bridge
 │   ├── server_headless.py                 # Entrypoint chạy nền 24/7 không mở trình duyệt
 │   ├── Dockerfile & docker-compose.yml    # Đóng gói chạy Docker 1 lệnh
@@ -67,7 +72,7 @@ Auto-Trade/
 │   ├── src/                               # Lõi phân tích định lượng, adapter Binance/CCXT/Exness MT5, HTTP API
 │   └── tests/                             # Bộ unittest kiểm chứng HTTP API & Exness MT5 Bridge
 └── releases/
-    └── apk/                               # Kho lưu trữ APK đã xác thực các phiên bản (v5.2, v5.3, v5.3.1, v5.5, v5.6)
+    └── apk/                               # Kho lưu trữ APK đã xác thực các phiên bản (v5.2, v5.3, v5.3.1, v5.5, v5.6, v5.7)
 ```
 
 ---
@@ -75,9 +80,9 @@ Auto-Trade/
 ## Hướng Dẫn Cài Đặt & Sử Dụng
 
 ### Cách 1 — Cài Trực Tiếp File APK Android
-Tải và cài đặt bản mới nhất tại [`releases/apk/QuantTerminalPro-v5.6-debug.apk`](releases/apk/QuantTerminalPro-v5.6-debug.apk).
+Tải và cài đặt bản mới nhất tại [`releases/apk/ApexQuant-v5.7-debug.apk`](releases/apk/ApexQuant-v5.7-debug.apk).
 
-Các bản APK cũ đã kiểm chứng được lưu đầy đủ trong [`releases/apk/`](releases/apk/) kèm Git tag (`v5.2.0`, `v5.3.0`, `v5.3.1`, `v5.5.0`, `v5.6.0`) để quay lui bất cứ khi nào cần (xem [`CHANGELOG.md`](CHANGELOG.md)).
+Các bản APK cũ đã kiểm chứng được lưu đầy đủ trong [`releases/apk/`](releases/apk/) kèm Git tag (`v5.2.0`, `v5.3.0`, `v5.3.1`, `v5.5.0`, `v5.6.0`, `v5.7.0`) để quay lui bất cứ khi nào cần (xem [`CHANGELOG.md`](CHANGELOG.md)).
 
 ### Cách 2 — Tự Build App Android Từ Mã Nguồn
 Yêu cầu: **JDK 17+** (hoặc JBR đi kèm Android Studio), **Android SDK API 36** (`minSdk = 24`).

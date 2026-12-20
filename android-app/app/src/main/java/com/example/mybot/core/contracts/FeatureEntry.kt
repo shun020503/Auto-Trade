@@ -60,15 +60,6 @@ class FeatureRegistry(
         }
     }
 
-    fun registerEntry(entry: FeatureEntry) = synchronized(lock) {
-        entries.removeAll { it.id == entry.id }
-        entries.add(entry)
-    }
-
-    fun registerOnboarding(entry: OnboardingEntry?) = synchronized(lock) {
-        onboardingEntry = entry
-    }
-
     fun activeEntries(): List<FeatureEntry> = synchronized(lock) {
         entries
             .filter { flags.isEnabled(it.flagKey) }

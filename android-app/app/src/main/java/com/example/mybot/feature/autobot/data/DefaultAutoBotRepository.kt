@@ -3,6 +3,7 @@ package com.example.mybot.feature.autobot.data
 import com.example.mybot.core.common.AppError
 import com.example.mybot.core.common.AppResult
 import com.example.mybot.core.common.DispatcherProvider
+import com.example.mybot.core.common.getOrNull
 import com.example.mybot.core.config.FeatureFlagKey
 import com.example.mybot.core.config.FeatureFlags
 import com.example.mybot.core.contracts.AccountEnv
@@ -22,6 +23,7 @@ import com.example.mybot.core.contracts.TradingPlatform
 import com.example.mybot.core.logging.AppLogger
 import com.example.mybot.core.storage.BotStateStore
 import com.example.mybot.feature.autobot.domain.AutoTraderEngine
+import com.example.mybot.feature.autobot.domain.EntryFreshnessGuard
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -258,6 +260,24 @@ class DefaultAutoBotRepository(
                     emptyMap()
                 }
 
+                val rawLivePrices = marketRepository.getLatestPriceMap()
+                val livePricesForEval: Map<String, Double> = if (rawLivePrices.isEmpty()) {
+                    emptyMap()
+                } else {
+                    HashMap<String, Double>(candidates.size * 2).apply {
+                        for (c in candidates) {
+                            if (c.generatedAtMs <= 0L) continue
+                            val norm = engine.normalizeSymbolForPlatform(c.symbol, sess.platform)
+                            val px = resolveLivePriceFromMap(rawLivePrices, norm, c.symbol)
+                            if (px != null) {
+                                put(c.symbol, px)
+                                put(c.symbol.uppercase(Locale.US), px)
+                                put(norm, px)
+                            }
+                        }
+                    }
+                }
+
                 val eval = engine.evaluate(
                     scannerResults = candidates,
                     openPositions = openPositions,
@@ -271,7 +291,8 @@ class DefaultAutoBotRepository(
                     cooldownBySymbol = cooldownSnapshot,
                     autoEnabled = effectiveEnabled,
                     recentHistory = portfolioRepository.history.value,
-                    liveSpreadBySymbol = liveSpreadMap
+                    liveSpreadBySymbol = liveSpreadMap,
+                    livePricesBySymbol = livePricesForEval
                 )
 
                 var openedCount = 0
@@ -279,16 +300,112 @@ class DefaultAutoBotRepository(
                 val openedSymbolSet = HashSet<String>()
                 var paperFallbackUsed = false
                 val failedBySymbol = LinkedHashMap<String, String>()
+                val skippedFreshnessBySymbol = LinkedHashMap<String, String>()
 
                 if (effectiveEnabled && eval.ordersToOpen.isNotEmpty()) {
                     for (order in eval.ordersToOpen) {
+                        val liveStatus = _status.value
+                        val liveSess = marketRepository.session.value
+                        val liveFlagEnabled = featureFlags.isEnabled(FeatureFlagKey.AUTOBOT_ENABLED)
+                        if (!liveStatus.enabled ||
+                            !liveFlagEnabled ||
+                            liveSess.platform != sess.platform ||
+                            liveSess.env != sess.env ||
+                            liveSess.marketMode != sess.marketMode
+                        ) {
+                            logger.i(
+                                FEATURE,
+                                LAYER,
+                                "AutoBot dừng khớp các lệnh còn lại vì trạng thái BẬT/TẮT hoặc phiên giao dịch thay đổi giữa chu kỳ",
+                                context = mapOf(
+                                    "enabled" to liveStatus.enabled,
+                                    "flag" to liveFlagEnabled,
+                                    "platform" to liveSess.platform.id,
+                                    "env" to liveSess.env.id,
+                                    "mode" to liveSess.marketMode.id
+                                )
+                            )
+                            break
+                        }
+
                         val targetSymbol = order.recommendation.symbol
+                        val preExecNowMs = System.currentTimeMillis()
+                        val freshLivePrice = if (order.recommendation.generatedAtMs > 0L) {
+                            val fetchedLive = strategyRegistry?.get(sess.platform)
+                                ?.fetchCurrentPrice(targetSymbol, sess.marketMode)
+                                ?.getOrNull()
+                                ?.takeIf { it.isFinite() && it > 0.0 }
+                            if (fetchedLive != null) {
+                                fetchedLive
+                            } else {
+                                val latestNow = marketRepository.getLatestPriceMap()
+                                resolveLivePriceFromMap(latestNow, targetSymbol, order.recommendation.symbol)
+                                    ?: order.entryPrice
+                            }
+                        } else {
+                            order.entryPrice
+                        }
+
+                        val freshCheck = EntryFreshnessGuard.validateLiveExecutionPrice(
+                            rec = order.recommendation,
+                            livePrice = freshLivePrice,
+                            nowMs = preExecNowMs
+                        )
+                        if (!freshCheck.isFresh) {
+                            skippedFreshnessBySymbol[targetSymbol] = freshCheck.reasonVi
+                            logger.i(
+                                FEATURE,
+                                LAYER,
+                                "AutoBot hủy lệnh $targetSymbol trước khi khớp vì mất vị thế đẹp: ${freshCheck.reasonVi}",
+                                context = mapOf(
+                                    "symbol" to targetSymbol,
+                                    "scanPrice" to order.recommendation.currentPrice,
+                                    "livePrice" to freshLivePrice,
+                                    "effectiveRr" to freshCheck.effectiveRr
+                                )
+                            )
+                            continue
+                        }
+
+                        val liveAccount = portfolioRepository.accountSummary.value
+                        val liveOpenMargin = portfolioRepository.positions.value.sumOf {
+                            if (it.marginUsed.isFinite() && it.marginUsed > 0.0) it.marginUsed else 0.0
+                        }
+                        val liveBudget = current.config.resolveCapitalBudget(
+                            walletEquityUsd = liveAccount.totalEquity,
+                            walletAvailableUsd = liveAccount.availableBalance,
+                            openMarginUsedUsd = liveOpenMargin
+                        )
+                        val freshLimits = marketRepository.getMarketLimits(targetSymbol, freshLivePrice, sess.marketMode)
+                        val (freshAmount, freshMargin) = AutoTraderEngine.computeDualCapAmount(
+                            totalEquityUsd = liveBudget.effectiveEquityUsd,
+                            availableBalanceUsd = liveBudget.effectiveAvailableUsd,
+                            entryPrice = freshLivePrice,
+                            stopLoss = order.stopLoss,
+                            leverage = sess.leverage,
+                            marketMode = sess.marketMode,
+                            limits = freshLimits,
+                            riskPerTradePct = current.config.riskPerTradePct,
+                            capitalPerTradePct = current.config.capitalPerTradePct
+                        )
+                        if (freshAmount <= 0.0 || freshMargin <= 0.0) {
+                            val sizeSkip = "Giá biến động khiến khối lượng Dual-Cap không còn đạt chuẩn"
+                            skippedFreshnessBySymbol[targetSymbol] = sizeSkip
+                            logger.i(
+                                FEATURE,
+                                LAYER,
+                                "AutoBot bỏ qua $targetSymbol sau khi cập nhật giá thực: $sizeSkip",
+                                context = mapOf("symbol" to targetSymbol, "livePrice" to freshLivePrice)
+                            )
+                            continue
+                        }
+
                         val res = portfolioRepository.openPosition(
                             side = order.recommendation.recommendedSide,
-                            amount = order.amount,
+                            amount = freshAmount,
                             stopLoss = order.stopLoss,
                             takeProfit = order.takeProfit,
-                            priceOverride = order.entryPrice,
+                            priceOverride = freshLivePrice,
                             reason = order.reason,
                             symbolOverride = targetSymbol,
                             tp1Override = order.tp1Price,
@@ -320,7 +437,7 @@ class DefaultAutoBotRepository(
                     }
                 }
 
-                val enrichedCandidates = if (openedSymbolSet.isEmpty() && failedBySymbol.isEmpty()) {
+                val enrichedCandidates = if (openedSymbolSet.isEmpty() && failedBySymbol.isEmpty() && skippedFreshnessBySymbol.isEmpty()) {
                     eval.topCandidates
                 } else {
                     val failedByUpper = if (failedBySymbol.isEmpty()) {
@@ -332,11 +449,22 @@ class DefaultAutoBotRepository(
                             }
                         }
                     }
+                    val skippedFreshByUpper = if (skippedFreshnessBySymbol.isEmpty()) {
+                        emptyMap()
+                    } else {
+                        HashMap<String, String>(skippedFreshnessBySymbol.size).apply {
+                            for ((k, v) in skippedFreshnessBySymbol) {
+                                put(k.uppercase(Locale.US), v)
+                            }
+                        }
+                    }
                     eval.topCandidates.map { cand ->
                         val upperSym = cand.symbol.uppercase(Locale.US)
                         when {
                             upperSym in openedSymbolSet ->
                                 cand.copy(eligible = true, skipReason = "Đã mở lệnh thành công")
+                            upperSym in skippedFreshByUpper ->
+                                cand.copy(eligible = false, skipReason = "⏱️ ${skippedFreshByUpper[upperSym]}")
                             upperSym in failedByUpper ->
                                 cand.copy(eligible = false, skipReason = "❌ Lỗi khớp lệnh: ${failedByUpper[upperSym]}")
                             else -> cand
@@ -346,8 +474,8 @@ class DefaultAutoBotRepository(
 
                 val finalDecision = when {
                     !flagEnabled -> "Auto Bot đang bị tắt bởi Feature Flag (Chỉ hiển thị bảng ứng viên)"
-                    openedCount > 0 && failedBySymbol.isEmpty() ->
-                        "✅ AutoBot đã mở $openedCount lệnh: ${openedLabels.joinToString(", ")}" +
+                    openedCount > 0 && failedBySymbol.isEmpty() -> {
+                        val baseDecision = "✅ AutoBot đã mở $openedCount lệnh: ${openedLabels.joinToString(", ")}" +
                             if (paperFallbackUsed) {
                                 if (sess.marketMode == MarketMode.FUTURES) {
                                     " (Ví Ảo Futures Testnet — Key hiện tại là Spot Testnet)"
@@ -357,6 +485,12 @@ class DefaultAutoBotRepository(
                             } else {
                                 ""
                             }
+                        if (skippedFreshnessBySymbol.isNotEmpty()) {
+                            "$baseDecision • ⏱️ Bỏ qua ${skippedFreshnessBySymbol.size} kèo trễ điểm vào"
+                        } else {
+                            baseDecision
+                        }
+                    }
                     openedCount > 0 && failedBySymbol.isNotEmpty() -> {
                         val firstFail = failedBySymbol.entries.first().let { "${it.key}: ${it.value}" }
                         "✅ Đã mở $openedCount lệnh (${openedLabels.joinToString(", ")}) • ❌ Lỗi ${failedBySymbol.size} lệnh: $firstFail"
@@ -365,16 +499,38 @@ class DefaultAutoBotRepository(
                         val firstFail = failedBySymbol.entries.first().let { "${it.key}: ${it.value}" }
                         "❌ Không thể mở ${failedBySymbol.size} lệnh đã chọn — $firstFail"
                     }
+                    openedCount == 0 && skippedFreshnessBySymbol.isNotEmpty() -> {
+                        val firstSkip = skippedFreshnessBySymbol.entries.first().let { "${it.key}: ${it.value}" }
+                        "⏱️ Bỏ qua ${skippedFreshnessBySymbol.size} lệnh trước khi khớp do mất vị thế đẹp ($firstSkip)"
+                    }
                     else -> eval.lastDecision
                 }
 
-                val updatedStatus = current.copy(
-                    enabled = effectiveEnabled,
-                    openPositionsCount = portfolioRepository.positions.value.size,
-                    lastRunAt = formatClock(System.currentTimeMillis()),
-                    lastDecision = finalDecision,
-                    topCandidates = enrichedCandidates
-                )
+                val postSess = marketRepository.session.value
+                val sessionSwitchedMidCycle = postSess.platform != sess.platform || postSess.env != sess.env
+                if (sessionSwitchedMidCycle) {
+                    return@withLock AppResult.Success(_status.value)
+                }
+
+                val liveAfterLoop = _status.value
+                val disabledMidCycle = effectiveEnabled &&
+                    (!liveAfterLoop.enabled || !featureFlags.isEnabled(FeatureFlagKey.AUTOBOT_ENABLED))
+                val updatedStatus = if (disabledMidCycle) {
+                    liveAfterLoop.copy(
+                        enabled = false,
+                        openPositionsCount = portfolioRepository.positions.value.size,
+                        lastRunAt = formatClock(System.currentTimeMillis()),
+                        topCandidates = enrichedCandidates
+                    )
+                } else {
+                    current.copy(
+                        enabled = effectiveEnabled,
+                        openPositionsCount = portfolioRepository.positions.value.size,
+                        lastRunAt = formatClock(System.currentTimeMillis()),
+                        lastDecision = finalDecision,
+                        topCandidates = enrichedCandidates
+                    )
+                }
                 _status.value = updatedStatus
 
                 if (openedCount > 0) {
@@ -397,10 +553,40 @@ class DefaultAutoBotRepository(
         }
 
     override fun recordSymbolClosed(symbol: String) {
-        val norm = symbol.trim().uppercase(Locale.US)
+        val platform = marketRepository.session.value.platform
+        val norm = engine.normalizeSymbolForPlatform(symbol, platform)
         if (norm.isNotEmpty()) {
-            cooldownBySymbol[norm] = System.currentTimeMillis()
+            val nowMs = System.currentTimeMillis()
+            cooldownBySymbol[norm] = nowMs
+            val rawUpper = symbol.trim().uppercase(Locale.US)
+            if (rawUpper.isNotEmpty() && rawUpper != norm) {
+                cooldownBySymbol[rawUpper] = nowMs
+            }
+            _status.update { prev ->
+                prev.copy(
+                    topCandidates = emptyList(),
+                    lastDecision = if (prev.enabled) {
+                        "Đã đóng $norm — Đã xóa danh sách cũ, chờ quét kèo tươi mới"
+                    } else {
+                        prev.lastDecision
+                    }
+                )
+            }
         }
+    }
+
+    private fun resolveLivePriceFromMap(
+        priceMap: Map<String, Double>,
+        vararg symbols: String
+    ): Double? {
+        for (sym in symbols) {
+            if (sym.isBlank()) continue
+            val direct = priceMap[sym]?.takeIf { it.isFinite() && it > 0.0 }
+            if (direct != null) return direct
+            val upper = priceMap[sym.uppercase(Locale.US)]?.takeIf { it.isFinite() && it > 0.0 }
+            if (upper != null) return upper
+        }
+        return null
     }
 
     private fun persistConfig(platform: TradingPlatform, env: AccountEnv, cfg: AutoBotConfig) {

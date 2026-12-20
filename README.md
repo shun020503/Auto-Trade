@@ -1,4 +1,4 @@
-# Quant Terminal Pro — Multi-Platform Algorithmic Trading Bot (Android & 24/7 Cloud Server)
+# ApexQuant — Multi-Platform Algorithmic Trading Bot (Android & 24/7 Cloud Server)
 
 <p align="center">
   <strong>🌐 Language:</strong>
@@ -15,13 +15,18 @@
 
 ## Overview
 
-**Quant Terminal Pro (`Auto-Trade`)** is an end-to-end algorithmic trading suite combining a **memory-optimized Native Android app** (`android-app/`) and a **24/7 headless Python Cloud/VPS server & Exness MT5 Live Bridge** (`python-server/`).
+**ApexQuant (`Auto-Trade`)** is an end-to-end algorithmic trading suite combining a **memory-optimized Native Android app** (`android-app/`) and a **24/7 headless Python Cloud/VPS server & Exness MT5 Live Bridge** (`python-server/`).
 
 It integrates an **8-Layer Quantitative Confluence Engine + Audited Smart Money (ICT) Analysis**, **Top-Down Multi-Timeframe (MTF) filtering**, **Real-Time Orderflow/Volume & Hard Liquidity filtering**, **3-Stage Structural Trailing Stop-Loss**, **Multi-Session API-Hash State Isolation**, and **3-Tier 24/7 Execution Protection** so active trades keep executing SL/TP and Trailing SL even when your phone screen is locked or turned off.
 
 ---
 
-## Key Features (v5.6.0)
+## Key Features (v5.7.0)
+
+### 0. Standalone Event-Only Trade Notifications, Silent Background & Anti-Stale-Queue AutoBot (NEW in v5.7.0)
+- **Standalone Notification Module (`core/notifications/TradeNotificationModule.kt`):** Completely isolated notification center & in-app configuration screen (`🔔 Thông Báo Lệnh`) with 4 dedicated Android O+ `sound × vibrate` channels. Eliminates continuous foreground notification spam (`IMPORTANCE_MIN`, `VISIBILITY_SECRET`, `FOREGROUND_SERVICE_DEFERRED`, zero 3s telemetry updates) while keeping 24/7 background supervision alive — notifying **ONLY** on **Order Opened**, **Stop-Loss Moved**, and **Order Closed**.
+- **Anti-Stale-Queue Fresh Entry Guard (`EntryFreshnessGuard`):** Eliminates stale queued entries when a slot opens — enforces timeframe signal TTL (`45s/90s/120s`), directional EMA21 stretch & RSI/BB exhaustion guards, real-time pre-execution quote drift / TP1-progress / live R:R checks, and strict `!walletOnly` scan isolation.
+- **Active Position Live R:R Strip & ApexQuant Branding:** Every running position card displays Target `R:R 1:X.XX`, live `+/-X.XXR`, residual Risk / Locked Profit → Target TP USD (with dynamic MT5 `USD/*` VPP), paired with the new **ApexQuant** identity and obsidian-gold-emerald adaptive + legacy launcher icons.
 
 ### 1. 3-Tier 24/7 Uninterrupted Trade Protection (Android 15/16 Hardened)
 - **Tier 1 — Exchange Server-Side Orders:** Automatically places, updates, and cancels both **`STOP_MARKET` (SL)** and **`TAKE_PROFIT_MARKET` (TP)** (`closePosition=true`, `workingType=MARK_PRICE`, `priceProtect=true`) on Binance Futures, plus native `TRADE_ACTION_SLTP` on Exness MT5 live positions.
@@ -60,7 +65,7 @@ Auto-Trade/
 │       ├── main/java/com/example/mybot/
 │       │   ├── core/                      # Contracts, DI, Keystore Vault, BotStateStore, Foreground Service, Cloud Client
 │       │   └── feature/                   # Isolated feature modules (analysis, exchange, autobot, trade, advisor, wallet, markets, settings, techdocs, logs)
-│       └── test/                          # 165 offline unit & integration tests (incl. CleanArchitectureBoundaryTest)
+│       └── test/                          # 212 offline unit & integration tests (incl. CleanArchitectureBoundaryTest)
 ├── python-server/                         # 24/7 Cloud/VPS Python Server & Exness MT5 Live Bridge
 │   ├── server_headless.py                 # 24/7 headless runner (SIGINT/SIGTERM safe)
 │   ├── Dockerfile & docker-compose.yml    # One-command container deployment
@@ -68,7 +73,7 @@ Auto-Trade/
 │   ├── src/                               # Quantitative engine, Binance/CCXT/Exness MT5 adapters, HTTP API
 │   └── tests/                             # Automated Python HTTP & MT5 bridge unit tests
 └── releases/
-    └── apk/                               # Archived verified APKs (v5.2, v5.3, v5.3.1, v5.5, v5.6)
+    └── apk/                               # Archived verified APKs (v5.2, v5.3, v5.3.1, v5.5, v5.6, v5.7)
 ```
 
 ---
@@ -76,9 +81,9 @@ Auto-Trade/
 ## Quick Start
 
 ### Option 1 — Install Prebuilt Android APK
-Download and install the latest verified APK from [`releases/apk/QuantTerminalPro-v5.6-debug.apk`](releases/apk/QuantTerminalPro-v5.6-debug.apk).
+Download and install the latest verified APK from [`releases/apk/ApexQuant-v5.7-debug.apk`](releases/apk/ApexQuant-v5.7-debug.apk).
 
-Older verified builds are archived in [`releases/apk/`](releases/apk/) and tagged in Git (`v5.2.0`, `v5.3.0`, `v5.3.1`, `v5.5.0`, `v5.6.0`) for instant rollback. See [`CHANGELOG.md`](CHANGELOG.md).
+Older verified builds are archived in [`releases/apk/`](releases/apk/) and tagged in Git (`v5.2.0`, `v5.3.0`, `v5.3.1`, `v5.5.0`, `v5.6.0`, `v5.7.0`) for instant rollback. See [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Option 2 — Build Android App from Source (Android Studio / Gradle)
 Requirements: **JDK 17+** (or Android Studio bundled JBR), **Android SDK API 36** (`minSdk = 24`).

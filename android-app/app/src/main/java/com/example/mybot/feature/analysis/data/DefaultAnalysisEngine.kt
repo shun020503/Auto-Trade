@@ -94,8 +94,13 @@ class DefaultAnalysisEngine : AnalysisEnginePort {
             candles = enriched,
             snap = snap
         )
+        val generatedAtMs = System.currentTimeMillis()
         val withTicker = if (ticker == null) {
-            rawRec.copy(volumeFlow = volumeFlow, playbook = playbook)
+            rawRec.copy(
+                volumeFlow = volumeFlow,
+                playbook = playbook,
+                generatedAtMs = generatedAtMs
+            )
         } else {
             rawRec.copy(
                 change24h = ticker.change24h,
@@ -103,7 +108,8 @@ class DefaultAnalysisEngine : AnalysisEnginePort {
                 capTier = if (rawRec.capTier == 4 && ticker.capTier < 4) ticker.capTier else rawRec.capTier,
                 capTierLabel = if (rawRec.capTier == 4 && ticker.capTier < 4) ticker.capTierLabel else rawRec.capTierLabel,
                 volumeFlow = volumeFlow,
-                playbook = playbook
+                playbook = playbook,
+                generatedAtMs = generatedAtMs
             )
         }
         return MarketCapRanker.attachRank(withTicker)
