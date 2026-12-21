@@ -1,6 +1,7 @@
 package com.example.mybot
 
 import android.Manifest
+import android.content.DialogInterface
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Typeface
@@ -14,6 +15,7 @@ import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.AnimRes
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.GravityCompat
@@ -38,6 +40,7 @@ import com.example.mybot.core.contracts.AutoBotStatus
 import com.example.mybot.core.contracts.FeatureEntry
 import com.example.mybot.core.contracts.FeatureSlot
 import com.example.mybot.core.contracts.LivePriceState
+import com.example.mybot.core.contracts.PendingBreakevenRequest
 import com.example.mybot.core.contracts.TradingPlatform
 import com.example.mybot.core.contracts.TradingSessionState
 import com.example.mybot.core.service.BotGuardianService
@@ -45,9 +48,13 @@ import com.example.mybot.core.ui.TabSwipeGestureHelper
 import com.example.mybot.core.ui.UiExtensions
 import com.example.mybot.databinding.ActivityMainBinding
 import com.example.mybot.databinding.ItemBottomNavTabBinding
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 /**
  * Memory-Optimized, Decoupled Binance-Pro Application Shell.
@@ -106,6 +113,9 @@ class MainActivity : AppCompatActivity() {
     private var tvDrawerEquity: TextView? = null
     private var tvDrawerEnvBadge: TextView? = null
     private var tvDrawerPnl: TextView? = null
+    private var breakevenConfirmDialog: AlertDialog? = null
+    private var breakevenDialogPositionId: String? = null
+    private var breakevenCountdownJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -147,6 +157,7 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         container.isUiInForeground = false
+        dismissBreakevenConfirmDialog()
         if (::binding.isInitialized) {
             cancelAndResetSwipeContainer()
         }
@@ -157,6 +168,11 @@ class MainActivity : AppCompatActivity() {
             BotGuardianService.stop(this)
             container.marketRepository.stopRealtimeLoops()
         }
+    }
+
+    override fun onDestroy() {
+        dismissBreakevenConfirmDialog()
+        super.onDestroy()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -258,6 +274,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun canSwipeBetweenBottomTabs(): Boolean {
         if (isFinishing || isDestroyed || isShowingOnboarding) return false
+        if (breakevenConfirmDialog?.isShowing == true) return false
         if (activeDrawerFeatureId != null) return false
         if (binding.drawerLayout.isDrawerOpen(GravityCompat.START) ||
             binding.drawerLayout.isDrawerVisible(GravityCompat.START)
@@ -400,9 +417,6 @@ class MainActivity : AppCompatActivity() {
             val platform = when (item.itemId) {
                 R.id.drawer_platform_binance -> TradingPlatform.BINANCE
                 R.id.drawer_platform_mt5 -> TradingPlatform.MT5
-                R.id.drawer_platform_bybit -> TradingPlatform.BYBIT
-                R.id.drawer_platform_okx -> TradingPlatform.OKX
-                R.id.drawer_platform_bitget -> TradingPlatform.BITGET
                 else -> null
             }
             if (platform != null) {
@@ -488,6 +502,11 @@ class MainActivity : AppCompatActivity() {
                         .setIcon(entry.meta.iconRes)
                 }
             }
+        }
+
+        val openDrawerId = activeDrawerFeatureId
+        if (openDrawerId != null && container.featureRegistry.findById(openDrawerId) == null) {
+            closeDrawerFeature()
         }
     }
 
@@ -580,6 +599,7 @@ class MainActivity : AppCompatActivity() {
                 if (!restoreIfExists || supportFragmentManager.findFragmentByTag(drawerEntry.id) == null) {
                     replaceFragment(drawerEntry.createFragment(), drawerEntry.id)
                 }
+                renderBreakevenPromptDialog(container.portfolioRepository.pendingBreakevenPrompt.value)
                 return
             }
             activeDrawerFeatureId = null
@@ -587,6 +607,7 @@ class MainActivity : AppCompatActivity() {
 
         val targetId = container.featureRegistry.findById(activeTabId)?.id ?: firstBottomTabId()
         openBottomTabById(targetId, forceReplace = !restoreIfExists)
+        renderBreakevenPromptDialog(container.portfolioRepository.pendingBreakevenPrompt.value)
     }
 
     private fun setShellChromeVisible(visible: Boolean) {
@@ -749,7 +770,102 @@ class MainActivity : AppCompatActivity() {
                         handleNavCommand(cmd)
                     }
                 }
+                launch {
+                    container.portfolioRepository.pendingBreakevenPrompt.collect { request ->
+                        renderBreakevenPromptDialog(request)
+                    }
+                }
             }
+        }
+    }
+
+    private fun renderBreakevenPromptDialog(request: PendingBreakevenRequest?) {
+        if (request == null || isFinishing || isDestroyed || isShowingOnboarding) {
+            dismissBreakevenConfirmDialog()
+            return
+        }
+        if (breakevenDialogPositionId == request.positionId && breakevenConfirmDialog?.isShowing == true) {
+            return
+        }
+        dismissBreakevenConfirmDialog()
+
+        val initialRemainingSec = computeRemainingBreakevenSeconds(request)
+        val targetPositionId = request.positionId
+        val dialog = MaterialAlertDialogBuilder(this, R.style.QuantAlertDialog)
+            .setTitle("🛡️ Xác Nhận Kéo SL Về Hòa (BE)")
+            .setMessage(formatBreakevenDialogMessage(request, initialRemainingSec))
+            .setCancelable(false)
+            .setPositiveButton("✅ Kéo SL Về Hòa Ngay (${initialRemainingSec}s)") { _, _ ->
+                dismissBreakevenConfirmDialog()
+                lifecycleScope.launch(container.dispatchers.io + exceptionHandler) {
+                    container.portfolioRepository.confirmPendingBreakeven(targetPositionId)
+                }
+            }
+            .setNegativeButton("❌ Giữ SL Cũ") { _, _ ->
+                dismissBreakevenConfirmDialog()
+                lifecycleScope.launch(container.dispatchers.io + exceptionHandler) {
+                    container.portfolioRepository.declinePendingBreakeven(targetPositionId)
+                }
+            }
+            .create()
+
+        breakevenConfirmDialog = dialog
+        breakevenDialogPositionId = targetPositionId
+        dialog.show()
+
+        breakevenCountdownJob = lifecycleScope.launch(exceptionHandler) {
+            while (dialog.isShowing && !isFinishing && !isDestroyed) {
+                val remainingSec = computeRemainingBreakevenSeconds(request)
+                dialog.setMessage(formatBreakevenDialogMessage(request, remainingSec))
+                dialog.getButton(DialogInterface.BUTTON_POSITIVE)?.text =
+                    "✅ Kéo SL Về Hòa Ngay (${remainingSec}s)"
+                if (remainingSec <= 0L) break
+                delay(BREAKEVEN_COUNTDOWN_TICK_MS)
+            }
+        }
+    }
+
+    private fun dismissBreakevenConfirmDialog() {
+        breakevenCountdownJob?.cancel()
+        breakevenCountdownJob = null
+        breakevenDialogPositionId = null
+        val dlg = breakevenConfirmDialog
+        breakevenConfirmDialog = null
+        if (dlg != null && dlg.isShowing) {
+            dlg.dismiss()
+        }
+    }
+
+    private fun computeRemainingBreakevenSeconds(request: PendingBreakevenRequest): Long {
+        val remainingMs = (request.expiresAtMs - System.currentTimeMillis()).coerceAtLeast(0L)
+        val maxSec = request.timeoutSeconds.toLong().coerceAtLeast(1L)
+        return ((remainingMs + 999L) / 1000L).coerceIn(0L, maxSec)
+    }
+
+    private fun formatBreakevenDialogMessage(
+        request: PendingBreakevenRequest,
+        remainingSec: Long
+    ): String {
+        val entryText = PriceFormatter.formatSmartPrice(request.entryPrice)
+        val oldSlText = if (request.currentStopLoss > 0.0) {
+            PriceFormatter.formatSmartPrice(request.currentStopLoss)
+        } else {
+            "Chưa đặt"
+        }
+        val beSlText = PriceFormatter.formatSmartPrice(request.proposedBreakevenSl)
+        val triggerText = PriceFormatter.formatSmartPrice(request.triggerPrice)
+        val rText = if (request.currentR.isFinite() && request.currentR > 0.0) {
+            String.format(Locale.US, " (+%.2fR)", request.currentR)
+        } else {
+            ""
+        }
+        return buildString {
+            appendLine("${request.symbol} • ${request.side.id}")
+            appendLine("Giá vào (Entry): $entryText")
+            appendLine("SL hiện tại: $oldSlText  →  SL hòa vốn: $beSlText")
+            appendLine("Giá hiện tại: $triggerText$rText")
+            appendLine()
+            append("⏱️ Tự động kéo SL về hòa sau: ${remainingSec}s")
         }
     }
 
@@ -760,6 +876,7 @@ class MainActivity : AppCompatActivity() {
             AppNavCommand.OpenWallet -> openBottomTabById(ID_WALLET)
             AppNavCommand.OpenAutoBot -> openBottomTabById(ID_AUTOBOT)
             AppNavCommand.OpenNotifications -> openDrawerFeatureById(ID_NOTIFICATIONS)
+            AppNavCommand.OpenUpdates -> openDrawerFeatureById(ID_UPDATES)
             is AppNavCommand.OpenSettings -> {
                 val args = cmd.focusPlatform?.let { plat ->
                     Bundle().apply { putString(ARG_FOCUS_PLATFORM, plat.id) }
@@ -819,9 +936,6 @@ class MainActivity : AppCompatActivity() {
         val platformItemId = when (sess.platform) {
             TradingPlatform.BINANCE -> R.id.drawer_platform_binance
             TradingPlatform.MT5 -> R.id.drawer_platform_mt5
-            TradingPlatform.BYBIT -> R.id.drawer_platform_bybit
-            TradingPlatform.OKX -> R.id.drawer_platform_okx
-            TradingPlatform.BITGET -> R.id.drawer_platform_bitget
         }
         binding.navigationView.setCheckedItem(platformItemId)
 
@@ -848,6 +962,7 @@ class MainActivity : AppCompatActivity() {
         private const val ID_WALLET = "wallet"
         private const val ID_SETTINGS = "settings"
         private const val ID_NOTIFICATIONS = "notifications"
+        private const val ID_UPDATES = "updates"
 
         private const val TAG_ONBOARDING = "first_launch_onboarding"
         private const val ARG_FOCUS_PLATFORM = "focus_platform"
@@ -857,5 +972,6 @@ class MainActivity : AppCompatActivity() {
         private const val SWIPE_EXIT_DURATION_MS = 85L
         private const val SWIPE_ENTER_DURATION_MS = 220L
         private const val SWIPE_SPRING_BACK_DURATION_MS = 200L
+        private const val BREAKEVEN_COUNTDOWN_TICK_MS = 250L
     }
 }

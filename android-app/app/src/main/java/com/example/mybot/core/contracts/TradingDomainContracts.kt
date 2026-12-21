@@ -21,16 +21,13 @@ enum class TradingPlatform(
     val needsPassphrase: Boolean = false
 ) {
     BINANCE("BINANCE", "Binance (Spot & Futures)", "BINANCE", "USDT", "Coin", "BTC/USDT"),
-    MT5("MT5", "MetaTrader 5 (Forex & Vàng)", "MT5", "USD", "Lot", "XAU/USD"),
-    BYBIT("BYBIT", "Bybit (Crypto)", "BYBIT", "USDT", "Coin", "BTC/USDT"),
-    OKX("OKX", "OKX (Crypto)", "OKX", "USDT", "Coin", "BTC/USDT", needsPassphrase = true),
-    BITGET("BITGET", "Bitget (Crypto)", "BITGET", "USDT", "Coin", "BTC/USDT", needsPassphrase = true);
+    MT5("MT5", "MetaTrader 5 (Exness / Forex & Vàng)", "MT5", "USD", "Lot", "XAU/USD");
 
     val isMt5: Boolean get() = this == MT5
 
     companion object {
         fun fromId(raw: String?): TradingPlatform {
-            val key = raw?.trim()?.uppercase() ?: "BINANCE"
+            val key = raw?.trim()?.uppercase(Locale.US) ?: "BINANCE"
             return entries.firstOrNull { it.id == key } ?: BINANCE
         }
     }
@@ -334,7 +331,10 @@ data class IndicatorSnapshot(
     val macroHigh: Double,
     val macroLow: Double,
     val fibRange: Double,
-    val ict: IctAnalysis = IctAnalysis()
+    val ict: IctAnalysis = IctAnalysis(),
+    val liveFlashWickRatio: Double = 0.0,
+    val hasFlashWick: Boolean = false,
+    val hasMidBarRepaintFlip: Boolean = false
 )
 
 data class PillarScores(
@@ -538,7 +538,8 @@ data class PositionItem(
     val entryTimeframe: String = "",
     val exchangeStopOrderId: String = "",
     val exchangeTakeProfitOrderId: String = "",
-    val slHistory: List<StopLossHistoryEntry> = emptyList()
+    val slHistory: List<StopLossHistoryEntry> = emptyList(),
+    val breakevenPromptDeclined: Boolean = false
 ) {
     fun unrealizedPnl(livePrice: Double = markPrice): Double {
         val p = if (livePrice > 0.0) livePrice else entryPrice
@@ -844,7 +845,10 @@ data class PlatformCredentials(
     val mt5Password: String = "",
     val mt5Server: String = "",
     val mt5BridgeUrl: String = "",
-    val exnessSymbolSuffix: String = "m"
+    val exnessSymbolSuffix: String = "m",
+    val mt5ApiToken: String = "",
+    val mt5AccountId: String = "",
+    val mt5Region: String = "london"
 )
 
 data class RemoteCloudConfig(
@@ -880,7 +884,9 @@ data class Mt5Diagnostics(
     val errorCode: Int = -10003,
     val diagnosisVi: String = "Android không chạy trực tiếp tiến trình Windows terminal64.exe (IPC -10003). Bạn có thể giao dịch ngay trên MT5 Demo Engine (\$10,000 USD) với giá Vàng/Forex thực, hoặc kết nối Bridge tới máy tính Windows đang chạy ApexQuant MT5 Bridge.",
     val exnessLiveFeedActive: Boolean = false,
-    val exnessSymbolSuffix: String = "m"
+    val exnessSymbolSuffix: String = "m",
+    val hasCloudApiConnected: Boolean = false,
+    val cloudRegion: String = "london"
 )
 
 data class AuthStatusSnapshot(
@@ -946,13 +952,22 @@ data class AccountScopeKey(
                 val server = creds.mt5Server.trim().uppercase(Locale.US)
                 val login = creds.mt5Login.trim()
                 val bridge = creds.mt5BridgeUrl.trim().lowercase(Locale.US)
-                if (server.isEmpty() && login.isEmpty() && bridge.isEmpty()) {
+                val cloudAccountId = creds.mt5AccountId.trim().lowercase(Locale.US)
+                val cloudToken = creds.mt5ApiToken.trim()
+                val hasCloud = cloudAccountId.isNotEmpty() || cloudToken.isNotEmpty()
+                if (server.isEmpty() && login.isEmpty() && bridge.isEmpty() && !hasCloud) {
                     return DEFAULT_ACCOUNT_ID
                 }
-                if (env.isTestnet && bridge.isEmpty() && login.isEmpty()) {
+                if (env.isTestnet && bridge.isEmpty() && login.isEmpty() && !hasCloud) {
                     return DEFAULT_ACCOUNT_ID
                 }
-                return "acc_${sha256Hex("MT5|${env.id}|$server|$login|$bridge").take(12)}"
+                val hashInput = if (hasCloud) {
+                    val tokenDigest = if (cloudToken.isEmpty()) "" else sha256Hex(cloudToken)
+                    "MT5|${env.id}|$server|$login|$bridge|$cloudAccountId|$tokenDigest"
+                } else {
+                    "MT5|${env.id}|$server|$login|$bridge"
+                }
+                return "acc_${sha256Hex(hashInput).take(12)}"
             }
 
             val cleanApiKey = creds.apiKey.trim()
@@ -1031,7 +1046,25 @@ data class TrailingStopDecision(
     val isRiskReductionOnly: Boolean = false
 )
 
+data class PendingBreakevenRequest(
+    val positionId: String,
+    val symbol: String,
+    val side: TradeSide,
+    val entryPrice: Double,
+    val currentStopLoss: Double,
+    val proposedBreakevenSl: Double,
+    val triggerPrice: Double,
+    val currentR: Double = 0.0,
+    val createdAtMs: Long,
+    val expiresAtMs: Long,
+    val timeoutSeconds: Int = 15
+)
+
 sealed interface PositionMonitorEvent {
+    data class BreakevenRequested(
+        val request: PendingBreakevenRequest
+    ) : PositionMonitorEvent
+
     data class BreakevenMoved(
         val position: PositionItem,
         val triggerPrice: Double,

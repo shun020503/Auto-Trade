@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import com.example.mybot.core.di.AppContainer
 import com.example.mybot.core.notifications.NotificationFeatureEntry
+import com.example.mybot.core.updates.AppUpdatesFeatureEntry
 import com.example.mybot.feature.advisor.presentation.AdvisorFeatureEntry
 import com.example.mybot.feature.autobot.presentation.AutoBotFeatureEntry
 import com.example.mybot.feature.logs.presentation.LogsFeatureEntry
@@ -16,7 +17,7 @@ import com.example.mybot.feature.wallet.presentation.WalletFeatureEntry
 
 /**
  * Single Application Composition Root.
- * Initializes Manual DI [AppContainer] and registers all 9 isolated [com.example.mybot.core.contracts.FeatureEntry]
+ * Initializes Manual DI [AppContainer] and registers all 10 isolated [com.example.mybot.core.contracts.FeatureEntry]
  * plugins plus [SettingsOnboardingEntry] into [AppContainer.featureRegistry].
  */
 class MyBotApplication : Application() {
@@ -36,6 +37,7 @@ class MyBotApplication : Application() {
                 WalletFeatureEntry(),
                 SettingsFeatureEntry(),
                 TechDocsFeatureEntry(),
+                AppUpdatesFeatureEntry(),
                 LogsFeatureEntry(),
                 NotificationFeatureEntry()
             ),

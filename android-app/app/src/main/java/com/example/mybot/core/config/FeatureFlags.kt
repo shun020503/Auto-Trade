@@ -20,7 +20,8 @@ enum class FeatureFlagKey {
     LOGS_ENABLED,
     NOTIFICATIONS_ENABLED,
     TRADINGVIEW_WEBVIEW_ENABLED,
-    ONBOARDING_ENABLED
+    ONBOARDING_ENABLED,
+    UPDATES_LOG_ENABLED
 }
 
 data class FeatureFlagConfig(
@@ -34,7 +35,8 @@ data class FeatureFlagConfig(
     val logsEnabled: Boolean = true,
     val notificationsEnabled: Boolean = true,
     val tradingViewWebViewEnabled: Boolean = true,
-    val onboardingEnabled: Boolean = true
+    val onboardingEnabled: Boolean = true,
+    val updatesLogEnabled: Boolean = true
 ) {
     fun isEnabled(key: FeatureFlagKey): Boolean = when (key) {
         FeatureFlagKey.MARKETS_ENABLED -> marketsEnabled
@@ -48,6 +50,7 @@ data class FeatureFlagConfig(
         FeatureFlagKey.NOTIFICATIONS_ENABLED -> notificationsEnabled
         FeatureFlagKey.TRADINGVIEW_WEBVIEW_ENABLED -> tradingViewWebViewEnabled
         FeatureFlagKey.ONBOARDING_ENABLED -> onboardingEnabled
+        FeatureFlagKey.UPDATES_LOG_ENABLED -> updatesLogEnabled
     }
 
     fun withOverride(key: FeatureFlagKey, enabled: Boolean): FeatureFlagConfig = when (key) {
@@ -62,6 +65,7 @@ data class FeatureFlagConfig(
         FeatureFlagKey.NOTIFICATIONS_ENABLED -> copy(notificationsEnabled = enabled)
         FeatureFlagKey.TRADINGVIEW_WEBVIEW_ENABLED -> copy(tradingViewWebViewEnabled = enabled)
         FeatureFlagKey.ONBOARDING_ENABLED -> copy(onboardingEnabled = enabled)
+        FeatureFlagKey.UPDATES_LOG_ENABLED -> copy(updatesLogEnabled = enabled)
     }
 }
 

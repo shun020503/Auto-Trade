@@ -75,7 +75,7 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- Step 1: 5 Platform Pills -->
+        <!-- Step 1: 2 Platform Pills (Binance & MetaTrader 5 / Exness) -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -85,87 +85,45 @@
             android:textSize="13sp"
             android:textStyle="bold" />
 
-        <HorizontalScrollView
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:scrollbars="none">
+            android:orientation="horizontal">
 
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
+            <TextView
+                android:id="@+id/onbPlatBinance"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_pill_gold"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:text="🟡 Binance"
+                android:textColor="@color/binance_gold"
+                android:textSize="12sp"
+                android:textStyle="bold" />
 
-                <TextView
-                    android:id="@+id/onbPlatBinance"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_pill_gold"
-                    android:gravity="center"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
-                    android:text="🟡 Binance"
-                    android:textColor="@color/binance_gold"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/onbPlatMt5"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_pill_surface"
-                    android:gravity="center"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
-                    android:text="📈 MT5"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/onbPlatBybit"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_pill_surface"
-                    android:gravity="center"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
-                    android:text="⚫ Bybit"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/onbPlatOkx"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:layout_marginEnd="6dp"
-                    android:background="@drawable/bg_pill_surface"
-                    android:gravity="center"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
-                    android:text="⚪ OKX"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/onbPlatBitget"
-                    android:layout_width="wrap_content"
-                    android:layout_height="34dp"
-                    android:background="@drawable/bg_pill_surface"
-                    android:gravity="center"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
-                    android:text="🔵 Bitget"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-        </HorizontalScrollView>
+            <TextView
+                android:id="@+id/onbPlatMt5"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_pill_surface"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:text="📈 MT5 (Exness)"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
 
         <!-- Step 2: 2 Environment Cards -->
         <TextView
@@ -310,33 +268,6 @@
                         android:importantForAutofill="no"
                         android:inputType="textPassword"
                         tools:targetApi="o" />
-
-                    <LinearLayout
-                        android:id="@+id/onbGroupPassphrase"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:orientation="vertical"
-                        android:visibility="gone">
-
-                        <TextView
-                            style="@style/QuantInputLabel"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="Passphrase (OKX / Bitget)" />
-
-                        <EditText
-                            android:id="@+id/onbEtPassphrase"
-                            style="@style/QuantInputField"
-                            android:layout_width="match_parent"
-                            android:layout_height="44dp"
-                            android:layout_marginTop="4dp"
-                            android:fontFamily="monospace"
-                            android:hint="Nhập Passphrase"
-                            android:importantForAutofill="no"
-                            android:inputType="textPassword"
-                            tools:targetApi="o" />
-                    </LinearLayout>
                 </LinearLayout>
 
                 <!-- MT5 Inputs -->
@@ -349,9 +280,78 @@
                     android:visibility="gone">
 
                     <TextView
+                        android:id="@+id/onbTvMt5ExnessApiNote"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_input_box"
+                        android:lineSpacingMultiplier="1.2"
+                        android:padding="9dp"
+                        android:text="ℹ️ Lưu ý về API Key Exness: API Key từ Exness Personal Area là Partner/PA API (không mở cổng đặt lệnh MT5). Để chạy Exness MT5 Real trên Android, dùng MetaApi Cloud Token + Account ID (không cần PC) hoặc Exness PC/VPS Bridge."
+                        android:textColor="@color/binance_gold"
+                        android:textSize="11sp" />
+
+                    <TextView
                         style="@style/QuantInputLabel"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="MetaApi Cloud Auth Token (Kết nối Exness không cần PC)" />
+
+                    <EditText
+                        android:id="@+id/onbEtMt5ApiToken"
+                        style="@style/QuantInputField"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="monospace"
+                        android:hint="Dán MetaApi Cloud Auth Token"
+                        android:importantForAutofill="no"
+                        android:inputType="textPassword"
+                        tools:targetApi="o" />
+
+                    <TextView
+                        style="@style/QuantInputLabel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="MetaApi Account ID" />
+
+                    <EditText
+                        android:id="@+id/onbEtMt5AccountId"
+                        style="@style/QuantInputField"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="monospace"
+                        android:hint="VD: e2f4a6b8-1122-3344-5566-778899aabbcc"
+                        android:importantForAutofill="no"
+                        android:inputType="textNoSuggestions"
+                        tools:targetApi="o" />
+
+                    <TextView
+                        style="@style/QuantInputLabel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="MetaApi Region (Tùy chọn — Mặc định: london)" />
+
+                    <EditText
+                        android:id="@+id/onbEtMt5Region"
+                        style="@style/QuantInputField"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="monospace"
+                        android:hint="london / singapore / new-york"
+                        android:importantForAutofill="no"
+                        android:inputType="textNoSuggestions"
+                        tools:targetApi="o" />
+
+                    <TextView
+                        style="@style/QuantInputLabel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
                         android:text="MT5 Login" />
 
                     <EditText

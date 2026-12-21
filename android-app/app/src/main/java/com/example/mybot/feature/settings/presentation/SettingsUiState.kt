@@ -17,6 +17,7 @@ data class SettingsUiState(
     val feedbackMessage: String? = null,
     val feedbackIsSuccess: Boolean = true,
     val ramSaverEnabled: Boolean = false,
+    val updatesLogEnabled: Boolean = true,
     val guardianKeepAliveEnabled: Boolean = true,
     val remoteCloudConfig: RemoteCloudConfig = RemoteCloudConfig(),
     val remoteCloudStatus: RemoteCloudStatus = RemoteCloudStatus(),

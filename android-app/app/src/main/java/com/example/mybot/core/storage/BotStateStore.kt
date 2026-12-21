@@ -460,6 +460,7 @@ class BotStateStore(
                 put("exchangeStopOrderId", p.exchangeStopOrderId)
                 put("exchangeTakeProfitOrderId", p.exchangeTakeProfitOrderId)
                 put("slHistory", serializeSlHistory(p.slHistory))
+                put("breakevenPromptDeclined", p.breakevenPromptDeclined)
             })
         }
     }
@@ -508,7 +509,8 @@ class BotStateStore(
                     entryTimeframe = o.optString("entryTimeframe", ""),
                     exchangeStopOrderId = o.optString("exchangeStopOrderId", ""),
                     exchangeTakeProfitOrderId = o.optString("exchangeTakeProfitOrderId", ""),
-                    slHistory = parseSlHistory(o.optJSONArray("slHistory"))
+                    slHistory = parseSlHistory(o.optJSONArray("slHistory")),
+                    breakevenPromptDeclined = o.optBoolean("breakevenPromptDeclined", false)
                 )
             )
         }

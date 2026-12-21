@@ -91,9 +91,11 @@ object TradingViewLightweightHtml {
       pointer-events: none;
     }
     #hudSummaryBar {
-      display: inline-block;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
       max-width: 100%;
-      background: rgba(11, 14, 17, 0.84);
+      background: rgba(11, 14, 17, 0.86);
       border: 1px solid #2B3139;
       border-radius: 6px;
       padding: 3px 8px;
@@ -103,7 +105,29 @@ object TradingViewLightweightHtml {
       line-height: 1.35;
       white-space: nowrap;
       overflow: hidden;
+    }
+    #hudSummaryText {
+      overflow: hidden;
       text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    #liveTickBadge {
+      display: inline-block;
+      flex-shrink: 0;
+      padding: 1px 5px;
+      border-radius: 999px;
+      background: rgba(14, 203, 129, 0.14);
+      border: 1px solid rgba(14, 203, 129, 0.45);
+      color: #0ECB81;
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+      transition: background 180ms ease, border-color 180ms ease, color 180ms ease;
+    }
+    #liveTickBadge.tick-flash {
+      background: rgba(14, 203, 129, 0.36);
+      border-color: #0ECB81;
+      color: #FFFFFF;
     }
     #layerPills {
       display: flex;
@@ -135,7 +159,7 @@ object TradingViewLightweightHtml {
     <div id="tvLwChart"></div>
     <canvas id="zoneOverlay"></canvas>
     <div id="hudWrapper">
-      <div id="hudSummaryBar">🤖 Đang tải cấu trúc xu hướng chính &amp; nhịp hồi...</div>
+      <div id="hudSummaryBar"><span id="liveTickBadge">● LIVE</span><span id="hudSummaryText">🤖 Đang tải cấu trúc xu hướng chính &amp; nhịp hồi...</span></div>
       <div id="layerPills">
         <span id="pillEmaSt" class="layer-pill" data-layer="emaSt">EMA/ST</span>
         <span id="pillSwings" class="layer-pill" data-layer="swings">Đỉnh-Đáy</span>
@@ -150,13 +174,20 @@ object TradingViewLightweightHtml {
       var rootEl = document.getElementById('chartRoot');
       var containerEl = document.getElementById('tvLwChart');
       var canvasEl = document.getElementById('zoneOverlay');
-      var hudBarEl = document.getElementById('hudSummaryBar');
+      var hudTextEl = document.getElementById('hudSummaryText');
+      var liveTickBadgeEl = document.getElementById('liveTickBadge');
 
       var state = {
         hasInitialData: false,
         lastFitKey: '',
         lastBarTime: 0,
         firstBarTime: 0,
+        lastBar: null,
+        lastPrice: 0,
+        timeframeSec: 0,
+        pendingLiveTick: null,
+        livePriceLine: null,
+        tickFlashTimer: null,
         showEmaSt: true,
         showSwings: true,
         showZones: true,
@@ -383,7 +414,81 @@ object TradingViewLightweightHtml {
       function updateHud(summary, priceText) {
         var prefix = summary || 'Đang đồng bộ cấu trúc...';
         var suffix = priceText ? (' • Giá: ' + priceText) : '';
-        hudBarEl.textContent = prefix + suffix;
+        if (hudTextEl) {
+          hudTextEl.textContent = prefix + suffix;
+        }
+      }
+
+      function formatClockFromDisplaySec(displaySec) {
+        var sec = (typeof displaySec === 'number' && isFinite(displaySec) && displaySec > 0)
+          ? Math.floor(displaySec)
+          : (Math.floor(Date.now() / 1000) + 25200);
+        var d = new Date(sec * 1000);
+        var hh = String(d.getUTCHours()).padStart(2, '0');
+        var mm = String(d.getUTCMinutes()).padStart(2, '0');
+        var ss = String(d.getUTCSeconds()).padStart(2, '0');
+        return hh + ':' + mm + ':' + ss;
+      }
+
+      function flashLiveTickBadge(displaySec) {
+        if (!liveTickBadgeEl) return;
+        liveTickBadgeEl.textContent = '● LIVE ' + formatClockFromDisplaySec(displaySec);
+        liveTickBadgeEl.classList.add('tick-flash');
+        if (state.tickFlashTimer) {
+          window.clearTimeout(state.tickFlashTimer);
+        }
+        state.tickFlashTimer = window.setTimeout(function() {
+          if (liveTickBadgeEl) {
+            liveTickBadgeEl.classList.remove('tick-flash');
+          }
+        }, 280);
+      }
+
+      function updateLivePriceLine(price, prevPrice) {
+        if (typeof price !== 'number' || !isFinite(price) || price <= 0) return;
+        var lineColor = (prevPrice > 0 && price < prevPrice) ? '#F6465D' : '#0ECB81';
+        try {
+          if (!state.livePriceLine) {
+            state.livePriceLine = candleSeries.createPriceLine({
+              price: price,
+              color: lineColor,
+              lineWidth: 1,
+              lineStyle: resolveLineStyle('dotted'),
+              axisLabelVisible: true,
+              title: 'LIVE'
+            });
+          } else {
+            state.livePriceLine.applyOptions({
+              price: price,
+              color: lineColor
+            });
+          }
+        } catch (err) {
+          console.warn('updateLivePriceLine warning', err);
+        }
+      }
+
+      function clearLivePriceLine() {
+        if (!state.livePriceLine) return;
+        try {
+          candleSeries.removePriceLine(state.livePriceLine);
+        } catch (err) {
+          console.warn('clearLivePriceLine warning', err);
+        }
+        state.livePriceLine = null;
+      }
+
+      function inferTimeframeSec(candles, explicitTfSec) {
+        if (typeof explicitTfSec === 'number' && isFinite(explicitTfSec) && explicitTfSec >= 60) {
+          return Math.floor(explicitTfSec);
+        }
+        if (Array.isArray(candles) && candles.length >= 2) {
+          var diff = candles[candles.length - 1].time - candles[candles.length - 2].time;
+          if (isFinite(diff) && diff >= 60) {
+            return Math.floor(diff);
+          }
+        }
+        return state.timeframeSec || 0;
       }
 
       function syncLayerVisibilities() {
@@ -443,6 +548,96 @@ object TradingViewLightweightHtml {
         });
       }
 
+      function applyNormalizedLiveTick(tick) {
+        if (!tick) return;
+        if (!state.hasInitialData) {
+          state.pendingLiveTick = tick;
+          return;
+        }
+        if (tick.chartKey && state.lastFitKey && tick.chartKey !== state.lastFitKey) {
+          return;
+        }
+
+        var price = (typeof tick.livePrice === 'number' && isFinite(tick.livePrice) && tick.livePrice > 0)
+          ? tick.livePrice
+          : ((tick.lastBar && typeof tick.lastBar.close === 'number' && isFinite(tick.lastBar.close)) ? tick.lastBar.close : 0);
+        var tfSec = (typeof tick.timeframeSec === 'number' && isFinite(tick.timeframeSec) && tick.timeframeSec >= 60)
+          ? Math.floor(tick.timeframeSec)
+          : state.timeframeSec;
+        var nowSec = (typeof tick.nowSec === 'number' && isFinite(tick.nowSec) && tick.nowSec > 0)
+          ? Math.floor(tick.nowSec)
+          : (Math.floor(Date.now() / 1000) + 25200);
+
+        if (price > 0 && state.lastBar) {
+          if (tick.lastBar && typeof tick.lastBar.time === 'number' && tick.lastBar.time > state.lastBar.time) {
+            var incomingNext = {
+              time: tick.lastBar.time,
+              open: tick.lastBar.open,
+              high: Math.max(tick.lastBar.high, price),
+              low: Math.min(tick.lastBar.low, price),
+              close: price
+            };
+            candleSeries.update(incomingNext);
+            state.lastBar = incomingNext;
+            state.lastBarTime = incomingNext.time;
+          } else {
+            var rolledOver = false;
+            if (tfSec >= 60) {
+              var utcNowSec = nowSec - 25200;
+              var barTime = Math.floor(utcNowSec / tfSec) * tfSec + 25200;
+              if (barTime > state.lastBar.time && (barTime - state.lastBar.time) <= tfSec * 4) {
+                var freshBar = {
+                  time: barTime,
+                  open: state.lastBar.close,
+                  high: Math.max(state.lastBar.close, price),
+                  low: Math.min(state.lastBar.close, price),
+                  close: price
+                };
+                candleSeries.update(freshBar);
+                state.lastBar = freshBar;
+                state.lastBarTime = barTime;
+                rolledOver = true;
+              }
+            }
+            if (!rolledOver) {
+              var baseBar = (tick.lastBar && typeof tick.lastBar.time === 'number' && tick.lastBar.time === state.lastBar.time)
+                ? tick.lastBar
+                : state.lastBar;
+              var updatedBar = {
+                time: baseBar.time,
+                open: baseBar.open,
+                high: Math.max(baseBar.high, price),
+                low: Math.min(baseBar.low, price),
+                close: price
+              };
+              candleSeries.update(updatedBar);
+              state.lastBar = updatedBar;
+              state.lastBarTime = updatedBar.time;
+            }
+          }
+          updateLivePriceLine(price, state.lastPrice);
+          state.lastPrice = price;
+        } else if (tick.lastBar && typeof tick.lastBar.time === 'number' && tick.lastBar.time >= state.lastBarTime) {
+          candleSeries.update(tick.lastBar);
+          state.lastBar = Object.assign({}, tick.lastBar);
+          state.lastBarTime = tick.lastBar.time;
+          if (tick.lastBar.close > 0) {
+            updateLivePriceLine(tick.lastBar.close, state.lastPrice);
+            state.lastPrice = tick.lastBar.close;
+          }
+        }
+
+        if (Array.isArray(tick.priceLines)) {
+          state.priceLinesData = tick.priceLines;
+          rebuildPriceLines();
+        }
+        if (tick.hudSummary || tick.livePriceText) {
+          updateHud(tick.hudSummary, tick.livePriceText);
+        }
+        flashLiveTickBadge(nowSec);
+        scheduleDrawZones();
+      }
+
       window.quantSetFullData = function(rawPayload) {
         try {
           var payload = (typeof rawPayload === 'string') ? JSON.parse(rawPayload) : rawPayload;
@@ -453,14 +648,35 @@ object TradingViewLightweightHtml {
           }
 
           var candles = Array.isArray(payload.candles) ? payload.candles : [];
+          var incomingKey = (typeof payload.chartKey === 'string') ? payload.chartKey : '';
+          var keyChanged = Boolean(incomingKey && incomingKey !== state.lastFitKey);
+          if (keyChanged || candles.length === 0) {
+            clearLivePriceLine();
+            state.lastPrice = 0;
+            if (candles.length === 0 || (state.lastFitKey && keyChanged)) {
+              state.pendingLiveTick = null;
+            }
+          }
           candleSeries.setData(candles);
+          state.timeframeSec = inferTimeframeSec(candles, payload.timeframeSec);
           if (candles.length > 0) {
+            var tail = candles[candles.length - 1];
             state.firstBarTime = candles[0].time;
-            state.lastBarTime = candles[candles.length - 1].time;
+            state.lastBarTime = tail.time;
+            state.lastBar = Object.assign({}, tail);
             state.hasInitialData = true;
+            var initPrice = (typeof payload.livePrice === 'number' && isFinite(payload.livePrice) && payload.livePrice > 0)
+              ? payload.livePrice
+              : tail.close;
+            updateLivePriceLine(initPrice, state.lastPrice);
+            state.lastPrice = initPrice;
           } else {
             state.hasInitialData = false;
             state.lastBarTime = 0;
+            state.lastBar = null;
+            if (keyChanged) {
+              state.lastFitKey = '';
+            }
           }
 
           ema21Series.setData(Array.isArray(payload.ema21) ? payload.ema21 : []);
@@ -476,33 +692,62 @@ object TradingViewLightweightHtml {
           state.priceLinesData = Array.isArray(payload.priceLines) ? payload.priceLines : [];
           rebuildPriceLines();
           updateHud(payload.hudSummary, payload.livePriceText);
+          if (candles.length > 0) {
+            flashLiveTickBadge(payload.nowSec);
+          }
 
-          if (candles.length > 0 && payload.chartKey && payload.chartKey !== state.lastFitKey) {
-            state.lastFitKey = payload.chartKey;
+          if (candles.length > 0 && incomingKey && incomingKey !== state.lastFitKey) {
+            state.lastFitKey = incomingKey;
             chart.timeScale().fitContent();
           }
-          scheduleDrawZones();
+
+          if (state.hasInitialData && state.pendingLiveTick) {
+            var buffered = state.pendingLiveTick;
+            state.pendingLiveTick = null;
+            var bufferedKeyOk = (!buffered.chartKey || !incomingKey || buffered.chartKey === incomingKey);
+            var bufferedFreshOk = (!payload.nowSec || (typeof buffered.nowSec === 'number' && buffered.nowSec >= payload.nowSec));
+            if (bufferedKeyOk && bufferedFreshOk) {
+              applyNormalizedLiveTick(buffered);
+            } else {
+              scheduleDrawZones();
+            }
+          } else {
+            scheduleDrawZones();
+          }
         } catch (err) {
           console.error('quantSetFullData failed', err);
         }
       };
 
-      window.quantUpdateLiveTick = function(rawTick) {
-        try {
-          if (!state.hasInitialData) return;
-          var tick = (typeof rawTick === 'string') ? JSON.parse(rawTick) : rawTick;
-          if (!tick) return;
+      window.quantRenderChart = window.quantSetFullData;
 
-          if (tick.lastBar && typeof tick.lastBar.time === 'number' && tick.lastBar.time >= state.lastBarTime) {
-            candleSeries.update(tick.lastBar);
-            state.lastBarTime = tick.lastBar.time;
+      window.quantUpdateLiveTick = function(rawTickOrPrice, nowSecArg, timeframeSecArg) {
+        try {
+          var tick = null;
+          if (typeof rawTickOrPrice === 'number') {
+            if (!isFinite(rawTickOrPrice) || rawTickOrPrice <= 0) return;
+            tick = {
+              livePrice: rawTickOrPrice,
+              nowSec: (typeof nowSecArg === 'number' && isFinite(nowSecArg) && nowSecArg > 0) ? nowSecArg : 0,
+              timeframeSec: (typeof timeframeSecArg === 'number' && isFinite(timeframeSecArg) && timeframeSecArg > 0) ? timeframeSecArg : 0
+            };
+          } else if (typeof rawTickOrPrice === 'string') {
+            var trimmed = rawTickOrPrice.trim();
+            var asNum = Number(trimmed);
+            if (trimmed !== '' && !trimmed.startsWith('{') && isFinite(asNum) && asNum > 0) {
+              tick = {
+                livePrice: asNum,
+                nowSec: (typeof nowSecArg === 'number' && isFinite(nowSecArg) && nowSecArg > 0) ? nowSecArg : 0,
+                timeframeSec: (typeof timeframeSecArg === 'number' && isFinite(timeframeSecArg) && timeframeSecArg > 0) ? timeframeSecArg : 0
+              };
+            } else {
+              tick = JSON.parse(trimmed);
+            }
+          } else if (rawTickOrPrice && typeof rawTickOrPrice === 'object') {
+            tick = rawTickOrPrice;
           }
-          if (Array.isArray(tick.priceLines)) {
-            state.priceLinesData = tick.priceLines;
-            rebuildPriceLines();
-          }
-          updateHud(tick.hudSummary, tick.livePriceText);
-          scheduleDrawZones();
+          if (!tick) return;
+          applyNormalizedLiveTick(tick);
         } catch (err) {
           console.error('quantUpdateLiveTick failed', err);
         }

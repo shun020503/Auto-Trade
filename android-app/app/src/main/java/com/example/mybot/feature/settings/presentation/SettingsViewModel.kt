@@ -104,6 +104,7 @@ class SettingsViewModel(
             feedbackMessage = form.feedbackMessage,
             feedbackIsSuccess = form.feedbackIsSuccess,
             ramSaverEnabled = !flags.isEnabled(FeatureFlagKey.TRADINGVIEW_WEBVIEW_ENABLED),
+            updatesLogEnabled = flags.isEnabled(FeatureFlagKey.UPDATES_LOG_ENABLED),
             guardianKeepAliveEnabled = gc.guardianKeepAliveEnabled,
             remoteCloudConfig = gc.remoteCloudConfig,
             remoteCloudStatus = gc.remoteCloudStatus,
@@ -116,6 +117,7 @@ class SettingsViewModel(
             selectedPlatform = initialPlatform ?: marketRepository.session.value.platform,
             selectedEnv = marketRepository.session.value.env,
             ramSaverEnabled = !featureFlags.isEnabled(FeatureFlagKey.TRADINGVIEW_WEBVIEW_ENABLED),
+            updatesLogEnabled = featureFlags.isEnabled(FeatureFlagKey.UPDATES_LOG_ENABLED),
             guardianKeepAliveEnabled = settingsRepository.guardianKeepAliveEnabled.value,
             remoteCloudConfig = settingsRepository.remoteCloudConfig.value,
             remoteCloudStatus = settingsRepository.remoteCloudStatus.value
@@ -353,9 +355,16 @@ class SettingsViewModel(
         }
     }
 
+    fun loadSavedCredentials(platform: TradingPlatform, env: AccountEnv): PlatformCredentials =
+        settingsRepository.loadCredentials(platform, env)
+
     private fun isEmptyCredentials(platform: TradingPlatform, creds: PlatformCredentials): Boolean =
         if (platform.isMt5) {
-            creds.mt5Login.isBlank() && creds.mt5Password.isBlank() && creds.mt5BridgeUrl.isBlank()
+            creds.mt5Login.isBlank() &&
+                creds.mt5Password.isBlank() &&
+                creds.mt5BridgeUrl.isBlank() &&
+                creds.mt5ApiToken.isBlank() &&
+                creds.mt5AccountId.isBlank()
         } else {
             creds.apiKey.isBlank() && creds.apiSecret.isBlank()
         }

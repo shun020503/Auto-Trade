@@ -171,11 +171,30 @@ class DefaultSettingsRepository(
         creds: PlatformCredentials
     ): AppResult<Pair<String, Double?>> = withContext(dispatchers.io) {
         val cleanInput = CredentialSanitizer.sanitize(creds)
-        val effectiveCreds = if (isEmptyInput(platform, cleanInput)) {
-            val saved = CredentialSanitizer.sanitize(vault.loadCredentials(platform, env))
-            if (!isEmptyInput(platform, saved)) saved else cleanInput
-        } else {
-            cleanInput
+        val savedCreds = CredentialSanitizer.sanitize(vault.loadCredentials(platform, env))
+        val effectiveCreds = when {
+            isEmptyInput(platform, cleanInput) && !isEmptyInput(platform, savedCreds) -> savedCreds
+            platform.isMt5 &&
+                cleanInput.mt5BridgeUrl.isBlank() &&
+                cleanInput.mt5AccountId.isNotBlank() &&
+                cleanInput.mt5ApiToken.isBlank() &&
+                savedCreds.mt5ApiToken.isNotBlank() &&
+                savedCreds.mt5AccountId.equals(cleanInput.mt5AccountId, ignoreCase = true) ->
+                cleanInput.copy(mt5ApiToken = savedCreds.mt5ApiToken)
+            else -> cleanInput
+        }
+
+        if (platform.isMt5 &&
+            effectiveCreds.mt5BridgeUrl.isBlank() &&
+            (effectiveCreds.mt5ApiToken.isNotBlank() xor effectiveCreds.mt5AccountId.isNotBlank())
+        ) {
+            return@withContext AppResult.Failure(
+                AppError.ValidationError(
+                    errorCode = "METAAPI_INCOMPLETE_CREDS",
+                    technicalMessage = "MetaApi Cloud requires both mt5ApiToken and mt5AccountId",
+                    userMessage = "Vui lòng nhập đầy đủ cả MetaApi Cloud Auth Token và MetaApi Account ID."
+                )
+            )
         }
 
         val result = strategyRegistry.get(platform).verifyCredentials(env, effectiveCreds)
@@ -205,7 +224,34 @@ class DefaultSettingsRepository(
         creds: PlatformCredentials,
         activate: Boolean
     ): AppResult<String> = withContext(dispatchers.io) {
-        val cleanCreds = CredentialSanitizer.sanitize(creds)
+        val rawClean = CredentialSanitizer.sanitize(creds)
+        val existingSaved = CredentialSanitizer.sanitize(vault.loadCredentials(platform, env))
+        val cleanCreds = if (
+            platform.isMt5 &&
+            rawClean.mt5BridgeUrl.isBlank() &&
+            rawClean.mt5AccountId.isNotBlank() &&
+            rawClean.mt5ApiToken.isBlank() &&
+            existingSaved.mt5ApiToken.isNotBlank() &&
+            existingSaved.mt5AccountId.equals(rawClean.mt5AccountId, ignoreCase = true)
+        ) {
+            rawClean.copy(mt5ApiToken = existingSaved.mt5ApiToken)
+        } else {
+            rawClean
+        }
+
+        if (platform.isMt5 &&
+            cleanCreds.mt5BridgeUrl.isBlank() &&
+            (cleanCreds.mt5ApiToken.isNotBlank() xor cleanCreds.mt5AccountId.isNotBlank())
+        ) {
+            return@withContext AppResult.Failure(
+                AppError.ValidationError(
+                    errorCode = "METAAPI_INCOMPLETE_CREDS",
+                    technicalMessage = "MetaApi Cloud requires both mt5ApiToken and mt5AccountId",
+                    userMessage = "Vui lòng nhập đầy đủ cả MetaApi Cloud Auth Token và MetaApi Account ID."
+                )
+            )
+        }
+
         val verifyResult = strategyRegistry.get(platform).verifyCredentials(env, cleanCreds)
         val autoFallbackToDemo = when (verifyResult) {
             is AppResult.Failure -> (verifyResult.error as? AppError.AuthError)?.autoFallbackToDemo == true
@@ -239,7 +285,9 @@ class DefaultSettingsRepository(
             }
             is AppResult.Failure -> {
                 if (autoFallbackToDemo && platform.isMt5) {
-                    if (!isEmptyInput(platform, cleanCreds)) {
+                    val errCode = verifyResult.error.errorCode
+                    val isTransportReject = errCode.startsWith("METAAPI_") || errCode.startsWith("MT5_BRIDGE_")
+                    if (!isEmptyInput(platform, cleanCreds) && !isTransportReject) {
                         try {
                             vault.saveCredentials(platform, env, cleanCreds)
                             onCredentialsChanged?.invoke(platform, env, activate)
@@ -266,7 +314,11 @@ class DefaultSettingsRepository(
 
     private fun isEmptyInput(platform: TradingPlatform, creds: PlatformCredentials): Boolean =
         if (platform.isMt5) {
-            creds.mt5BridgeUrl.isBlank() && creds.mt5Login.isBlank() && creds.mt5Server.isBlank()
+            creds.mt5BridgeUrl.isBlank() &&
+                creds.mt5Login.isBlank() &&
+                creds.mt5Server.isBlank() &&
+                creds.mt5ApiToken.isBlank() &&
+                creds.mt5AccountId.isBlank()
         } else {
             creds.apiKey.isBlank() && creds.apiSecret.isBlank() && creds.passphrase.isBlank()
         }
@@ -294,7 +346,10 @@ class DefaultSettingsRepository(
     override fun refreshAuthSnapshot() {
         val (activePlatform, activeEnv) = activeSessionProvider()
         val mt5MainCreds = vault.loadCredentials(TradingPlatform.MT5, AccountEnv.MAINNET)
-        val mt5CredsForDiag = if (mt5MainCreds.mt5BridgeUrl.isNotBlank()) {
+        val mt5CredsForDiag = if (
+            mt5MainCreds.mt5BridgeUrl.isNotBlank() ||
+            (mt5MainCreds.mt5ApiToken.isNotBlank() && mt5MainCreds.mt5AccountId.isNotBlank())
+        ) {
             mt5MainCreds
         } else {
             vault.loadCredentials(TradingPlatform.MT5, AccountEnv.TESTNET)

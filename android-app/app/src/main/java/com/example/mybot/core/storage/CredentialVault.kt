@@ -24,6 +24,7 @@ import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.ProviderException
 import java.security.SecureRandom
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -198,6 +199,9 @@ class CredentialVault(
             put("mt5Server", clean.mt5Server)
             put("mt5BridgeUrl", clean.mt5BridgeUrl)
             put("exnessSymbolSuffix", clean.exnessSymbolSuffix.trim().take(8))
+            put("mt5ApiToken", clean.mt5ApiToken)
+            put("mt5AccountId", clean.mt5AccountId)
+            put("mt5Region", clean.mt5Region.trim().lowercase(Locale.US).ifBlank { "london" })
         }.toString()
 
         val plaintextBytes = json.toByteArray(Charsets.UTF_8)
@@ -237,7 +241,10 @@ class CredentialVault(
                     mt5Password = obj.optString("mt5Password", ""),
                     mt5Server = obj.optString("mt5Server", ""),
                     mt5BridgeUrl = obj.optString("mt5BridgeUrl", ""),
-                    exnessSymbolSuffix = obj.optString("exnessSymbolSuffix", "m")
+                    exnessSymbolSuffix = obj.optString("exnessSymbolSuffix", "m"),
+                    mt5ApiToken = obj.optString("mt5ApiToken", ""),
+                    mt5AccountId = obj.optString("mt5AccountId", ""),
+                    mt5Region = obj.optString("mt5Region", "london").trim().lowercase(Locale.US).ifBlank { "london" }
                 )
             } finally {
                 decrypted.fill(0)
@@ -294,6 +301,7 @@ class CredentialVault(
     fun isConfigured(platform: TradingPlatform, creds: PlatformCredentials): Boolean {
         return if (platform.isMt5) {
             creds.mt5BridgeUrl.isNotBlank() ||
+                (creds.mt5ApiToken.isNotBlank() && creds.mt5AccountId.isNotBlank()) ||
                 (creds.mt5Login.isNotBlank() && creds.mt5Server.isNotBlank())
         } else {
             creds.apiKey.isNotBlank() &&
@@ -313,7 +321,9 @@ class CredentialVault(
                 val creds = loadCredentials(platform, env)
                 val configured = isConfigured(platform, creds)
                 val info = if (platform.isMt5) {
+                    val hasCloud = creds.mt5ApiToken.isNotBlank() && creds.mt5AccountId.isNotBlank()
                     val masked = when {
+                        hasCloud -> "${maskSecret(creds.mt5AccountId)}@${creds.mt5Region.ifBlank { "london" }}"
                         creds.mt5Login.isNotBlank() ->
                             "${maskSecret(creds.mt5Login)}@${creds.mt5Server.ifBlank { "MT5" }}"
                         creds.mt5BridgeUrl.isNotBlank() ->
@@ -321,10 +331,11 @@ class CredentialVault(
                         else -> ""
                     }
                     val source = when {
+                        hasCloud -> "MetaApi Cloud Direct (Keystore AES-256)"
                         creds.mt5BridgeUrl.isNotBlank() -> "MT5 PC Bridge (Keystore AES-256)"
                         configured -> "MT5 Account (Keystore AES-256)"
                         env.isTestnet -> "MT5 Demo Engine (\$10k)"
-                        else -> "Chưa cấu hình (Cần MT5 Bridge)"
+                        else -> "Chưa cấu hình (Cần MetaApi Cloud hoặc MT5 Bridge)"
                     }
                     EnvAuthInfo(
                         configured = configured,

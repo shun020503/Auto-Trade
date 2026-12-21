@@ -24,6 +24,7 @@ import com.example.mybot.core.contracts.RemoteCloudStatus
 import com.example.mybot.core.contracts.TradingPlatform
 import com.example.mybot.core.di.viewModelFactory
 import com.example.mybot.core.service.BotGuardianService
+import com.example.mybot.core.storage.CredentialVault
 import com.example.mybot.core.ui.UiExtensions
 import com.example.mybot.databinding.FragmentSettingsBinding
 import kotlinx.coroutines.launch
@@ -31,7 +32,7 @@ import java.util.Locale
 
 /**
  * Dedicated Settings (`⚙️ Cài Đặt`) screen managing:
- * - 5 Platforms & Testnet/Mainnet Android Keystore AES-256-GCM API Vault
+ * - 2 Optimized Platforms (Binance & MetaTrader 5 / Exness) with Testnet/Mainnet Android Keystore AES-256-GCM API Vault
  * - RAM Saver Mode toggling `FeatureFlagKey.TRADINGVIEW_WEBVIEW_ENABLED`
  * - Live MT5 Diagnostics (`-10003`) & 2-Way 4-Step Guide
  */
@@ -103,10 +104,7 @@ class SettingsFragment : Fragment() {
     private fun setupPlatformPills() {
         listOf(
             TradingPlatform.BINANCE to binding.pillPlatBinance,
-            TradingPlatform.MT5 to binding.pillPlatMt5,
-            TradingPlatform.BYBIT to binding.pillPlatBybit,
-            TradingPlatform.OKX to binding.pillPlatOkx,
-            TradingPlatform.BITGET to binding.pillPlatBitget
+            TradingPlatform.MT5 to binding.pillPlatMt5
         ).forEach { (plat, pill) ->
             pill.setOnClickListener {
                 if (viewModel.uiState.value.selectedPlatform != plat) {
@@ -171,6 +169,9 @@ class SettingsFragment : Fragment() {
         }
         binding.btnOpenNotificationSettings.setOnClickListener {
             requireContext().appContainer.navigationBus.emit(AppNavCommand.OpenNotifications)
+        }
+        binding.btnOpenAppUpdates.setOnClickListener {
+            requireContext().appContainer.navigationBus.emit(AppNavCommand.OpenUpdates)
         }
         listOf(
             "m" to binding.chipExnessStdM,
@@ -238,27 +239,44 @@ class SettingsFragment : Fragment() {
         UiExtensions.applySelectablePill(b.chipExnessRaw, selectedExnessSuffix.isEmpty())
     }
 
-    private fun collectCredentials(): PlatformCredentials = CredentialSanitizer.sanitize(
-        PlatformCredentials(
-            apiKey = binding.etApiKey.text?.toString().orEmpty(),
-            apiSecret = binding.etApiSecret.text?.toString().orEmpty(),
-            passphrase = binding.etPassphrase.text?.toString().orEmpty(),
-            mt5Login = binding.etMt5Login.text?.toString().orEmpty(),
-            mt5Password = binding.etMt5Password.text?.toString().orEmpty(),
-            mt5Server = binding.etMt5Server.text?.toString().orEmpty(),
-            mt5BridgeUrl = binding.etMt5BridgeUrl.text?.toString().orEmpty(),
-            exnessSymbolSuffix = selectedExnessSuffix
+    private fun collectCredentials(): PlatformCredentials {
+        val currentState = viewModel.uiState.value
+        val savedRegion = if (currentState.selectedPlatform.isMt5) {
+            viewModel.loadSavedCredentials(TradingPlatform.MT5, currentState.selectedEnv)
+                .mt5Region
+                .trim()
+                .ifBlank { "london" }
+        } else {
+            "london"
+        }
+        val inputRegion = binding.etMt5Region.text?.toString().orEmpty().trim()
+        return CredentialSanitizer.sanitize(
+            PlatformCredentials(
+                apiKey = binding.etApiKey.text?.toString().orEmpty(),
+                apiSecret = binding.etApiSecret.text?.toString().orEmpty(),
+                mt5Login = binding.etMt5Login.text?.toString().orEmpty(),
+                mt5Password = binding.etMt5Password.text?.toString().orEmpty(),
+                mt5Server = binding.etMt5Server.text?.toString().orEmpty(),
+                mt5BridgeUrl = binding.etMt5BridgeUrl.text?.toString().orEmpty(),
+                exnessSymbolSuffix = selectedExnessSuffix,
+                mt5ApiToken = binding.etMt5ApiToken.text?.toString().orEmpty(),
+                mt5AccountId = binding.etMt5AccountId.text?.toString().orEmpty(),
+                mt5Region = inputRegion.ifBlank { savedRegion }
+            )
         )
-    )
+    }
 
     private fun clearInputFields() {
+        lastLoadedMt5EnvKey = ""
         binding.etApiKey.setText("")
         binding.etApiSecret.setText("")
-        binding.etPassphrase.setText("")
         binding.etMt5Login.setText("")
         binding.etMt5Password.setText("")
         binding.etMt5Server.setText("")
         binding.etMt5BridgeUrl.setText("")
+        binding.etMt5ApiToken.setText("")
+        binding.etMt5AccountId.setText("")
+        binding.etMt5Region.setText("")
     }
 
     private fun render(state: SettingsUiState) {
@@ -268,9 +286,6 @@ class SettingsFragment : Fragment() {
 
         UiExtensions.applySelectablePill(binding.pillPlatBinance, plat == TradingPlatform.BINANCE)
         UiExtensions.applySelectablePill(binding.pillPlatMt5, plat == TradingPlatform.MT5)
-        UiExtensions.applySelectablePill(binding.pillPlatBybit, plat == TradingPlatform.BYBIT)
-        UiExtensions.applySelectablePill(binding.pillPlatOkx, plat == TradingPlatform.OKX)
-        UiExtensions.applySelectablePill(binding.pillPlatBitget, plat == TradingPlatform.BITGET)
 
         binding.cardEnvTestnet.setBackgroundResource(
             if (env == AccountEnv.TESTNET) R.drawable.bg_card_selected_gold else R.drawable.bg_card_dark
@@ -328,7 +343,6 @@ class SettingsFragment : Fragment() {
         binding.tvCredFormTitle.text = "🔑 Cấu Hình • ${plat.shortBadge} (${env.labelFor(plat)})"
         binding.layoutCryptoFields.visibility = if (plat.isMt5) View.GONE else View.VISIBLE
         binding.layoutMt5Fields.visibility = if (plat.isMt5) View.VISIBLE else View.GONE
-        binding.groupPassphrase.visibility = if (!plat.isMt5 && plat.needsPassphrase) View.VISIBLE else View.GONE
 
         binding.btnVerifyConn.isEnabled = !state.isBusy
         binding.btnSaveActivateConn.isEnabled = !state.isBusy
@@ -381,44 +395,69 @@ class SettingsFragment : Fragment() {
         binding.btnTestCloudServer.text = if (state.isCloudBusy) "⏳ Đang kiểm tra..." else "🔍 Kiểm Tra Server"
         renderCloudStatus(state.remoteCloudStatus, cloudCfg.enabled)
 
-        // MT5 Diagnostics (-10003), Exness Suffix & Guide Card
+        // Updates Log Shortcut Card (reactive StateFlow feature-flag controlled)
+        binding.cardOpenUpdates.visibility = if (state.updatesLogEnabled) View.VISIBLE else View.GONE
+
+        // MT5 Diagnostics (-10003), MetaApi Cloud Direct, Exness Suffix & Guide Card
         binding.cardMt5Guide.visibility = if (plat.isMt5) View.VISIBLE else View.GONE
         if (plat.isMt5) {
             val diag = state.authStatus.mt5Diagnostics
             val mt5Key = "${plat.id}_${env.id}"
+            val savedCreds = viewModel.loadSavedCredentials(TradingPlatform.MT5, env)
             if (lastLoadedMt5EnvKey != mt5Key) {
                 lastLoadedMt5EnvKey = mt5Key
-                val savedCreds = ctx.appContainer.settingsRepository.loadCredentials(TradingPlatform.MT5, env)
                 val rawSuffix = savedCreds.exnessSymbolSuffix.trim().lowercase(Locale.US)
                 selectedExnessSuffix = when (rawSuffix) {
                     "c" -> "c"
                     "" -> ""
                     else -> "m"
                 }
+                if (!binding.etMt5Region.hasFocus() && binding.etMt5Region.text.isNullOrBlank()) {
+                    binding.etMt5Region.setText(savedCreds.mt5Region.ifBlank { "london" })
+                }
             }
+            binding.etMt5ApiToken.hint = if (savedCreds.mt5ApiToken.isNotBlank()) {
+                "Đã lưu MetaApi Token Keystore (nhập mới để thay đổi)"
+            } else {
+                "Dán MetaApi Cloud Auth Token (mã hóa Keystore)"
+            }
+            binding.etMt5AccountId.hint = if (savedCreds.mt5AccountId.isNotBlank()) {
+                "Đã lưu: ${CredentialVault.maskSecret(savedCreds.mt5AccountId)} (nhập lại để đổi)"
+            } else {
+                "VD: e2f4a6b8-1122-3344-5566-778899aabbcc"
+            }
+            binding.etMt5Region.hint = "Mặc định: ${savedCreds.mt5Region.ifBlank { "london" }} (london / singapore / new-york)"
             syncExnessSuffixPills()
 
             val exnessLiveActive = diag.exnessLiveFeedActive ||
                 ctx.appContainer.exchangeStrategyRegistry.get(TradingPlatform.MT5).isExnessLiveFeedActive()
-            if (exnessLiveActive) {
-                binding.tvMt5ExnessFeedStatus.text = "⚡ Nguồn Chart: Exness MT5 Live"
-                binding.tvMt5ExnessFeedStatus.setBackgroundResource(R.drawable.bg_pill_bull)
-                binding.tvMt5ExnessFeedStatus.setTextColor(ContextCompat.getColor(ctx, R.color.bull_green))
-            } else {
-                binding.tvMt5ExnessFeedStatus.text = "📡 Nguồn Chart: MT5 Demo Feed"
-                binding.tvMt5ExnessFeedStatus.setBackgroundResource(R.drawable.bg_pill_info)
-                binding.tvMt5ExnessFeedStatus.setTextColor(ContextCompat.getColor(ctx, R.color.info_blue))
+            when {
+                diag.hasCloudApiConnected -> {
+                    binding.tvMt5ExnessFeedStatus.text = "☁️ Nguồn Chart: MetaApi Cloud → Exness Live (${diag.cloudRegion})"
+                    binding.tvMt5ExnessFeedStatus.setBackgroundResource(R.drawable.bg_pill_bull)
+                    binding.tvMt5ExnessFeedStatus.setTextColor(ContextCompat.getColor(ctx, R.color.bull_green))
+                }
+                exnessLiveActive -> {
+                    binding.tvMt5ExnessFeedStatus.text = "⚡ Nguồn Chart: Exness MT5 Live"
+                    binding.tvMt5ExnessFeedStatus.setBackgroundResource(R.drawable.bg_pill_bull)
+                    binding.tvMt5ExnessFeedStatus.setTextColor(ContextCompat.getColor(ctx, R.color.bull_green))
+                }
+                else -> {
+                    binding.tvMt5ExnessFeedStatus.text = "📡 Nguồn Chart: Swissquote Spot BBO + Binance WS"
+                    binding.tvMt5ExnessFeedStatus.setBackgroundResource(R.drawable.bg_pill_info)
+                    binding.tvMt5ExnessFeedStatus.setTextColor(ContextCompat.getColor(ctx, R.color.info_blue))
+                }
             }
 
-            val bridgeState = if (diag.bridgeConnected) {
-                "Đã kết nối PC Bridge (${diag.bridgeUrl})"
-            } else {
-                "Chưa nối PC Bridge (Đang dùng MT5 Demo Engine)"
+            val transportState = when {
+                diag.bridgeConnected -> "Đã kết nối PC Bridge (${diag.bridgeUrl})"
+                diag.hasCloudApiConnected -> "Đã kết nối MetaApi Cloud Direct (Region: ${diag.cloudRegion})"
+                else -> "Chưa nối MetaApi Cloud / PC Bridge (Đang dùng MT5 Demo Engine)"
             }
             binding.tvMt5DiagLive.text =
                 "• Nguồn dữ liệu: ${diag.liveFeedSource}\n" +
                     "• MT5 Demo Engine: $${PriceFormatter.formatUsdt(diag.demoBalanceUsd)} USD\n" +
-                    "• Bridge: $bridgeState\n" +
+                    "• Kết nối MT5: $transportState\n" +
                     "• Chẩn đoán (${diag.errorCode}): ${diag.diagnosisVi}"
         }
     }

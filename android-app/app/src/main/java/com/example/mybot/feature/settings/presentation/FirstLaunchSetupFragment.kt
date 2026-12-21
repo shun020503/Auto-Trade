@@ -89,10 +89,7 @@ class FirstLaunchSetupFragment : Fragment() {
     private fun setupPlatformPills() {
         listOf(
             TradingPlatform.BINANCE to binding.onbPlatBinance,
-            TradingPlatform.MT5 to binding.onbPlatMt5,
-            TradingPlatform.BYBIT to binding.onbPlatBybit,
-            TradingPlatform.OKX to binding.onbPlatOkx,
-            TradingPlatform.BITGET to binding.onbPlatBitget
+            TradingPlatform.MT5 to binding.onbPlatMt5
         ).forEach { (plat, pill) ->
             pill.setOnClickListener {
                 if (viewModel.uiState.value.selectedPlatform != plat) {
@@ -121,7 +118,9 @@ class FirstLaunchSetupFragment : Fragment() {
     private fun clearInputFields() {
         binding.onbEtApiKey.setText("")
         binding.onbEtApiSecret.setText("")
-        binding.onbEtPassphrase.setText("")
+        binding.onbEtMt5ApiToken.setText("")
+        binding.onbEtMt5AccountId.setText("")
+        binding.onbEtMt5Region.setText("")
         binding.onbEtMt5Login.setText("")
         binding.onbEtMt5Password.setText("")
         binding.onbEtMt5Server.setText("")
@@ -149,11 +148,13 @@ class FirstLaunchSetupFragment : Fragment() {
         PlatformCredentials(
             apiKey = binding.onbEtApiKey.text?.toString().orEmpty(),
             apiSecret = binding.onbEtApiSecret.text?.toString().orEmpty(),
-            passphrase = binding.onbEtPassphrase.text?.toString().orEmpty(),
             mt5Login = binding.onbEtMt5Login.text?.toString().orEmpty(),
             mt5Password = binding.onbEtMt5Password.text?.toString().orEmpty(),
             mt5Server = binding.onbEtMt5Server.text?.toString().orEmpty(),
-            mt5BridgeUrl = binding.onbEtMt5BridgeUrl.text?.toString().orEmpty()
+            mt5BridgeUrl = binding.onbEtMt5BridgeUrl.text?.toString().orEmpty(),
+            mt5ApiToken = binding.onbEtMt5ApiToken.text?.toString().orEmpty(),
+            mt5AccountId = binding.onbEtMt5AccountId.text?.toString().orEmpty(),
+            mt5Region = binding.onbEtMt5Region.text?.toString().orEmpty().ifBlank { "london" }
         )
     )
 
@@ -164,9 +165,6 @@ class FirstLaunchSetupFragment : Fragment() {
 
         UiExtensions.applySelectablePill(binding.onbPlatBinance, plat == TradingPlatform.BINANCE)
         UiExtensions.applySelectablePill(binding.onbPlatMt5, plat == TradingPlatform.MT5)
-        UiExtensions.applySelectablePill(binding.onbPlatBybit, plat == TradingPlatform.BYBIT)
-        UiExtensions.applySelectablePill(binding.onbPlatOkx, plat == TradingPlatform.OKX)
-        UiExtensions.applySelectablePill(binding.onbPlatBitget, plat == TradingPlatform.BITGET)
 
         binding.onbCardTestnet.setBackgroundResource(
             if (env == AccountEnv.TESTNET) R.drawable.bg_card_selected_gold else R.drawable.bg_card_dark
@@ -181,7 +179,6 @@ class FirstLaunchSetupFragment : Fragment() {
         binding.onbTvFormTitle.text = "Bước 3: Kết nối ${plat.shortBadge} (${env.labelFor(plat)})"
         binding.onbLayoutCrypto.visibility = if (plat.isMt5) View.GONE else View.VISIBLE
         binding.onbLayoutMt5.visibility = if (plat.isMt5) View.VISIBLE else View.GONE
-        binding.onbGroupPassphrase.visibility = if (!plat.isMt5 && plat.needsPassphrase) View.VISIBLE else View.GONE
 
         binding.btnOnbVerify.isEnabled = !state.isBusy
         binding.btnOnbSaveEnter.isEnabled = !state.isBusy

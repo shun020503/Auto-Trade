@@ -1,7 +1,10 @@
 package com.example.mybot.core.contracts
 
 import com.example.mybot.core.common.AppResult
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+
+private val EMPTY_PENDING_BREAKEVEN_FLOW: StateFlow<PendingBreakevenRequest?> = MutableStateFlow(null)
 
 /**
  * Segregated Single Source of Truth (SSOT) repository & engine port contracts.
@@ -140,7 +143,12 @@ interface PositionEnginePort {
         nowMs: Long = System.currentTimeMillis()
     ): List<Pair<PositionItem, TradeHistoryItem>>
 
-    fun moveSlToBreakeven(positionId: String, livePrice: Double = 0.0): AppResult<String>
+    fun moveSlToBreakeven(
+        positionId: String,
+        livePrice: Double = 0.0,
+        stageLabel: String = "Dời Hòa Vốn (Tay)",
+        reasonVi: String = "Người dùng bấm nút Hòa Vốn thủ công"
+    ): AppResult<String>
 
     fun updatePositionTpSl(
         positionId: String,
@@ -161,9 +169,13 @@ interface PositionEnginePort {
     fun setExchangeStopOrderId(positionId: String, stopOrderId: String)
     fun setExchangeTakeProfitOrderId(positionId: String, tpOrderId: String) {}
 
+    fun markBreakevenPromptDeclined(positionId: String): AppResult<String> =
+        AppResult.Success("Đã giữ nguyên mức SL hiện tại cho vị thế #$positionId")
+
     fun checkSlTpAndAutoBreakeven(
         pricesBySymbol: Map<String, Double>,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        deferBreakevenToPrompt: Boolean = false
     ): List<PositionMonitorEvent>
 
     fun buildAccountSummary(
@@ -222,6 +234,14 @@ interface PortfolioRepository {
     val accountSummary: StateFlow<AccountSummary>
     val history: StateFlow<List<TradeHistoryItem>>
     val backgroundSessions: StateFlow<List<BackgroundSessionSummary>>
+    val pendingBreakevenPrompt: StateFlow<PendingBreakevenRequest?>
+        get() = EMPTY_PENDING_BREAKEVEN_FLOW
+
+    fun confirmPendingBreakeven(positionId: String): AppResult<String> =
+        moveSlToBreakeven(positionId)
+
+    fun declinePendingBreakeven(positionId: String): AppResult<String> =
+        AppResult.Success("Đã bỏ qua gợi ý dời SL hòa vốn cho vị thế #$positionId")
 
     fun loadSession(platform: TradingPlatform, env: AccountEnv)
 

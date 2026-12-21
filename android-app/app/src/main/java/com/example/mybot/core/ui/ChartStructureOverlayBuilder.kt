@@ -57,6 +57,12 @@ object ChartStructureOverlayBuilder {
         val text: String
     )
 
+    fun buildChartKey(symbol: String, timeframe: String): String {
+        val safeSymbol = symbol.trim().ifBlank { "BTC/USDT" }
+        val safeTimeframe = timeframe.trim().ifBlank { "4h" }.lowercase(Locale.US)
+        return "$safeSymbol|$safeTimeframe"
+    }
+
     fun buildPayloadJson(
         symbol: String,
         timeframe: String,
@@ -140,11 +146,15 @@ object ChartStructureOverlayBuilder {
         val zonesArr = buildPullbackZonesJson(normalized, recommendation)
         val priceLinesArr = buildPriceLinesJson(recommendation, activePosition, exnessQuote)
         val hudSummary = buildHudSummary(normalized, recommendation, exnessQuote)
+        val tfSec = timeframeToSeconds(safeTimeframe)
+        val nowSec = (System.currentTimeMillis() / 1000L) + UTC7_OFFSET_SEC
 
         return JSONObject()
             .put("symbol", safeSymbol)
             .put("timeframe", safeTimeframe)
-            .put("chartKey", "$safeSymbol|${safeTimeframe.lowercase(Locale.US)}")
+            .put("timeframeSec", tfSec)
+            .put("nowSec", nowSec)
+            .put("chartKey", buildChartKey(safeSymbol, safeTimeframe))
             .put("pricePrecision", precision)
             .putFinite("minMove", minMove)
             .putFinite("livePrice", effectivePrice)
@@ -167,7 +177,9 @@ object ChartStructureOverlayBuilder {
         livePrice: Double,
         recommendation: TradeRecommendation?,
         activePosition: PositionItem?,
-        exnessQuote: ExnessQuoteSnapshot? = null
+        exnessQuote: ExnessQuoteSnapshot? = null,
+        timeframe: String = "",
+        chartKey: String = ""
     ): String {
         val normalized = normalizeCandles(candles, livePrice)
         val lastBar = normalized.lastOrNull()
@@ -178,12 +190,25 @@ object ChartStructureOverlayBuilder {
                 recommendation.currentPrice
             else -> 0.0
         }
+        val inferredTfSec = when {
+            timeframe.isNotBlank() -> timeframeToSeconds(timeframe)
+            normalized.size >= 2 -> (normalized.last().timeSec - normalized[normalized.lastIndex - 1].timeSec)
+                .coerceAtLeast(60L)
+            else -> 0L
+        }
+        val nowSec = (System.currentTimeMillis() / 1000L) + UTC7_OFFSET_SEC
 
         val root = JSONObject()
             .putFinite("livePrice", effectivePrice)
             .put("livePriceText", PriceFormatter.formatSmartPrice(effectivePrice))
+            .put("nowSec", nowSec)
+            .put("timeframeSec", inferredTfSec)
             .put("hudSummary", buildHudSummary(normalized, recommendation, exnessQuote))
             .put("priceLines", buildPriceLinesJson(recommendation, activePosition, exnessQuote))
+
+        if (chartKey.isNotBlank()) {
+            root.put("chartKey", chartKey)
+        }
 
         if (lastBar != null) {
             root.put(
@@ -197,6 +222,22 @@ object ChartStructureOverlayBuilder {
             )
         }
         return root.toString()
+    }
+
+    fun timeframeToSeconds(timeframe: String): Long = when (timeframe.trim().lowercase(Locale.US)) {
+        "1m" -> 60L
+        "3m" -> 180L
+        "5m" -> 300L
+        "15m" -> 900L
+        "30m" -> 1_800L
+        "1h", "60m" -> 3_600L
+        "2h" -> 7_200L
+        "4h" -> 14_400L
+        "6h" -> 21_600L
+        "12h" -> 43_200L
+        "1d" -> 86_400L
+        "1w" -> 604_800L
+        else -> 14_400L
     }
 
     fun normalizeCandles(candles: List<Candle>, livePrice: Double): List<NormalizedBar> {
@@ -719,7 +760,7 @@ object ChartStructureOverlayBuilder {
             }
         }
 
-        if (exnessQuote != null && exnessQuote.isLiveExness &&
+        if (exnessQuote != null &&
             exnessQuote.bid.isFinite() && exnessQuote.ask.isFinite() &&
             exnessQuote.bid > 0.0 && exnessQuote.ask > 0.0
         ) {
@@ -731,7 +772,8 @@ object ChartStructureOverlayBuilder {
                 max(0.0, exnessQuote.ask - exnessQuote.bid)
             }
             val spreadTxt = if (spreadVal > 0.0) " (Spread ${PriceFormatter.formatSmartPrice(spreadVal)})" else ""
-            return "⚡ Exness Bid $bidTxt / Ask $askTxt$spreadTxt • $baseSummary"
+            val prefix = if (exnessQuote.isLiveExness) "⚡ Exness" else "📡 Spot"
+            return "$prefix Bid $bidTxt / Ask $askTxt$spreadTxt • $baseSummary"
         }
 
         return baseSummary

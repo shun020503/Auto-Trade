@@ -21,6 +21,7 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.min
 
 /**
@@ -63,9 +64,8 @@ class BinanceWebSocketManager(
     private val retryAttempt = AtomicInteger(0)
     private val exceptionHandler = createSafeExceptionHandler(logger, "NETWORK", "WS")
     private val preferredHostByMode = ConcurrentHashMap<MarketMode, String>()
-
-    @Volatile
-    private var activeSocket: WebSocket? = null
+    private val socketLock = Any()
+    private val activeSocketRef = AtomicReference<WebSocket?>(null)
 
     @Volatile
     private var activeConnected: Boolean = false
@@ -89,8 +89,7 @@ class BinanceWebSocketManager(
 
         private val FUTURES_WS_HOSTS = listOf(
             "wss://fstream.binance.com",
-            "wss://data-stream.binance.vision",
-            "wss://stream.binance.com:443"
+            "wss://fstream.binance.com:9443"
         )
         private val SPOT_WS_HOSTS = listOf(
             "wss://data-stream.binance.vision",
@@ -172,8 +171,15 @@ class BinanceWebSocketManager(
         return if (last <= 0L) Long.MAX_VALUE else (nowMs - last).coerceAtLeast(0L)
     }
 
-    fun connect(symbol: String, timeframe: String, marketMode: MarketMode) {
-        val normalizedSym = symbol.trim().uppercase(Locale.US)
+    fun connect(
+        symbol: String,
+        timeframe: String,
+        marketMode: MarketMode,
+        emitSymbol: String = symbol,
+        connectedStatusText: String = "WS LIVE (BINANCE)"
+    ) {
+        val normalizedStreamSym = symbol.trim().uppercase(Locale.US)
+        val normalizedEmitSym = emitSymbol.trim().uppercase(Locale.US).ifBlank { normalizedStreamSym }
         val normalizedTf = normalizeTimeframe(timeframe)
         val gen = generation.incrementAndGet()
         retryAttempt.set(0)
@@ -185,9 +191,22 @@ class BinanceWebSocketManager(
             feature = "NETWORK",
             layer = "WS",
             message = "Connecting Binance stream",
-            context = mapOf("symbol" to normalizedSym, "timeframe" to normalizedTf, "mode" to marketMode.id)
+            context = mapOf(
+                "streamSymbol" to normalizedStreamSym,
+                "emitSymbol" to normalizedEmitSym,
+                "timeframe" to normalizedTf,
+                "mode" to marketMode.id
+            )
         )
-        openSocket(gen, normalizedSym, normalizedTf, marketMode, attempt = 0)
+        openSocket(
+            gen = gen,
+            streamSymbol = normalizedStreamSym,
+            emitSymbol = normalizedEmitSym,
+            timeframe = normalizedTf,
+            marketMode = marketMode,
+            connectedStatusText = connectedStatusText,
+            attempt = 0
+        )
     }
 
     fun disconnect() {
@@ -205,10 +224,12 @@ class BinanceWebSocketManager(
         watchdogJob = null
     }
 
+    private fun isCurrentSocket(gen: Long, webSocket: WebSocket): Boolean =
+        gen == generation.get() && synchronized(socketLock) { activeSocketRef.get() === webSocket }
+
     private fun closeActiveSocket() {
         activeConnected = false
-        val old = activeSocket
-        activeSocket = null
+        val old = synchronized(socketLock) { activeSocketRef.getAndSet(null) }
         if (old == null) return
         try {
             old.close(1000, "Client switch/disconnect")
@@ -234,13 +255,15 @@ class BinanceWebSocketManager(
 
     private fun openSocket(
         gen: Long,
-        symbol: String,
+        streamSymbol: String,
+        emitSymbol: String,
         timeframe: String,
         marketMode: MarketMode,
+        connectedStatusText: String,
         attempt: Int
     ) {
         if (gen != generation.get()) return
-        val raw = symbol.replace("/", "").replace("-", "").lowercase(Locale.US)
+        val raw = streamSymbol.replace("/", "").replace("-", "").lowercase(Locale.US)
         val streams = "${raw}@kline_${timeframe}/${raw}@aggTrade/!miniTicker@arr"
         val hosts = orderedHosts(marketMode)
         val host = hosts[attempt % hosts.size]
@@ -250,9 +273,9 @@ class BinanceWebSocketManager(
         activeConnected = false
         handshakeTimeoutJob?.cancel()
 
-        val ws = client.newWebSocket(request, object : WebSocketListener() {
+        val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                if (gen != generation.get() || activeSocket !== webSocket) {
+                if (!isCurrentSocket(gen, webSocket)) {
                     webSocket.close(1000, "Stale generation")
                     return
                 }
@@ -260,44 +283,52 @@ class BinanceWebSocketManager(
                 activeConnected = true
                 lastFrameReceivedMs = System.currentTimeMillis()
                 retryAttempt.set(0)
-                preferredHostByMode[marketMode] = host
+                val allowedForMode = if (marketMode == MarketMode.FUTURES) FUTURES_WS_HOSTS else SPOT_WS_HOSTS
+                if (host in allowedForMode) {
+                    preferredHostByMode[marketMode] = host
+                }
                 logger.i(
                     feature = "NETWORK",
                     layer = "WS",
                     message = "Binance WebSocket connected",
-                    context = mapOf("symbol" to symbol, "timeframe" to timeframe, "host" to host)
+                    context = mapOf(
+                        "streamSymbol" to streamSymbol,
+                        "emitSymbol" to emitSymbol,
+                        "timeframe" to timeframe,
+                        "host" to host
+                    )
                 )
-                onStatusChanged(true, "WS LIVE (BINANCE)")
-                startStaleStreamWatchdog(gen, symbol, timeframe, marketMode, host)
+                onStatusChanged(true, connectedStatusText)
+                startStaleStreamWatchdog(gen, streamSymbol, emitSymbol, timeframe, marketMode, connectedStatusText, host)
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
-                if (gen != generation.get() || activeSocket !== webSocket) return
+                if (!isCurrentSocket(gen, webSocket)) return
                 lastFrameReceivedMs = System.currentTimeMillis()
-                handleMessage(symbol, timeframe, text)
+                handleMessage(emitSymbol, timeframe, text)
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                if (gen != generation.get() || activeSocket !== webSocket) return
+                if (!isCurrentSocket(gen, webSocket)) return
                 webSocket.close(1000, null)
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                if (gen != generation.get() || activeSocket !== webSocket) return
+                if (!isCurrentSocket(gen, webSocket)) return
                 activeConnected = false
                 watchdogJob?.cancel()
                 logger.w(
                     feature = "NETWORK",
                     layer = "WS",
                     message = "Binance WebSocket closed; scheduling reconnect",
-                    context = mapOf("code" to code, "reason" to reason.ifBlank { "none" }, "symbol" to symbol, "host" to host)
+                    context = mapOf("code" to code, "reason" to reason.ifBlank { "none" }, "symbol" to emitSymbol, "host" to host)
                 )
                 onStatusChanged(false, "WS ĐÃ NGẮT - ĐANG KẾT NỐI LẠI...")
-                scheduleReconnect(gen, symbol, timeframe, marketMode, failedHost = host)
+                scheduleReconnect(gen, streamSymbol, emitSymbol, timeframe, marketMode, connectedStatusText, failedHost = host)
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                if (gen != generation.get() || activeSocket !== webSocket) return
+                if (!isCurrentSocket(gen, webSocket)) return
                 activeConnected = false
                 handshakeTimeoutJob?.cancel()
                 watchdogJob?.cancel()
@@ -305,40 +336,47 @@ class BinanceWebSocketManager(
                     feature = "NETWORK",
                     layer = "WS",
                     message = "Binance WebSocket failure; rotating mirror",
-                    context = mapOf("symbol" to symbol, "host" to host, "httpCode" to (response?.code ?: -1)),
+                    context = mapOf("symbol" to emitSymbol, "host" to host, "httpCode" to (response?.code ?: -1)),
                     throwable = t
                 )
                 onStatusChanged(false, "WS ĐANG CHUYỂN MÁY CHỦ...")
-                scheduleReconnect(gen, symbol, timeframe, marketMode, failedHost = host)
+                scheduleReconnect(gen, streamSymbol, emitSymbol, timeframe, marketMode, connectedStatusText, failedHost = host)
             }
-        })
-        activeSocket = ws
+        }
+        val ws = synchronized(socketLock) {
+            if (gen != generation.get()) return
+            client.newWebSocket(request, listener).also { created ->
+                activeSocketRef.set(created)
+            }
+        }
 
         // Fast handshake failover: if primary host (e.g., fstream) hangs > 3s, rotate immediately to healthy mirror
         handshakeTimeoutJob = scope.launch(dispatchers.io + exceptionHandler) {
             delay(HANDSHAKE_FAILOVER_MS)
-            if (gen == generation.get() && activeSocket === ws && !activeConnected) {
+            if (isCurrentSocket(gen, ws) && !activeConnected) {
                 logger.w(
                     feature = "NETWORK",
                     layer = "WS",
                     message = "WebSocket handshake timed out after ${HANDSHAKE_FAILOVER_MS}ms; switching mirror immediately",
-                    context = mapOf("host" to host, "symbol" to symbol)
+                    context = mapOf("host" to host, "symbol" to emitSymbol)
                 )
                 if (preferredHostByMode[marketMode] == host) {
                     preferredHostByMode.remove(marketMode)
                 }
                 closeActiveSocket()
                 val nextAttempt = retryAttempt.incrementAndGet()
-                openSocket(gen, symbol, timeframe, marketMode, nextAttempt)
+                openSocket(gen, streamSymbol, emitSymbol, timeframe, marketMode, connectedStatusText, nextAttempt)
             }
         }
     }
 
     private fun startStaleStreamWatchdog(
         gen: Long,
-        symbol: String,
+        streamSymbol: String,
+        emitSymbol: String,
         timeframe: String,
         marketMode: MarketMode,
+        connectedStatusText: String,
         currentHost: String
     ) {
         watchdogJob?.cancel()
@@ -352,7 +390,7 @@ class BinanceWebSocketManager(
                         feature = "NETWORK",
                         layer = "WS",
                         message = "Binance WebSocket stalled for ${silenceMs}ms; forcing reconnect",
-                        context = mapOf("symbol" to symbol, "host" to currentHost)
+                        context = mapOf("symbol" to emitSymbol, "host" to currentHost)
                     )
                     if (preferredHostByMode[marketMode] == currentHost) {
                         preferredHostByMode.remove(marketMode)
@@ -360,7 +398,7 @@ class BinanceWebSocketManager(
                     onStatusChanged(false, "WS ĐANG KẾT NỐI LẠI...")
                     closeActiveSocket()
                     val nextAttempt = retryAttempt.incrementAndGet()
-                    openSocket(gen, symbol, timeframe, marketMode, nextAttempt)
+                    openSocket(gen, streamSymbol, emitSymbol, timeframe, marketMode, connectedStatusText, nextAttempt)
                     break
                 }
             }
@@ -369,9 +407,11 @@ class BinanceWebSocketManager(
 
     private fun scheduleReconnect(
         gen: Long,
-        symbol: String,
+        streamSymbol: String,
+        emitSymbol: String,
         timeframe: String,
         marketMode: MarketMode,
+        connectedStatusText: String,
         failedHost: String
     ) {
         if (gen != generation.get()) return
@@ -390,7 +430,7 @@ class BinanceWebSocketManager(
             delay(backoffMs)
             if (gen == generation.get()) {
                 closeActiveSocket()
-                openSocket(gen, symbol, timeframe, marketMode, attempt)
+                openSocket(gen, streamSymbol, emitSymbol, timeframe, marketMode, connectedStatusText, attempt)
             }
         }
     }
