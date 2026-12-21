@@ -24,6 +24,7 @@ import com.example.mybot.core.logging.AppLogger
 import com.example.mybot.core.storage.BotStateStore
 import com.example.mybot.feature.autobot.domain.AutoTraderEngine
 import com.example.mybot.feature.autobot.domain.EntryFreshnessGuard
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -183,11 +184,13 @@ class DefaultAutoBotRepository(
             "Đã lưu cấu hình Auto Bot (Đang TẮT)"
         }
 
-        val updated = _status.value.copy(
+        val prevStatus = _status.value
+        val updated = prevStatus.copy(
             enabled = newEnabled,
             config = sanitized,
             openPositionsCount = portfolioRepository.positions.value.size,
-            lastDecision = statusMsg
+            lastDecision = statusMsg,
+            topCandidates = if (newEnabled && !prevStatus.enabled) emptyList() else prevStatus.topCandidates
         )
         _status.value = updated
         persistConfig(sess.platform, sess.env, sanitized)
@@ -301,6 +304,7 @@ class DefaultAutoBotRepository(
                 var paperFallbackUsed = false
                 val failedBySymbol = LinkedHashMap<String, String>()
                 val skippedFreshnessBySymbol = LinkedHashMap<String, String>()
+                val skippedLiveGuardBySymbol = LinkedHashMap<String, String>()
 
                 if (effectiveEnabled && eval.ordersToOpen.isNotEmpty()) {
                     for (order in eval.ordersToOpen) {
@@ -329,12 +333,44 @@ class DefaultAutoBotRepository(
                         }
 
                         val targetSymbol = order.recommendation.symbol
+                        val livePositions = portfolioRepository.positions.value
+                        val liveMaxPos = liveStatus.config.maxPositions.coerceAtLeast(1)
+                        val targetBase = AutoTraderEngine.extractBaseAsset(targetSymbol)
+                        val alreadyOpenDuplicate = livePositions.any { pos ->
+                            val normOpen = engine.normalizeSymbolForPlatform(pos.symbol, sess.platform)
+                            normOpen.equals(targetSymbol, ignoreCase = true) ||
+                                AutoTraderEngine.extractBaseAsset(normOpen).equals(targetBase, ignoreCase = true)
+                        }
+                        if (livePositions.size >= liveMaxPos) {
+                            skippedLiveGuardBySymbol[targetSymbol] =
+                                "Đủ ${livePositions.size}/$liveMaxPos lệnh — Không xếp hàng chờ (quét kèo mới khi trống slot)"
+                            break
+                        }
+                        if (alreadyOpenDuplicate) {
+                            skippedLiveGuardBySymbol[targetSymbol] =
+                                "Anti-Overlap: Đã có lệnh cùng tài sản gốc ($targetBase)"
+                            continue
+                        }
+
                         val preExecNowMs = System.currentTimeMillis()
                         val freshLivePrice = if (order.recommendation.generatedAtMs > 0L) {
-                            val fetchedLive = strategyRegistry?.get(sess.platform)
-                                ?.fetchCurrentPrice(targetSymbol, sess.marketMode)
-                                ?.getOrNull()
-                                ?.takeIf { it.isFinite() && it > 0.0 }
+                            val fetchedLive = try {
+                                strategyRegistry?.get(sess.platform)
+                                    ?.fetchCurrentPrice(targetSymbol, sess.marketMode)
+                                    ?.getOrNull()
+                                    ?.takeIf { it.isFinite() && it > 0.0 }
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (t: Throwable) {
+                                logger.w(
+                                    FEATURE,
+                                    LAYER,
+                                    "Lỗi lấy giá trực tuyến trước khi khớp lệnh $targetSymbol — dùng giá cache mới nhất",
+                                    context = mapOf("symbol" to targetSymbol),
+                                    throwable = t
+                                )
+                                null
+                            }
                             if (fetchedLive != null) {
                                 fetchedLive
                             } else {
@@ -368,10 +404,10 @@ class DefaultAutoBotRepository(
                         }
 
                         val liveAccount = portfolioRepository.accountSummary.value
-                        val liveOpenMargin = portfolioRepository.positions.value.sumOf {
+                        val liveOpenMargin = livePositions.sumOf {
                             if (it.marginUsed.isFinite() && it.marginUsed > 0.0) it.marginUsed else 0.0
                         }
-                        val liveBudget = current.config.resolveCapitalBudget(
+                        val liveBudget = liveStatus.config.resolveCapitalBudget(
                             walletEquityUsd = liveAccount.totalEquity,
                             walletAvailableUsd = liveAccount.availableBalance,
                             openMarginUsedUsd = liveOpenMargin
@@ -385,8 +421,8 @@ class DefaultAutoBotRepository(
                             leverage = sess.leverage,
                             marketMode = sess.marketMode,
                             limits = freshLimits,
-                            riskPerTradePct = current.config.riskPerTradePct,
-                            capitalPerTradePct = current.config.capitalPerTradePct
+                            riskPerTradePct = liveStatus.config.riskPerTradePct,
+                            capitalPerTradePct = liveStatus.config.capitalPerTradePct
                         )
                         if (freshAmount <= 0.0 || freshMargin <= 0.0) {
                             val sizeSkip = "Giá biến động khiến khối lượng Dual-Cap không còn đạt chuẩn"
@@ -437,7 +473,11 @@ class DefaultAutoBotRepository(
                     }
                 }
 
-                val enrichedCandidates = if (openedSymbolSet.isEmpty() && failedBySymbol.isEmpty() && skippedFreshnessBySymbol.isEmpty()) {
+                val enrichedCandidates = if (openedSymbolSet.isEmpty() &&
+                    failedBySymbol.isEmpty() &&
+                    skippedFreshnessBySymbol.isEmpty() &&
+                    skippedLiveGuardBySymbol.isEmpty()
+                ) {
                     eval.topCandidates
                 } else {
                     val failedByUpper = if (failedBySymbol.isEmpty()) {
@@ -458,6 +498,15 @@ class DefaultAutoBotRepository(
                             }
                         }
                     }
+                    val skippedLiveGuardByUpper = if (skippedLiveGuardBySymbol.isEmpty()) {
+                        emptyMap()
+                    } else {
+                        HashMap<String, String>(skippedLiveGuardBySymbol.size).apply {
+                            for ((k, v) in skippedLiveGuardBySymbol) {
+                                put(k.uppercase(Locale.US), v)
+                            }
+                        }
+                    }
                     eval.topCandidates.map { cand ->
                         val upperSym = cand.symbol.uppercase(Locale.US)
                         when {
@@ -465,6 +514,8 @@ class DefaultAutoBotRepository(
                                 cand.copy(eligible = true, skipReason = "Đã mở lệnh thành công")
                             upperSym in skippedFreshByUpper ->
                                 cand.copy(eligible = false, skipReason = "⏱️ ${skippedFreshByUpper[upperSym]}")
+                            upperSym in skippedLiveGuardByUpper ->
+                                cand.copy(eligible = false, skipReason = skippedLiveGuardByUpper[upperSym].orEmpty())
                             upperSym in failedByUpper ->
                                 cand.copy(eligible = false, skipReason = "❌ Lỗi khớp lệnh: ${failedByUpper[upperSym]}")
                             else -> cand
@@ -503,6 +554,10 @@ class DefaultAutoBotRepository(
                         val firstSkip = skippedFreshnessBySymbol.entries.first().let { "${it.key}: ${it.value}" }
                         "⏱️ Bỏ qua ${skippedFreshnessBySymbol.size} lệnh trước khi khớp do mất vị thế đẹp ($firstSkip)"
                     }
+                    openedCount == 0 && skippedLiveGuardBySymbol.isNotEmpty() -> {
+                        val firstGuard = skippedLiveGuardBySymbol.entries.first().let { "${it.key}: ${it.value}" }
+                        "🛡️ Bỏ qua ${skippedLiveGuardBySymbol.size} lệnh do chặn an toàn trực tiếp ($firstGuard)"
+                    }
                     else -> eval.lastDecision
                 }
 
@@ -523,8 +578,8 @@ class DefaultAutoBotRepository(
                         topCandidates = enrichedCandidates
                     )
                 } else {
-                    current.copy(
-                        enabled = effectiveEnabled,
+                    liveAfterLoop.copy(
+                        enabled = liveAfterLoop.enabled && flagEnabled,
                         openPositionsCount = portfolioRepository.positions.value.size,
                         lastRunAt = formatClock(System.currentTimeMillis()),
                         lastDecision = finalDecision,

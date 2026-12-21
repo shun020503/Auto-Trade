@@ -2,6 +2,7 @@ package com.example.mybot.core.logging
 
 import android.util.Log
 import com.example.mybot.BuildConfig
+import com.example.mybot.core.common.CredentialSanitizer
 import com.example.mybot.core.contracts.AppLogEntry
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -49,13 +50,7 @@ class DefaultAppLogger(
         const val LOGCAT_TAG = "QuantBot"
 
         private val SECRET_KEY_REGEX = Regex(
-            "(?i)(api[_-]?key|api[_-]?secret|secret|passphrase|password|mt5password|signature|token|x-mbx-apikey|authorization)"
-        )
-        private val INLINE_SECRET_KV_REGEX = Regex(
-            """(?i)\b(api[_-]?key|api[_-]?secret|secret|passphrase|password|mt5password|signature|token|x-mbx-apikey|authorization)\b(\s*[=:]\s*["']?)([^"'\s,&}\]]+)"""
-        )
-        private val BEARER_TOKEN_REGEX = Regex(
-            """(?i)\bBearer\s+[A-Za-z0-9._\-+/=]{16,}"""
+            "(?i)(mt5[_-]?api[_-]?token|auth[_-]?token|api[_-]?key|api[_-]?secret|secret|passphrase|password|mt5password|signature|token|x-mbx-apikey|authorization)"
         )
         private val LONG_TOKEN_REGEX = Regex(
             """\b(?:[0-9a-fA-F]{24,}|(?=[A-Za-z0-9+/=_-]{24,}\b)(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9+/=_-]{24,})\b"""
@@ -70,12 +65,8 @@ class DefaultAppLogger(
 
         fun redactText(raw: String): String {
             if (raw.isEmpty()) return raw
-            var sanitized = INLINE_SECRET_KV_REGEX.replace(raw) { match ->
-                "${match.groupValues[1]}${match.groupValues[2]}$REDACTED_MASK"
-            }
-            sanitized = BEARER_TOKEN_REGEX.replace(sanitized, "Bearer $REDACTED_MASK")
-            sanitized = LONG_TOKEN_REGEX.replace(sanitized, REDACTED_MASK)
-            return sanitized
+            val masked = CredentialSanitizer.maskSensitiveText(raw)
+            return LONG_TOKEN_REGEX.replace(masked, REDACTED_MASK)
         }
 
         fun redactContext(context: Map<String, Any?>): Map<String, String> {

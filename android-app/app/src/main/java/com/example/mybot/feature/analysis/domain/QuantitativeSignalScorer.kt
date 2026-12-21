@@ -29,6 +29,27 @@ object QuantitativeSignalScorer {
 
     private val DOWNTREND_TOKENS = listOf("GIẢM", "BEAR", "DOWNTREND")
 
+    private const val CLOSED_CANDLE_MIN_HISTORY = 60
+    private const val FLASH_WICK_ATR_THRESHOLD = 3.5
+    private const val FLASH_WICK_SCORE_PENALTY = 12.0
+    private const val FLASH_WICK_WIN_CAP = 64
+    private const val MID_BAR_REPAINT_PENALTY = 4.0
+
+    private const val EXTREME_VOLATILITY_ATR_PCT = 0.07
+    private const val EXTREME_VOLATILITY_SCORE_PENALTY = 14.0
+    private const val EXTREME_VOLATILITY_WIN_CAP = 60
+
+    private const val DEAD_CHOP_MAX_ADX = 16.0
+    private const val DEAD_CHOP_MAX_BB_WIDTH = 2.2
+    private const val DEAD_CHOP_MAX_RVOL = 1.3
+    private const val DEAD_CHOP_SCORE_PENALTY = -10.0
+
+    private const val TUG_OF_WAR_STRONG_GAP = 6.0
+    private const val TUG_OF_WAR_AMBIGUOUS_GAP = 10.0
+    private const val TUG_OF_WAR_STRONG_PENALTY = 8.0
+    private const val TUG_OF_WAR_MILD_PENALTY = 5.0
+    private const val TUG_OF_WAR_WIN_CAP = 62
+
     private data class DirectionalBreakdown(
         val bullPts: Double,
         val bearPts: Double,
@@ -97,18 +118,26 @@ object QuantitativeSignalScorer {
         }
 
         val curr = candles.last()
-        val prev = if (candles.size >= 2) candles[candles.size - 2] else curr
+        val useClosedBar = candles.size >= CLOSED_CANDLE_MIN_HISTORY
+        val indicatorIdx = if (useClosedBar) candles.size - 2 else candles.size - 1
+        val prevIndicatorIdx = if (indicatorIdx >= 1) indicatorIdx - 1 else indicatorIdx
+        val indicatorBar = candles[indicatorIdx]
+        val prevBar = candles[prevIndicatorIdx]
+
         val effPrice = when {
             currentPrice.isFinite() && currentPrice > 0.0 -> currentPrice
             curr.close.isFinite() && curr.close > 0.0 -> curr.close
+            indicatorBar.close.isFinite() && indicatorBar.close > 0.0 -> indicatorBar.close
             else -> 1.0
         }
 
-        val ema21 = finiteOr(curr.ema21, effPrice)
-        val ema50 = finiteOr(curr.ema50, effPrice)
-        val ema200 = finiteOr(curr.ema200, effPrice)
+        val ema21 = finiteOr(indicatorBar.ema21, effPrice)
+        val ema50 = finiteOr(indicatorBar.ema50, effPrice)
+        val ema200 = finiteOr(indicatorBar.ema200, effPrice)
 
-        val atrRaw = finiteOr(curr.atr, 0.0)
+        val closedAtrRaw = finiteOr(indicatorBar.atr, 0.0)
+        val currAtrRaw = finiteOr(curr.atr, 0.0)
+        val atrRaw = if (closedAtrRaw > 0.0) closedAtrRaw else currAtrRaw
         val atrVal = if (atrRaw > 0.0) atrRaw else max(1e-12, effPrice * 0.012)
 
         val lookback = candles.takeLast(22)
@@ -121,23 +150,38 @@ object QuantitativeSignalScorer {
         val macroLow = macroBars.minOfOrNull { if (it.low.isFinite()) it.low else swingLow } ?: swingLow
         val fibRange = max(atrVal * 0.5, swingHigh - swingLow)
 
-        val refIdx = max(0, candles.size - min(candles.size, 10))
+        val refSpan = min(indicatorIdx + 1, 10)
+        val refIdx = max(0, indicatorIdx + 1 - refSpan)
         val ema200Prev10 = if (candles.size >= 2 && candles[refIdx].ema200.isFinite()) {
             candles[refIdx].ema200
         } else {
             ema200
         }
 
-        val rvolVal = finiteOr(curr.rvol, 1.0)
+        val rvolVal = finiteOr(indicatorBar.rvol, 1.0)
+        val ictCandles = if (useClosedBar) candles.dropLast(1) else candles
         val ictSnap = AuditedIctAnalyzer.analyze(
-            candles = candles,
+            candles = ictCandles,
             currentPrice = effPrice,
             atrVal = atrVal,
             rvolVal = rvolVal,
             nowEpochMs = nowEpochMs
         )
 
-        val stDir = if (curr.supertrendDir == -1) -1 else 1
+        val stDir = if (indicatorBar.supertrendDir == -1) -1 else 1
+        val currStDir = if (curr.supertrendDir == -1) -1 else 1
+
+        val currRange = if (curr.high.isFinite() && curr.low.isFinite() && curr.high >= curr.low) {
+            curr.high - curr.low
+        } else {
+            0.0
+        }
+        val flashWickRatio = if (atrVal > 0.0 && currRange.isFinite()) currRange / atrVal else 0.0
+        val hasFlashWick = candles.size >= 2 && flashWickRatio.isFinite() && flashWickRatio > FLASH_WICK_ATR_THRESHOLD
+        val hasMidBarRepaintFlip = useClosedBar &&
+            curr.supertrendLine.isFinite() &&
+            indicatorBar.supertrendLine.isFinite() &&
+            currStDir != stDir
 
         return IndicatorSnapshot(
             currentPrice = effPrice,
@@ -146,30 +190,33 @@ object QuantitativeSignalScorer {
             ema200 = ema200,
             ema200Rising = ema200 > ema200Prev10,
             ema200Falling = ema200 < ema200Prev10,
-            rsiCurr = finiteOr(curr.rsi, 50.0),
-            rsiPrev = finiteOr(prev.rsi, 50.0),
-            stochK = finiteOr(curr.stochK, 50.0),
-            stochD = finiteOr(curr.stochD, 50.0),
-            macdLine = finiteOr(curr.macdLine, 0.0),
-            macdSig = finiteOr(curr.macdSignal, 0.0),
-            macdHist = finiteOr(curr.macdHist, 0.0),
-            macdHistPrev = finiteOr(prev.macdHist, 0.0),
+            rsiCurr = finiteOr(indicatorBar.rsi, 50.0),
+            rsiPrev = finiteOr(prevBar.rsi, 50.0),
+            stochK = finiteOr(indicatorBar.stochK, 50.0),
+            stochD = finiteOr(indicatorBar.stochD, 50.0),
+            macdLine = finiteOr(indicatorBar.macdLine, 0.0),
+            macdSig = finiteOr(indicatorBar.macdSignal, 0.0),
+            macdHist = finiteOr(indicatorBar.macdHist, 0.0),
+            macdHistPrev = finiteOr(prevBar.macdHist, 0.0),
             atrVal = atrVal,
-            adxVal = finiteOr(curr.adx, 15.0),
-            plusDi = finiteOr(curr.plusDi, 0.0),
-            minusDi = finiteOr(curr.minusDi, 0.0),
+            adxVal = finiteOr(indicatorBar.adx, 15.0),
+            plusDi = finiteOr(indicatorBar.plusDi, 0.0),
+            minusDi = finiteOr(indicatorBar.minusDi, 0.0),
             stDir = stDir,
-            stLine = finiteOr(curr.supertrendLine, effPrice),
-            vwapVal = finiteOr(curr.vwap, effPrice),
+            stLine = finiteOr(indicatorBar.supertrendLine, effPrice),
+            vwapVal = finiteOr(indicatorBar.vwap, effPrice),
             rvolVal = rvolVal,
-            bbWidth = finiteOr(curr.bbWidth, 4.0),
-            bbPctB = finiteOr(curr.bbPctB, 0.5),
+            bbWidth = finiteOr(indicatorBar.bbWidth, 4.0),
+            bbPctB = finiteOr(indicatorBar.bbPctB, 0.5),
             swingHigh = swingHigh,
             swingLow = swingLow,
             macroHigh = macroHigh,
             macroLow = macroLow,
             fibRange = fibRange,
-            ict = ictSnap
+            ict = ictSnap,
+            liveFlashWickRatio = if (flashWickRatio.isFinite()) flashWickRatio else 0.0,
+            hasFlashWick = hasFlashWick,
+            hasMidBarRepaintFlip = hasMidBarRepaintFlip
         )
     }
 
@@ -197,14 +244,52 @@ object QuantitativeSignalScorer {
         }
 
         // Tug-of-War / Signal Conflict Guard
-        if (abs(bullPts - bearPts) < 6.0) {
-            rawScore -= 6.0
+        val directionalEdge = abs(bullPts - bearPts)
+        val isTugOfWar = directionalEdge < TUG_OF_WAR_AMBIGUOUS_GAP
+        if (directionalEdge < TUG_OF_WAR_STRONG_GAP) {
+            rawScore -= TUG_OF_WAR_STRONG_PENALTY
+        } else if (isTugOfWar) {
+            rawScore -= TUG_OF_WAR_MILD_PENALTY
         }
 
-        val distEma21Atr = if (snap.atrVal > 0.0) abs(snap.currentPrice - snap.ema21) / snap.atrVal else 0.0
+        val safePrice = if (snap.currentPrice.isFinite() && snap.currentPrice > 0.0) snap.currentPrice else 0.0
+        val safeAtr = if (snap.atrVal.isFinite() && snap.atrVal > 0.0) snap.atrVal else 0.0
+        val distEma21Atr = if (safeAtr > 0.0 && snap.ema21.isFinite() && safePrice > 0.0) {
+            abs(safePrice - snap.ema21) / safeAtr
+        } else {
+            0.0
+        }
 
-        val (marketRegime, regimeAdj) = classifyMarketRegime(snap)
+        val atrPct = if (safePrice > 0.0 && safeAtr > 0.0) safeAtr / safePrice else 0.0
+        val isExtremeVolatility = atrPct.isFinite() && atrPct > EXTREME_VOLATILITY_ATR_PCT
+
+        val hasFlashWick = snap.hasFlashWick
+        val hasMidBarRepaintFlip = snap.hasMidBarRepaintFlip
+
+        val isDeadChop = snap.adxVal.isFinite() &&
+            snap.bbWidth.isFinite() &&
+            snap.rvolVal.isFinite() &&
+            snap.adxVal < DEAD_CHOP_MAX_ADX &&
+            snap.bbWidth < DEAD_CHOP_MAX_BB_WIDTH &&
+            snap.rvolVal < DEAD_CHOP_MAX_RVOL
+
+        val (baseRegime, regimeAdj) = classifyMarketRegime(snap)
+        val marketRegime = if (isExtremeVolatility) {
+            "BIẾN ĐỘNG BƠM XẢ CỰC ĐOAN (ATR ${String.format(Locale.US, "%.1f", atrPct * 100.0)}%)"
+        } else {
+            baseRegime
+        }
         rawScore += regimeAdj
+
+        if (hasFlashWick) {
+            rawScore -= FLASH_WICK_SCORE_PENALTY
+        }
+        if (hasMidBarRepaintFlip) {
+            rawScore -= MID_BAR_REPAINT_PENALTY
+        }
+        if (isExtremeVolatility) {
+            rawScore -= EXTREME_VOLATILITY_SCORE_PENALTY
+        }
 
         var isOverextended = false
         var isSpotDowntrend = false
@@ -226,8 +311,18 @@ object QuantitativeSignalScorer {
             }
         }
 
-        val score = round(rawScore.coerceIn(15.0, 98.0)).toInt()
-        val winProbability = round((42.0 + score * 0.48).coerceIn(45.0, 89.0)).toInt()
+        val safeRawScore = if (rawScore.isFinite()) rawScore else 15.0
+        val score = round(safeRawScore.coerceIn(15.0, 98.0)).toInt()
+        var winProbability = round((42.0 + score * 0.48).coerceIn(45.0, 89.0)).toInt()
+        if (isTugOfWar) {
+            winProbability = min(winProbability, TUG_OF_WAR_WIN_CAP)
+        }
+        if (hasFlashWick) {
+            winProbability = min(winProbability, FLASH_WICK_WIN_CAP)
+        }
+        if (isExtremeVolatility) {
+            winProbability = min(winProbability, EXTREME_VOLATILITY_WIN_CAP)
+        }
         val signalGrade = scoreToGrade(score)
         val trendStatus = classifyTrendStatus(snap, bullPts, bearPts)
 
@@ -253,7 +348,18 @@ object QuantitativeSignalScorer {
             )
         }
 
-        val reasons = buildReasons(snap, symbol, recommendedSide, marketMode, leverage)
+        val reasons = buildReasons(
+            s = snap,
+            symbol = symbol,
+            side = recommendedSide,
+            marketMode = marketMode,
+            leverage = leverage,
+            isExtremeVolatility = isExtremeVolatility,
+            atrPct = atrPct,
+            isDeadChop = isDeadChop,
+            isTugOfWar = isTugOfWar,
+            directionalEdge = directionalEdge
+        )
 
         return ScoredSignal(
             recommendedSide = recommendedSide,
@@ -557,11 +663,13 @@ object QuantitativeSignalScorer {
     }
 
     private fun classifyMarketRegime(s: IndicatorSnapshot): Pair<String, Double> {
-        val adxStr = String.format(Locale.US, "%.1f", s.adxVal)
-        val bbStr = String.format(Locale.US, "%.1f", s.bbWidth)
+        val adxStr = String.format(Locale.US, "%.1f", finiteOr(s.adxVal, 15.0))
+        val bbStr = String.format(Locale.US, "%.1f", finiteOr(s.bbWidth, 4.0))
         return when {
             s.adxVal >= 27.0 -> "SÓNG DÀI HẠN RẤT MẠNH (ADX $adxStr)" to 0.0
             s.adxVal >= 21.0 -> "XU HƯỚNG DÀI HẠN RÕ RÀNG (ADX $adxStr)" to 0.0
+            s.adxVal < DEAD_CHOP_MAX_ADX && s.bbWidth < DEAD_CHOP_MAX_BB_WIDTH && s.rvolVal < DEAD_CHOP_MAX_RVOL ->
+                "SIDEWAYS CHẾT / THIẾU DÒNG TIỀN (ADX $adxStr | BB $bbStr%)" to DEAD_CHOP_SCORE_PENALTY
             s.bbWidth < 2.5 -> "TÍCH LŨY NÉN CHẶT CHỜ BÙNG NỔ SÓNG LỚN (BB $bbStr%)" to 0.0
             s.adxVal < 18.0 -> "SIDEWAYS / NHIỄU BIÊN ĐỘ RỘNG (ADX $adxStr)" to -5.0
             else -> "CHUYỂN GIAO XU HƯỚNG (ADX $adxStr)" to 0.0
@@ -576,7 +684,9 @@ object QuantitativeSignalScorer {
     }
 
     private fun classifyTrendStatus(s: IndicatorSnapshot, bullPts: Double, bearPts: Double): String {
-        if (abs(bullPts - bearPts) < 6.0) return "CHUYỂN GIAO / TÍCH LŨY DÀI HẠN (SIDEWAYS)"
+        if (abs(bullPts - bearPts) < TUG_OF_WAR_AMBIGUOUS_GAP) {
+            return "GIẰNG CO / CHUYỂN GIAO XU HƯỚNG (SIDEWAYS)"
+        }
         if (bullPts >= 62.0 && s.currentPrice > s.ema50 && s.ema50 >= s.ema200) {
             return "UPTREND DÀI HẠN MẠNH (MACRO BULL)"
         }
@@ -604,7 +714,12 @@ object QuantitativeSignalScorer {
         symbol: String,
         side: TradeSide,
         marketMode: MarketMode,
-        leverage: Int
+        leverage: Int,
+        isExtremeVolatility: Boolean = false,
+        atrPct: Double = 0.0,
+        isDeadChop: Boolean = false,
+        isTugOfWar: Boolean = false,
+        directionalEdge: Double = 100.0
     ): List<String> {
         val reasons = ArrayList<String>()
         val modeTag = if (marketMode == MarketMode.SPOT) {
@@ -763,6 +878,37 @@ object QuantitativeSignalScorer {
             reasons.add(
                 "🎯 Dòng tiền Tổ chức ICT: ${ict.liquidityEventLabel} | ${ict.mssLabel} | " +
                     "OTE 0.705: ${fmtPrice(symbol, ote705)} | Phiên: ${ict.killzoneLabel}."
+            )
+        }
+
+        if (s.hasFlashWick) {
+            val wickRatio = finiteOr(s.liveFlashWickRatio, FLASH_WICK_ATR_THRESHOLD)
+            reasons.add(
+                "⚠️ Cảnh báo nến biến động đột biến (> 3.5x ATR) — giảm điểm tránh quét râu " +
+                    "(biên độ ${String.format(Locale.US, "%.1fx", wickRatio)} ATR)."
+            )
+        }
+        if (s.hasMidBarRepaintFlip) {
+            reasons.add(
+                "⚠️ Nến hiện tại chưa đóng cửa đang đảo pha tạm thời so với nến đã đóng — giảm nhẹ điểm chống repaint."
+            )
+        }
+        if (isExtremeVolatility) {
+            reasons.add(
+                "🚨 Cảnh báo biến động bơm xả cực đoan (ATR ${String.format(Locale.US, "%.1f", atrPct * 100.0)}% > 7%/nến) — " +
+                    "giảm mạnh điểm & xác suất thắng để tránh coin rác."
+            )
+        }
+        if (isDeadChop) {
+            reasons.add(
+                "⚠️ Vùng Sideways nén chết thiếu dòng tiền (ADX $adxStr < 16, BB ${String.format(Locale.US, "%.1f", finiteOr(s.bbWidth, 0.0))}% < 2.2%, " +
+                    "RVOL ${String.format(Locale.US, "%.2fx", finiteOr(s.rvolVal, 1.0))} < 1.3x) — hạn chế vào lệnh tránh quét hai đầu."
+            )
+        }
+        if (isTugOfWar) {
+            reasons.add(
+                "⚖️ Phe Mua/Bán giằng co chưa rõ lợi thế (chênh lệch ${String.format(Locale.US, "%.1f", directionalEdge)} điểm < 10.0) — " +
+                    "giới hạn xác suất thắng ≤ $TUG_OF_WAR_WIN_CAP%."
             )
         }
 

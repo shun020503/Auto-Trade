@@ -10,19 +10,7 @@
                 <item
                     android:id="@+id/drawer_platform_mt5"
                     android:icon="@drawable/ic_exchange"
-                    android:title="📈 MetaTrader 5 (Forex &amp; Vàng)" />
-                <item
-                    android:id="@+id/drawer_platform_bybit"
-                    android:icon="@drawable/ic_exchange"
-                    android:title="⚫ Bybit (Crypto)" />
-                <item
-                    android:id="@+id/drawer_platform_okx"
-                    android:icon="@drawable/ic_exchange"
-                    android:title="⚪ OKX (Crypto)" />
-                <item
-                    android:id="@+id/drawer_platform_bitget"
-                    android:icon="@drawable/ic_exchange"
-                    android:title="🔵 Bitget (Crypto)" />
+                    android:title="📈 MetaTrader 5 (Exness / Forex &amp; Vàng)" />
             </group>
         </menu>
     </item>

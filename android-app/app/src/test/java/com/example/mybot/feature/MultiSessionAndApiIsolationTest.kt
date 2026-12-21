@@ -69,7 +69,7 @@ import java.util.concurrent.atomic.AtomicReference
  * Covers:
  *  1. `AccountScopeKey` deterministic SHA-256 hashing, sanitization & zero raw-secret persistence
  *  2. `BotStateStore` multi-account file isolation & safe 1-time legacy migration
- *  3. Foreground/background session switching (`BINANCE TESTNET <-> MAINNET`, `BINANCE <-> MT5 <-> BYBIT`)
+ *  3. Foreground/background session switching (`BINANCE TESTNET <-> MAINNET`, `BINANCE <-> MT5`)
  *  4. Live background SL/TP & Auto-BE supervision (`monitorBackgroundSessionsPrices` + Binance WS piggyback)
  *  5. Live background Structure Trailing SL (`monitorBackgroundSessionsTrailingStops`) + exchange `STOP_MARKET` sync
  *  6. Cold-start app relaunch hydrating both active and background sessions from disk
@@ -192,7 +192,7 @@ class MultiSessionAndApiIsolationTest {
 
     /**
      * Fast offline client that cleanly handles public market endpoints (`/klines`, `/ticker/24hr`,
-     * `/ticker/price`, `/exchangeInfo`, Yahoo Finance, Bybit public) without ever touching the internet.
+     * `/ticker/price`, `/exchangeInfo`, Yahoo Finance) without ever touching the internet.
      */
     private fun buildSimpleOfflineClient(
         btcPrice: AtomicReference<Double> = AtomicReference(90_000.0),
@@ -350,15 +350,27 @@ class MultiSessionAndApiIsolationTest {
         val hashA2 = AccountScopeKey.resolveAccountId(TradingPlatform.BINANCE, AccountEnv.MAINNET, credsA2)
         val hashB = AccountScopeKey.resolveAccountId(TradingPlatform.BINANCE, AccountEnv.MAINNET, credsB)
         val hashATestnet = AccountScopeKey.resolveAccountId(TradingPlatform.BINANCE, AccountEnv.TESTNET, credsA1)
-        val hashABybit = AccountScopeKey.resolveAccountId(TradingPlatform.BYBIT, AccountEnv.MAINNET, credsA1)
+        val hashMt5CloudA = AccountScopeKey.resolveAccountId(
+            TradingPlatform.MT5,
+            AccountEnv.MAINNET,
+            PlatformCredentials(mt5AccountId = "meta-acc-111", mt5ApiToken = "META_SECRET_TOKEN_111")
+        )
+        val hashMt5CloudB = AccountScopeKey.resolveAccountId(
+            TradingPlatform.MT5,
+            AccountEnv.MAINNET,
+            PlatformCredentials(mt5AccountId = "meta-acc-222", mt5ApiToken = "META_SECRET_TOKEN_222")
+        )
         val hashBlank = AccountScopeKey.resolveAccountId(TradingPlatform.BINANCE, AccountEnv.MAINNET, blankCreds)
 
         val hashRegex = Regex("^acc_[0-9a-f]{12}$")
         assertTrue("Expected acc_<12hex>, got $hashA1", hashRegex.matches(hashA1))
+        assertTrue("Expected acc_<12hex> for MT5 Cloud A, got $hashMt5CloudA", hashRegex.matches(hashMt5CloudA))
         assertEquals("Identical API key (trimmed) must always resolve identical hash", hashA1, hashA2)
         assertNotEquals("Distinct API keys must yield distinct hashes", hashA1, hashB)
         assertNotEquals("Same API key on TESTNET vs MAINNET must yield distinct hashes", hashA1, hashATestnet)
-        assertNotEquals("Same API key on BINANCE vs BYBIT must yield distinct hashes", hashA1, hashABybit)
+        assertNotEquals("Distinct MT5 MetaApi accounts must yield distinct hashes", hashMt5CloudA, hashMt5CloudB)
+        assertNotEquals("BINANCE vs MT5 Cloud hashes must be distinct", hashA1, hashMt5CloudA)
+        assertFalse("MT5 accountId must never leak raw token", hashMt5CloudA.contains("META_SECRET_TOKEN"))
         assertEquals("Blank API key must resolve to default_demo", AccountScopeKey.DEFAULT_ACCOUNT_ID, hashBlank)
 
         // MT5 Demo vs Live vs different logins/bridges
@@ -680,30 +692,30 @@ class MultiSessionAndApiIsolationTest {
             assertEquals(1, pureDemoReloaded.positions.size)
             assertEquals("demo_paper_1", pureDemoReloaded.positions.single().id)
 
-            // Part C: Exchange-synced TESTNET legacy (syncedFromExchange == true) DOES migrate once to first Testnet API
+            // Part C: Exchange-synced TESTNET legacy (syncedFromExchange == true) DOES migrate once to first MT5 Demo account
             val syncedTestnetPos = makeSamplePosition(
                 id = "synced_testnet_1",
-                symbol = "SOL/USDT",
+                symbol = "XAU/USD",
                 syncedFromExchange = true
             )
             store.saveState(
-                TradingPlatform.BYBIT,
+                TradingPlatform.MT5,
                 AccountEnv.TESTNET,
                 PersistedBotState(walletBalance = 4_200.0, positions = listOf(syncedTestnetPos)),
                 AccountScopeKey.DEFAULT_ACCOUNT_ID
             )
-            val bybitApiA = AccountScopeKey.resolveAccountId(
-                TradingPlatform.BYBIT,
+            val mt5ApiA = AccountScopeKey.resolveAccountId(
+                TradingPlatform.MT5,
                 AccountEnv.TESTNET,
-                PlatformCredentials("BYBIT_T_A", "SEC")
+                PlatformCredentials(mt5Login = "550001", mt5Server = "Exness-MT5Trial7")
             )
-            val bybitApiB = AccountScopeKey.resolveAccountId(
-                TradingPlatform.BYBIT,
+            val mt5ApiB = AccountScopeKey.resolveAccountId(
+                TradingPlatform.MT5,
                 AccountEnv.TESTNET,
-                PlatformCredentials("BYBIT_T_B", "SEC")
+                PlatformCredentials(mt5Login = "550002", mt5Server = "Exness-MT5Trial7")
             )
-            assertEquals(1, store.loadState(TradingPlatform.BYBIT, AccountEnv.TESTNET, bybitApiA).positions.size)
-            assertTrue(store.loadState(TradingPlatform.BYBIT, AccountEnv.TESTNET, bybitApiB).positions.isEmpty())
+            assertEquals(1, store.loadState(TradingPlatform.MT5, AccountEnv.TESTNET, mt5ApiA).positions.size)
+            assertTrue(store.loadState(TradingPlatform.MT5, AccountEnv.TESTNET, mt5ApiB).positions.isEmpty())
         } finally {
             tempDir.deleteRecursively()
         }
@@ -782,11 +794,11 @@ class MultiSessionAndApiIsolationTest {
     }
 
     // ============================================================================================
-    // 4. Switch Across Multiple Platforms (BINANCE TESTNET <-> MT5 DEMO <-> BYBIT TESTNET)
+    // 4. Switch Across Multiple Sessions (BINANCE TESTNET <-> MT5 DEMO <-> BINANCE MAINNET)
     // ============================================================================================
 
     @Test
-    fun switchAcrossThreePlatforms_tracksBothBackgroundSessionsWithoutDataLoss() = runBlocking {
+    fun switchAcrossThreeSessions_tracksBothBackgroundSessionsWithoutDataLoss() = runBlocking {
         val tempDir = Files.createTempDirectory("mybot_v54_multi_platform").toFile()
         val client = buildSimpleOfflineClient()
         val container = createContainer(tempDir, client)
@@ -822,8 +834,8 @@ class MultiSessionAndApiIsolationTest {
             )
             assertEquals("XAU/USD", container.portfolioRepository.positions.value.single().symbol)
 
-            // 3. Switch to BYBIT TESTNET -> backgroundSessions lists BOTH BINANCE • TESTNET and MT5 • DEMO
-            assertTrue(container.marketRepository.switchPlatform(TradingPlatform.BYBIT, AccountEnv.TESTNET).isSuccess)
+            // 3. Switch to BINANCE MAINNET -> backgroundSessions lists BOTH BINANCE • TESTNET and MT5 • DEMO
+            assertTrue(container.marketRepository.switchPlatform(TradingPlatform.BINANCE, AccountEnv.MAINNET).isSuccess)
             assertTrue(container.portfolioRepository.positions.value.isEmpty())
 
             val bg = container.portfolioRepository.backgroundSessions.value
@@ -1938,16 +1950,16 @@ class MultiSessionAndApiIsolationTest {
         )
 
         val s3 = BackgroundSessionSummary(
-            platform = TradingPlatform.BYBIT,
-            env = AccountEnv.TESTNET,
+            platform = TradingPlatform.BINANCE,
+            env = AccountEnv.MAINNET,
             openPositionsCount = 1,
             symbolsPreview = "SOL"
         )
         val s4 = BackgroundSessionSummary(
-            platform = TradingPlatform.OKX,
+            platform = TradingPlatform.MT5,
             env = AccountEnv.MAINNET,
             openPositionsCount = 3,
-            symbolsPreview = "BTC, SOL, XRP"
+            symbolsPreview = "XAU, EUR, GBP"
         )
         assertEquals(
             "🔄 Còn 7 lệnh đang chạy nền (BINANCE • TESTNET: 2, MT5 • DEMO: 1, +2 phiên) — Chạm để xem ▸",

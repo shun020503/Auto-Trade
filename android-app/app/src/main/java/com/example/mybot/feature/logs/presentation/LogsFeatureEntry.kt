@@ -16,7 +16,7 @@ class LogsFeatureEntry : FeatureEntry {
         title = "🖥️ Nhật Ký Hệ Thống",
         iconRes = R.drawable.ic_logs,
         slot = FeatureSlot.DRAWER,
-        order = 12
+        order = 13
     )
 
     override fun createFragment(): Fragment = LogsFragment()

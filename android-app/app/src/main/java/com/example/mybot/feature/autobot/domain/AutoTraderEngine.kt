@@ -51,6 +51,10 @@ class AutoTraderEngine(
     companion object {
         const val SYMBOL_COOLDOWN_MS = 5L * 60L * 1000L
         const val SCALP_COOLDOWN_MS = 2L * 60L * 1000L
+        const val MIN_PLAN_RR_RATIO = 1.35
+        const val MAX_VOLATILITY_ATR_RATIO = 0.085
+        const val MIN_PILLAR_DIRECTIONAL_GAP = 8.0
+        const val NON_PRIORITY_MIN_VOLUME_USD = 50_000_000.0
         private const val MAX_TOP_CANDIDATES = 8
         private val QUOTE_SUFFIXES = arrayOf("USDT", "USDC", "BUSD", "FDUSD", "USD")
         private val CANDIDATE_RANK_COMPARATOR: Comparator<TradeRecommendation> =
@@ -108,11 +112,15 @@ class AutoTraderEngine(
             riskPerTradePct: Double,
             capitalPerTradePct: Double
         ): Pair<Double, Double> {
-            if (totalEquityUsd <= 0.0 || availableBalanceUsd <= 0.0 || entryPrice <= 0.0 || stopLoss <= 0.0) {
+            if (!totalEquityUsd.isFinite() || totalEquityUsd <= 0.0 ||
+                !availableBalanceUsd.isFinite() || availableBalanceUsd <= 0.0 ||
+                !entryPrice.isFinite() || entryPrice <= 0.0 ||
+                !stopLoss.isFinite() || stopLoss <= 0.0
+            ) {
                 return 0.0 to 0.0
             }
             val slDist = abs(entryPrice - stopLoss)
-            if (slDist <= 1e-12) return 0.0 to 0.0
+            if (!slDist.isFinite() || slDist <= 1e-12) return 0.0 to 0.0
 
             val effLev = if (marketMode == MarketMode.SPOT) 1 else leverage.coerceIn(1, 100)
             val contractSize = limits.contractSize.takeIf { it.isFinite() && it > 0.0 } ?: 1.0
@@ -120,25 +128,30 @@ class AutoTraderEngine(
             val marginPerUnit = limits.marginPerUnit.takeIf { it.isFinite() && it > 0.0 }
                 ?: (entryPrice * contractSize)
 
-            val maxRiskUsd = totalEquityUsd * (riskPerTradePct.coerceIn(0.1, 20.0) / 100.0)
+            val safeRiskPct = (if (riskPerTradePct.isFinite()) riskPerTradePct else 1.5).coerceIn(0.1, 20.0)
+            val safeCapPct = (if (capitalPerTradePct.isFinite()) capitalPerTradePct else 30.0).coerceIn(1.0, 95.0)
+            val maxRiskUsd = totalEquityUsd * (safeRiskPct / 100.0)
             val lossPerUnit = slDist * vpp
-            val riskAmt = if (lossPerUnit > 1e-12) maxRiskUsd / lossPerUnit else 0.0
+            val riskAmt = if (lossPerUnit.isFinite() && lossPerUnit > 1e-12) maxRiskUsd / lossPerUnit else 0.0
 
             val maxMarginUsd = min(
                 availableBalanceUsd * 0.98,
-                totalEquityUsd * (capitalPerTradePct.coerceIn(1.0, 95.0) / 100.0)
+                totalEquityUsd * (safeCapPct / 100.0)
             )
-            val capAmt = if (marginPerUnit > 1e-12) (maxMarginUsd * effLev) / marginPerUnit else 0.0
+            val capAmt = if (marginPerUnit.isFinite() && marginPerUnit > 1e-12) (maxMarginUsd * effLev) / marginPerUnit else 0.0
 
             val rawAmt = min(riskAmt, capAmt)
             if (!rawAmt.isFinite() || rawAmt <= 0.0) return 0.0 to 0.0
 
+            val minAmt = limits.minAmount.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+            val minCost = limits.minCost.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
             val sizedAmt = floorAmountToStep(rawAmt, limits.isLotUnit)
-            if (sizedAmt < limits.minAmount) return 0.0 to 0.0
+            if (sizedAmt < minAmt) return 0.0 to 0.0
 
             val notional = sizedAmt * marginPerUnit
             val marginReq = notional / effLev
-            if (!limits.isLotUnit && notional < limits.minCost) return 0.0 to 0.0
+            if (!notional.isFinite() || !marginReq.isFinite() || marginReq <= 0.0) return 0.0 to 0.0
+            if (!limits.isLotUnit && notional < minCost) return 0.0 to 0.0
             if (marginReq > availableBalanceUsd + 1e-6) return 0.0 to 0.0
 
             return sizedAmt to marginReq
@@ -158,6 +171,28 @@ class AutoTraderEngine(
             val factor = 10.0.pow(decimals)
             return floor(raw * factor + 1e-9) / factor
         }
+    }
+
+    private val priorityCryptoBaseSet: Set<String> by lazy {
+        HashSet<String>(analysisEngine.priorityCryptoCoins.size).apply {
+            for (coin in analysisEngine.priorityCryptoCoins) {
+                val upper = coin.trim().uppercase(Locale.US)
+                if (upper.isNotEmpty() && !analysisEngine.isStablecoin("$upper/USDT")) {
+                    add(upper)
+                }
+            }
+        }
+    }
+
+    private fun isPriorityCryptoBase(base: String): Boolean {
+        if (base in priorityCryptoBaseSet) return true
+        val unprefixed = when {
+            base.startsWith("10000") && base.length > 5 -> base.drop(5)
+            base.startsWith("1000") && base.length > 4 -> base.drop(4)
+            base.startsWith("1M") && base.length > 2 -> base.drop(2)
+            else -> ""
+        }
+        return unprefixed.isNotEmpty() && unprefixed in priorityCryptoBaseSet
     }
 
     fun normalizeSymbolForPlatform(raw: String, platform: TradingPlatform): String =
@@ -213,7 +248,21 @@ class AutoTraderEngine(
         ranked.sortWith(CANDIDATE_RANK_COMPARATOR)
         val maxCoins = config.maxCoins.coerceAtLeast(1)
         if (allowedSet.isEmpty() && ranked.size > maxCoins) {
-            ranked.subList(maxCoins, ranked.size).clear()
+            val prioritized = ArrayList<TradeRecommendation>(ranked.size)
+            val excluded = ArrayList<TradeRecommendation>()
+            for (rec in ranked) {
+                val normSym = normalizeSymbolForPlatform(rec.symbol, platform)
+                val isHardExcluded = !platform.isMt5 && (
+                    analysisEngine.isStablecoin(normSym) ||
+                        analysisEngine.isNonCryptoStockOrIndex(normSym)
+                    )
+                if (isHardExcluded) excluded.add(rec) else prioritized.add(rec)
+            }
+            ranked.clear()
+            ranked.addAll(prioritized.take(maxCoins))
+            if (ranked.size < maxCoins) {
+                ranked.addAll(excluded.take(maxCoins - ranked.size))
+            }
         }
 
         val openBases = HashSet<String>(openPositions.size + 4)
@@ -248,6 +297,19 @@ class AutoTraderEngine(
             val lastClosed = cooldownBySymbol[normSym] ?: cooldownBySymbol[rec.symbol.uppercase(Locale.US)] ?: 0L
             val effectiveCooldownMs = cooldownMsForTimeframe(rec.timeframe)
             val enforceCryptoLiquidity = config.enforceLiquidityFilter && !platform.isMt5 && allowedSet.isEmpty()
+            val (resolvedTier, resolvedTierLabel) = analysisEngine.classifyTier(normSym, rec.volumeUsdt)
+            val isPriorityCrypto = platform.isMt5 || isPriorityCryptoBase(base)
+            val atrRatio = if (rec.atr.isFinite() && rec.atr > 0.0 && rec.currentPrice.isFinite() && rec.currentPrice > 0.0) {
+                rec.atr / rec.currentPrice
+            } else {
+                0.0
+            }
+            val pillarGap = abs(rec.pillars.bullTotal - rec.pillars.bearTotal)
+            val hasTugOfWarPillars = rec.pillars.bullTotal.isFinite() &&
+                rec.pillars.bearTotal.isFinite() &&
+                rec.pillars.bullTotal > 0.0 &&
+                rec.pillars.bearTotal > 0.0 &&
+                pillarGap < MIN_PILLAR_DIRECTIONAL_GAP
             val liveSpread = liveSpreadBySymbol[normSym] ?: liveSpreadBySymbol[rec.symbol.uppercase(Locale.US)] ?: 0.0
             val spreadWarn = if (config.enforcePlaybookGuards && liveSpread > 0.0) {
                 TradingDisciplineGuard.checkSpreadTooWide(normSym, liveSpread, rec.atr)
@@ -266,6 +328,10 @@ class AutoTraderEngine(
                     discipline.pauseReasonVi
                 allowedSet.isNotEmpty() && normSym !in allowedSet ->
                     "Ngoài danh sách cặp cho phép"
+                !platform.isMt5 && analysisEngine.isStablecoin(normSym) ->
+                    "Bỏ qua cặp Stablecoin ($normSym)"
+                !platform.isMt5 && allowedSet.isEmpty() && analysisEngine.isNonCryptoStockOrIndex(normSym) ->
+                    "Binance thuần Crypto: bỏ qua mã cổ phiếu/chỉ số ($normSym)"
                 normSym in openSymbols ->
                     "Đang có lệnh mở trên $normSym (Chặn DCA âm / trùng cặp)"
                 base in openBases ->
@@ -293,10 +359,23 @@ class AutoTraderEngine(
                     rec.playbook.isMidRangeChop ->
                     "Playbook Sideway: Giá kẹt giữa biên tích lũy (Mid-Range Chop) — đứng ngoài"
                 enforceCryptoLiquidity &&
+                    !rec.volumeUsdt.isFinite() ->
+                    "Dữ liệu thanh khoản 24h không hợp lệ ($normSym)"
+                enforceCryptoLiquidity &&
                     rec.volumeUsdt > 0.0 &&
                     config.minVolume24hUsd > 0.0 &&
                     rec.volumeUsdt < config.minVolume24hUsd ->
                     "Thanh khoản 24h thấp (\$${formatCompactM(rec.volumeUsdt)} < ngưỡng \$${formatCompactM(config.minVolume24hUsd)})"
+                enforceCryptoLiquidity &&
+                    resolvedTier >= 4 &&
+                    !isPriorityCrypto &&
+                    rec.volumeUsdt <= 0.0 ->
+                    "Coin vốn hóa siêu nhỏ (Tier 4 - $base) chưa có thanh khoản 24h xác thực — chặn tránh coin rác"
+                enforceCryptoLiquidity &&
+                    !isPriorityCrypto &&
+                    rec.volumeUsdt > 0.0 &&
+                    rec.volumeUsdt < NON_PRIORITY_MIN_VOLUME_USD ->
+                    "Coin ngoài nhóm ưu tiên ($base) thanh khoản chưa đủ mạnh (\$${formatCompactM(rec.volumeUsdt)} < \$${formatCompactM(NON_PRIORITY_MIN_VOLUME_USD)}) — tránh coin rác"
                 enforceCryptoLiquidity &&
                     rec.rvol > 0.0 &&
                     config.minRvol > 0.0 &&
@@ -313,6 +392,12 @@ class AutoTraderEngine(
                     "Đa khung MTF: Ngược xu hướng khung lớn (${rec.mtf.alignmentLabelVi})"
                 rec.isOverextended ->
                     "Anti-FOMO: Giá giãn quá xa EMA21"
+                atrRatio.isFinite() && atrRatio > MAX_VOLATILITY_ATR_RATIO ->
+                    "Biến động bơm xả cực đoan (ATR ${String.format(Locale.US, "%.1f", atrRatio * 100.0)}% > 8.5%/nến) — bỏ qua coin rủi ro cao"
+                hasTugOfWarPillars ->
+                    "Tín hiệu Mua/Bán giằng co (chênh lệch ${String.format(Locale.US, "%.1f", pillarGap)} điểm < 8.0) — chờ xu hướng rõ ràng"
+                !rec.rrRatio.isFinite() || rec.rrRatio < MIN_PLAN_RR_RATIO ->
+                    "Tỷ lệ R:R kế hoạch quá thấp (1:${String.format(Locale.US, "%.2f", if (rec.rrRatio.isFinite()) rec.rrRatio else 0.0)} < 1:1.35)"
                 rec.confluenceScore < config.minConfluenceScore ->
                     if (rec.winProbability >= config.minWinProbability) {
                         "Điểm hợp lưu ${rec.confluenceScore} < ${config.minConfluenceScore} (dù Win ${rec.winProbability}% ≥ ${config.minWinProbability}%)"
@@ -321,7 +406,9 @@ class AutoTraderEngine(
                     }
                 rec.winProbability < config.minWinProbability ->
                     "Xác suất ${rec.winProbability}% < ngưỡng ${config.minWinProbability}%"
-                rec.currentPrice <= 0.0 || rec.stopLoss <= 0.0 || rec.tp2Price <= 0.0 ->
+                !rec.currentPrice.isFinite() || rec.currentPrice <= 0.0 ||
+                    !rec.stopLoss.isFinite() || rec.stopLoss <= 0.0 ||
+                    !rec.tp2Price.isFinite() || rec.tp2Price <= 0.0 ->
                     "Thiếu thông số Entry/SL/TP hợp lệ"
                 else -> ""
             }
@@ -411,8 +498,8 @@ class AutoTraderEngine(
                         confluenceScore = rec.confluenceScore,
                         winProbability = rec.winProbability,
                         signalGrade = rec.signalGrade,
-                        capTier = rec.capTier,
-                        capTierLabel = rec.capTierLabel,
+                        capTier = resolvedTier,
+                        capTierLabel = resolvedTierLabel,
                         autoRankScore = rec.autoRankScore,
                         eligible = finalEligible,
                         skipReason = if (finalEligible) "Đạt chuẩn vào lệnh" else finalSkip

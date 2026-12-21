@@ -648,7 +648,10 @@ class QuantAndIctCleanEngineTest {
         assertEquals("TVC:DJI", Mt5SymbolMapper.toTradingViewSymbol("US30", TradingPlatform.MT5))
         assertEquals("NASDAQ:NDX", Mt5SymbolMapper.toTradingViewSymbol("NAS100", TradingPlatform.MT5))
         assertEquals("BINANCE:BTCUSDT", Mt5SymbolMapper.toTradingViewSymbol("BTC/USDT", TradingPlatform.BINANCE))
-        assertEquals("BYBIT:BTCUSDT", Mt5SymbolMapper.toTradingViewSymbol("BTC/USDT", TradingPlatform.BYBIT))
+        assertEquals("BINANCE:BTCUSDT.P", Mt5SymbolMapper.toTradingViewSymbol("BTC/USDT", TradingPlatform.BINANCE, MarketMode.FUTURES))
+        assertEquals(TradingPlatform.BINANCE, TradingPlatform.fromId("BYBIT"))
+        assertEquals(TradingPlatform.BINANCE, TradingPlatform.fromId("OKX"))
+        assertEquals(TradingPlatform.BINANCE, TradingPlatform.fromId("BITGET"))
     }
 
     @Test

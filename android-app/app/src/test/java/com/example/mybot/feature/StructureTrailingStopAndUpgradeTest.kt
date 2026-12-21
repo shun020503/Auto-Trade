@@ -672,8 +672,11 @@ class StructureTrailingStopAndUpgradeTest {
         val engine = DefaultAnalysisEngine()
         assertEquals("BINANCE:BTCUSDT.P", engine.toTradingViewSymbol("BTC/USDT", TradingPlatform.BINANCE, MarketMode.FUTURES))
         assertEquals("BINANCE:BTCUSDT", engine.toTradingViewSymbol("BTC/USDT", TradingPlatform.BINANCE, MarketMode.SPOT))
-        assertEquals("BYBIT:ETHUSDT.P", engine.toTradingViewSymbol("ETH/USDT", TradingPlatform.BYBIT, MarketMode.FUTURES))
+        assertEquals("BINANCE:ETHUSDT.P", engine.toTradingViewSymbol("ETH/USDT", TradingPlatform.BINANCE, MarketMode.FUTURES))
         assertEquals("OANDA:XAUUSD", engine.toTradingViewSymbol("XAU/USD", TradingPlatform.MT5, MarketMode.FUTURES))
+        assertEquals(TradingPlatform.BINANCE, TradingPlatform.fromId("BYBIT"))
+        assertEquals(TradingPlatform.BINANCE, TradingPlatform.fromId("OKX"))
+        assertEquals(TradingPlatform.BINANCE, TradingPlatform.fromId("BITGET"))
 
         val cleanHtml = UiExtensions.buildTradingViewEmbedHtml("BINANCE:BTCUSDT.P", "4h")
         assertTrue(cleanHtml.contains("\"symbol\": \"BINANCE:BTCUSDT.P\""))
@@ -706,9 +709,9 @@ class StructureTrailingStopAndUpgradeTest {
                     PlatformCredentials(apiKey = "bn_key_1234567890", apiSecret = "bn_secret_abcdefghij")
                 )
                 vault.saveCredentials(
-                    TradingPlatform.BYBIT,
+                    TradingPlatform.BINANCE,
                     AccountEnv.TESTNET,
-                    PlatformCredentials(apiKey = "by_key_1234567890", apiSecret = "by_secret_abcdefghij")
+                    PlatformCredentials(apiKey = "bn_test_1234567890", apiSecret = "bn_test_secret_abcdefghij")
                 )
                 vault.saveCredentials(
                     TradingPlatform.MT5,
@@ -716,10 +719,10 @@ class StructureTrailingStopAndUpgradeTest {
                     PlatformCredentials(mt5Login = "12345678", mt5Password = "Mt5Secret#1", mt5Server = "MetaQuotes-Demo", mt5BridgeUrl = "http://127.0.0.1:5000")
                 )
                 assertTrue(vault.isConfigured(TradingPlatform.BINANCE, AccountEnv.MAINNET))
-                assertTrue(vault.isConfigured(TradingPlatform.BYBIT, AccountEnv.TESTNET))
+                assertTrue(vault.isConfigured(TradingPlatform.BINANCE, AccountEnv.TESTNET))
                 assertTrue(vault.isConfigured(TradingPlatform.MT5, AccountEnv.MAINNET))
 
-                // Wipe ALL credentials across all 5 platforms & both environments while preserving onboarding flag
+                // Wipe ALL credentials across all platforms & both environments while preserving onboarding flag
                 vault.clearAllCredentials()
                 assertTrue("clearAllCredentials must preserve onboardingCompleted=true", vault.isOnboardingCompleted())
                 for (platform in TradingPlatform.entries) {

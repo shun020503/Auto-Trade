@@ -81,8 +81,14 @@ object EntryFreshnessGuard {
             )
         }
 
-        val hasExternalLive = livePrice != null && livePrice.isFinite() && livePrice > 0.0
-        val effectivePrice = if (hasExternalLive) livePrice!! else rec.currentPrice
+        if (livePrice != null && (!livePrice.isFinite() || livePrice <= 0.0)) {
+            return EntryFreshnessResult(
+                isFresh = false,
+                reasonVi = "Giá thị trường trực tuyến không hợp lệ"
+            )
+        }
+
+        val effectivePrice = livePrice ?: rec.currentPrice
         if (!effectivePrice.isFinite() || effectivePrice <= 0.0) {
             return EntryFreshnessResult(
                 isFresh = false,
@@ -90,7 +96,14 @@ object EntryFreshnessGuard {
             )
         }
 
-        val safeAtr = if (rec.atr.isFinite() && rec.atr > 0.0) rec.atr else 0.0
+        if (!rec.atr.isFinite() || !rec.tp1Price.isFinite() || rec.tp1Price < 0.0) {
+            return EntryFreshnessResult(
+                isFresh = false,
+                reasonVi = "Dữ liệu chỉ báo/TP không hợp lệ"
+            )
+        }
+
+        val safeAtr = if (rec.atr > 0.0) rec.atr else 0.0
 
         // Gate 2 — Directional EMA21 Chase Guard (ATR primary + 2.5% fallback when ATR == 0)
         if (rec.ema21.isFinite() && rec.ema21 > 0.0) {
@@ -224,11 +237,27 @@ object EntryFreshnessGuard {
             )
         }
 
-        if (!rec.stopLoss.isFinite() || rec.stopLoss <= 0.0 || !rec.tp2Price.isFinite() || rec.tp2Price <= 0.0) {
+        if (!rec.stopLoss.isFinite() || rec.stopLoss <= 0.0 ||
+            !rec.tp2Price.isFinite() || rec.tp2Price <= 0.0 ||
+            !rec.tp1Price.isFinite() || rec.tp1Price < 0.0 || !rec.atr.isFinite()
+        ) {
             return EntryFreshnessResult(
                 isFresh = false,
                 reasonVi = "Thiếu thông số Entry/SL/TP hợp lệ"
             )
+        }
+
+        if (rec.tp1Price > 0.0) {
+            val invertedTpOrder = when (rec.recommendedSide) {
+                TradeSide.LONG -> rec.tp1Price >= rec.tp2Price
+                TradeSide.SHORT -> rec.tp1Price <= rec.tp2Price
+            }
+            if (invertedTpOrder) {
+                return EntryFreshnessResult(
+                    isFresh = false,
+                    reasonVi = "Cấu trúc mức TP1/TP2 không hợp lệ — hủy lệnh"
+                )
+            }
         }
 
         // 2. SL/TP geometry at livePrice

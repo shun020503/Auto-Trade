@@ -21,7 +21,6 @@ import com.example.mybot.feature.exchange.data.BinanceExchangeStrategy
 import com.example.mybot.feature.exchange.data.DefaultMarketRepository
 import com.example.mybot.feature.exchange.data.DefaultPortfolioRepository
 import com.example.mybot.feature.exchange.data.Mt5ExchangeStrategy
-import com.example.mybot.feature.exchange.data.MultiCryptoExchangeStrategy
 import com.example.mybot.feature.exchange.domain.DefaultExchangeStrategyRegistry
 import com.example.mybot.feature.settings.data.DefaultSettingsRepository
 import com.example.mybot.feature.wallet.domain.PositionManager
@@ -103,7 +102,6 @@ class BinanceStopMarketSyncTest {
         val analysisEngine: DefaultAnalysisEngine,
         val binanceStrategy: BinanceExchangeStrategy,
         val mt5Strategy: Mt5ExchangeStrategy,
-        val bybitStrategy: MultiCryptoExchangeStrategy,
         val settingsRepo: DefaultSettingsRepository,
         val marketRepo: DefaultMarketRepository,
         val positionManager: PositionManager,
@@ -188,10 +186,7 @@ class BinanceStopMarketSyncTest {
 
         val binance = BinanceExchangeStrategy(client, dispatchers, logger, analysisEngine)
         val mt5 = Mt5ExchangeStrategy(binance, client, dispatchers, logger, analysisEngine)
-        val bybit = MultiCryptoExchangeStrategy(TradingPlatform.BYBIT, binance, client, dispatchers, logger, analysisEngine)
-        val okx = MultiCryptoExchangeStrategy(TradingPlatform.OKX, binance, client, dispatchers, logger, analysisEngine)
-        val bitget = MultiCryptoExchangeStrategy(TradingPlatform.BITGET, binance, client, dispatchers, logger, analysisEngine)
-        val registry = DefaultExchangeStrategyRegistry(listOf(binance, mt5, bybit, okx, bitget))
+        val registry = DefaultExchangeStrategyRegistry(listOf(binance, mt5))
 
         val settingsRepo = DefaultSettingsRepository(vault, registry, dispatchers, logger)
         val marketRepo = DefaultMarketRepository(
@@ -237,7 +232,6 @@ class BinanceStopMarketSyncTest {
             analysisEngine = analysisEngine,
             binanceStrategy = binance,
             mt5Strategy = mt5,
-            bybitStrategy = bybit,
             settingsRepo = settingsRepo,
             marketRepo = marketRepo,
             positionManager = positionManager,
@@ -927,8 +921,8 @@ class BinanceStopMarketSyncTest {
     }
 
     @Test
-    fun nonBinancePlatforms_mt5AndBybit_defaultOrderExecutionPortNoOpCompatibility() = runBlocking {
-        // 1. Direct strategy contract verification: ZERO network calls for MT5, Bybit, OKX, Bitget
+    fun nonBinancePlatforms_mt5AndBinancePaper_defaultOrderExecutionPortNoOpCompatibility() = runBlocking {
+        // 1. Direct strategy contract verification: ZERO network calls for MT5
         val directNetCalls = AtomicInteger(0)
         val client = buildOfflineClient(
             interceptor = Interceptor { chain ->
@@ -943,15 +937,11 @@ class BinanceStopMarketSyncTest {
             val binanceFeed = BinanceExchangeStrategy(client, dispatchers, logger, analysisEngine)
 
             val nonBinanceStrategies = listOf(
-                Mt5ExchangeStrategy(binanceFeed, client, dispatchers, logger, analysisEngine),
-                MultiCryptoExchangeStrategy(TradingPlatform.BYBIT, binanceFeed, client, dispatchers, logger, analysisEngine),
-                MultiCryptoExchangeStrategy(TradingPlatform.OKX, binanceFeed, client, dispatchers, logger, analysisEngine),
-                MultiCryptoExchangeStrategy(TradingPlatform.BITGET, binanceFeed, client, dispatchers, logger, analysisEngine)
+                Mt5ExchangeStrategy(binanceFeed, client, dispatchers, logger, analysisEngine)
             )
             val creds = PlatformCredentials(
                 apiKey = "NON_BINANCE_KEY",
                 apiSecret = "NON_BINANCE_SECRET",
-                passphrase = "PASS",
                 mt5BridgeUrl = "http://127.0.0.1:5000"
             )
 
@@ -992,7 +982,7 @@ class BinanceStopMarketSyncTest {
             client.dispatcher.executorService.shutdownNow()
         }
 
-        // 2. End-to-end DefaultPortfolioRepository non-regression on MT5 Demo & Bybit Testnet
+        // 2. End-to-end DefaultPortfolioRepository non-regression on MT5 Demo & Binance Paper Testnet
         val orderPathCalls = AtomicInteger(0)
         val stack = buildPortfolioStack(
             interceptor = Interceptor { chain ->
@@ -1025,25 +1015,25 @@ class BinanceStopMarketSyncTest {
             assertTrue(stack.portfolioRepo.closePosition(mt5Pos.id, "MT5 close").isSuccess)
             assertTrue(stack.portfolioRepo.positions.value.isEmpty())
 
-            // Bybit Testnet lifecycle: open -> edit SL -> close
-            assertTrue(stack.marketRepo.switchPlatform(TradingPlatform.BYBIT, AccountEnv.TESTNET).isSuccess)
-            val bybitOpen = stack.portfolioRepo.openPosition(
+            // Binance Paper Testnet (no API key) lifecycle: open -> edit SL -> close
+            assertTrue(stack.marketRepo.switchPlatform(TradingPlatform.BINANCE, AccountEnv.TESTNET).isSuccess)
+            val paperOpen = stack.portfolioRepo.openPosition(
                 side = TradeSide.LONG,
                 amount = 0.05,
                 stopLoss = 88_000.0,
                 takeProfit = 95_000.0,
                 priceOverride = 90_000.0,
-                reason = "Bybit non-regression",
+                reason = "Binance paper non-regression",
                 symbolOverride = "BTC/USDT"
             )
-            assertTrue("Bybit openPosition must succeed", bybitOpen.isSuccess)
-            val bybitPos = stack.portfolioRepo.positions.value.single()
-            assertEquals("", bybitPos.exchangeStopOrderId)
-            assertTrue(stack.portfolioRepo.updatePositionTpSl(bybitPos.id, 88_500.0, 95_000.0).isSuccess)
-            assertTrue(stack.portfolioRepo.closePosition(bybitPos.id, "Bybit close").isSuccess)
+            assertTrue("Binance paper openPosition must succeed", paperOpen.isSuccess)
+            val paperPos = stack.portfolioRepo.positions.value.single()
+            assertEquals("", paperPos.exchangeStopOrderId)
+            assertTrue(stack.portfolioRepo.updatePositionTpSl(paperPos.id, 88_500.0, 95_000.0).isSuccess)
+            assertTrue(stack.portfolioRepo.closePosition(paperPos.id, "Binance paper close").isSuccess)
             assertTrue(stack.portfolioRepo.positions.value.isEmpty())
 
-            assertEquals("MT5 & Bybit lifecycles must trigger 0 exchange order/stop HTTP requests", 0, orderPathCalls.get())
+            assertEquals("MT5 & Binance Paper lifecycles must trigger 0 exchange order/stop HTTP requests", 0, orderPathCalls.get())
         } finally {
             stack.close()
         }

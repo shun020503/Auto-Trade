@@ -2,6 +2,7 @@ package com.example.mybot.core
 
 import com.example.mybot.core.common.AppError
 import com.example.mybot.core.common.AppResult
+import com.example.mybot.core.common.CredentialSanitizer
 import com.example.mybot.core.common.DispatcherProvider
 import com.example.mybot.core.common.PriceFormatter
 import com.example.mybot.core.common.errorOrNull
@@ -16,16 +17,24 @@ import com.example.mybot.core.config.FeatureFlagConfig
 import com.example.mybot.core.config.FeatureFlagKey
 import com.example.mybot.core.config.FeatureFlags
 import com.example.mybot.core.contracts.AccountEnv
+import com.example.mybot.core.contracts.AccountScopeKey
+import com.example.mybot.core.contracts.AppNavCommand
 import com.example.mybot.core.contracts.AutoBotConfig
 import com.example.mybot.core.contracts.DefaultAppNavigationBus
 import com.example.mybot.core.contracts.FeatureRegistry
+import com.example.mybot.core.contracts.MarketLimits
 import com.example.mybot.core.contracts.MarketMode
+import com.example.mybot.core.contracts.Mt5Diagnostics
+import com.example.mybot.core.contracts.PendingBreakevenRequest
+import com.example.mybot.core.contracts.PlatformCredentials
+import com.example.mybot.core.contracts.PositionMonitorEvent
 import com.example.mybot.core.contracts.TradeRecommendation
 import com.example.mybot.core.contracts.TradeSide
 import com.example.mybot.core.contracts.TradingPlatform
 import com.example.mybot.core.logging.DefaultAppLogger
 import com.example.mybot.core.storage.BotStateStore
 import com.example.mybot.core.storage.CredentialVault
+import com.example.mybot.core.storage.PersistedBotState
 import com.example.mybot.feature.advisor.presentation.AdvisorFeatureEntry
 import com.example.mybot.feature.analysis.data.DefaultAnalysisEngine
 import com.example.mybot.feature.autobot.data.DefaultAutoBotRepository
@@ -35,7 +44,6 @@ import com.example.mybot.feature.exchange.data.BinanceExchangeStrategy
 import com.example.mybot.feature.exchange.data.DefaultMarketRepository
 import com.example.mybot.feature.exchange.data.DefaultPortfolioRepository
 import com.example.mybot.feature.exchange.data.Mt5ExchangeStrategy
-import com.example.mybot.feature.exchange.data.MultiCryptoExchangeStrategy
 import com.example.mybot.feature.exchange.domain.DefaultExchangeStrategyRegistry
 import com.example.mybot.feature.logs.presentation.LogsFeatureEntry
 import com.example.mybot.feature.markets.presentation.MarketsFeatureEntry
@@ -265,10 +273,7 @@ class CoreInfrastructureTest {
             val strategyRegistry = DefaultExchangeStrategyRegistry(
                 listOf(
                     binance,
-                    mt5,
-                    MultiCryptoExchangeStrategy(TradingPlatform.BYBIT, binance, offlineClient, dispatchers, logger, analysisEngine),
-                    MultiCryptoExchangeStrategy(TradingPlatform.OKX, binance, offlineClient, dispatchers, logger, analysisEngine),
-                    MultiCryptoExchangeStrategy(TradingPlatform.BITGET, binance, offlineClient, dispatchers, logger, analysisEngine)
+                    mt5
                 )
             )
             val vault = CredentialVault.inMemory(logger)
@@ -389,5 +394,112 @@ class CoreInfrastructureTest {
         assertEquals("--", PriceFormatter.formatSmartPrice(Double.NaN))
         assertEquals("0.00", PriceFormatter.formatSmartPrice(0.0))
         assertEquals("", PriceFormatter.formatRawPrice(Double.NaN))
+    }
+
+    @Test
+    fun v58Contracts_twoExchangeOptimization_metaApiVault_redaction_andBreakevenDeclinedPersistence() {
+        // 1. Narrowed 2-exchange TradingPlatform + safe legacy fromId fallback
+        assertEquals(listOf(TradingPlatform.BINANCE, TradingPlatform.MT5), TradingPlatform.entries)
+        assertEquals(TradingPlatform.BINANCE, TradingPlatform.fromId("BYBIT"))
+        assertEquals(TradingPlatform.BINANCE, TradingPlatform.fromId("OKX"))
+        assertEquals(TradingPlatform.BINANCE, TradingPlatform.fromId("BITGET"))
+        assertEquals(TradingPlatform.BINANCE, TradingPlatform.fromId("UNKNOWN_EXCHANGE"))
+        assertEquals(TradingPlatform.BINANCE, TradingPlatform.fromId(null))
+        assertEquals(TradingPlatform.MT5, TradingPlatform.fromId("mt5"))
+
+        // 2. FeatureFlagKey.UPDATES_LOG_ENABLED & AppNavCommand.OpenUpdates
+        val flags = FeatureFlags()
+        assertTrue(flags.isEnabled(FeatureFlagKey.UPDATES_LOG_ENABLED))
+        flags.setFlag(FeatureFlagKey.UPDATES_LOG_ENABLED, false)
+        assertFalse(flags.isEnabled(FeatureFlagKey.UPDATES_LOG_ENABLED))
+        val navCmd: AppNavCommand = AppNavCommand.OpenUpdates
+        assertEquals(AppNavCommand.OpenUpdates, navCmd)
+
+        // 3. MetaApi Cloud Direct CredentialVault persistence + AccountScopeKey hashing + Mt5Diagnostics defaults
+        val logger = DefaultAppLogger(isDebugBuild = true)
+        val vault = CredentialVault.inMemory(logger)
+        val cloudCreds = PlatformCredentials(
+            mt5ApiToken = "  \"meta_api_secret_tok_999\"  ",
+            mt5AccountId = "  acc-uuid-1234-5678  ",
+            mt5Region = "  NEW-YORK  "
+        )
+        vault.saveCredentials(TradingPlatform.MT5, AccountEnv.MAINNET, cloudCreds)
+        val loaded = vault.loadCredentials(TradingPlatform.MT5, AccountEnv.MAINNET)
+        assertEquals("meta_api_secret_tok_999", loaded.mt5ApiToken)
+        assertEquals("acc-uuid-1234-5678", loaded.mt5AccountId)
+        assertEquals("new-york", loaded.mt5Region)
+        assertTrue(vault.isConfigured(TradingPlatform.MT5, AccountEnv.MAINNET))
+        val scopeId = AccountScopeKey.resolveAccountId(TradingPlatform.MT5, AccountEnv.MAINNET, loaded)
+        assertTrue(Regex("^acc_[0-9a-f]{12}$").matches(scopeId))
+        assertFalse(scopeId.contains("meta_api_secret_tok"))
+
+        val defaultDiag = Mt5Diagnostics()
+        assertFalse(defaultDiag.hasCloudApiConnected)
+        assertEquals("london", defaultDiag.cloudRegion)
+
+        // 4. CredentialSanitizer + DefaultAppLogger mask mt5ApiToken / auth-token / Bearer tokens
+        val rawLine = "mt5ApiToken=META_SECRET_XYZ auth-token: AUTH_HDR_123 Bearer jwt_secret_token_456"
+        val maskedSanitizer = CredentialSanitizer.maskSensitiveText(rawLine)
+        assertFalse(maskedSanitizer.contains("META_SECRET_XYZ"))
+        assertFalse(maskedSanitizer.contains("AUTH_HDR_123"))
+        assertFalse(maskedSanitizer.contains("jwt_secret_token_456"))
+        logger.w(
+            feature = "MT5",
+            layer = "CLOUD",
+            message = rawLine,
+            context = mapOf("mt5ApiToken" to "CTX_META_HIDE", "auth-token" to "CTX_AUTH_HIDE")
+        )
+        val logged = logger.logs.value.first().message
+        assertFalse(logged.contains("META_SECRET_XYZ"))
+        assertFalse(logged.contains("AUTH_HDR_123"))
+        assertFalse(logged.contains("jwt_secret_token_456"))
+        assertFalse(logged.contains("CTX_META_HIDE"))
+        assertFalse(logged.contains("CTX_AUTH_HIDE"))
+
+        // 5. PendingBreakevenRequest + BreakevenRequested + breakevenPromptDeclined persistence
+        val req = PendingBreakevenRequest(
+            positionId = "pos_1",
+            symbol = "BTC/USDT",
+            side = TradeSide.LONG,
+            entryPrice = 90_000.0,
+            currentStopLoss = 88_000.0,
+            proposedBreakevenSl = 90_000.0,
+            triggerPrice = 92_000.0,
+            currentR = 1.0,
+            createdAtMs = 1_000L,
+            expiresAtMs = 16_000L
+        )
+        val ev: PositionMonitorEvent = PositionMonitorEvent.BreakevenRequested(req)
+        assertTrue(ev is PositionMonitorEvent.BreakevenRequested)
+
+        val pm = PositionManager(10_000.0)
+        val opened = (pm.openPosition(
+            symbol = "BTC/USDT",
+            side = TradeSide.LONG,
+            marketMode = MarketMode.FUTURES,
+            leverage = 5,
+            amount = 0.05,
+            entryPrice = 90_000.0,
+            stopLoss = 88_000.0,
+            takeProfit = 96_000.0,
+            limits = MarketLimits()
+        ) as AppResult.Success).data
+        assertFalse(opened.breakevenPromptDeclined)
+        assertTrue(pm.markBreakevenPromptDeclined(opened.id).isSuccess)
+        assertTrue(pm.getPositionById(opened.id)!!.breakevenPromptDeclined)
+
+        val tempDir = Files.createTempDirectory("mybot_v58_contracts_test").toFile()
+        try {
+            val store = BotStateStore(tempDir, logger)
+            store.saveState(
+                TradingPlatform.BINANCE,
+                AccountEnv.TESTNET,
+                PersistedBotState(walletBalance = 10_000.0, positions = pm.snapshotPositions())
+            )
+            val reloaded = store.loadState(TradingPlatform.BINANCE, AccountEnv.TESTNET)
+            assertTrue(reloaded.positions.single().breakevenPromptDeclined)
+        } finally {
+            tempDir.deleteRecursively()
+        }
     }
 }

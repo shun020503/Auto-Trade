@@ -781,7 +781,7 @@ class SwipeVolumeAndCapitalAllocationTest {
         assertEquals(VolumeDominanceSide.BUYERS, realVf.dominanceSide)
         assertTrue(realVf.moneyFlowSummaryVi.contains("Taker Orderflow thực"))
 
-        // Same neutral bars with takerBuyVolume = 0.0 (MT5/Bybit/synthetic) -> OHLCV decomposition fallback
+        // Same neutral bars with takerBuyVolume = 0.0 (MT5/synthetic) -> OHLCV decomposition fallback
         val dojiNoTaker = dojiWithTaker.map { it.copy(takerBuyVolume = 0.0) }
         val fallbackVf = VolumeFlowAnalyzer.analyze("BTC/USDT", dojiNoTaker, snap, quoteVolume24hUsd = 400_000_000.0)
         assertFalse("Expected isRealTakerFlow == false when takerBuyVolume is 0", fallbackVf.isRealTakerFlow)
@@ -1337,7 +1337,7 @@ class SwipeVolumeAndCapitalAllocationTest {
             assertEquals(0.0, reloadedLegacy.autoBotConfig.allocatedCapitalUsd, 1e-6)
 
             // 3. Negative value in JSON is sanitized to 0.0
-            val negFile = store1.stateFileFor(TradingPlatform.BYBIT, AccountEnv.TESTNET)
+            val negFile = store1.stateFileFor(TradingPlatform.BINANCE, AccountEnv.MAINNET)
             val negJson = JSONObject().apply {
                 put("walletBalance", 5_000.0)
                 put("autoBotConfig", JSONObject().apply {
@@ -1345,7 +1345,7 @@ class SwipeVolumeAndCapitalAllocationTest {
                 })
             }
             negFile.writeText(negJson.toString(2), Charsets.UTF_8)
-            val reloadedNeg = BotStateStore(tempDir, logger).loadState(TradingPlatform.BYBIT, AccountEnv.TESTNET)
+            val reloadedNeg = BotStateStore(tempDir, logger).loadState(TradingPlatform.BINANCE, AccountEnv.MAINNET)
             assertEquals(0.0, reloadedNeg.autoBotConfig.allocatedCapitalUsd, 1e-6)
         } finally {
             tempDir.deleteRecursively()

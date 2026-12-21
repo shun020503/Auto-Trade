@@ -82,7 +82,7 @@ import kotlin.math.abs
  * 4. Manual order inline timeframe calibration (`TradePlanBuilder.resolveTimeframeProfile`),
  *    `TradeViewModel` same-symbol timeframe auto-fill (`ApplyPlanToTicket`), and
  *    `PlaceManualOrderUseCase` / `DefaultPortfolioRepository.openPosition(entryTimeframeOverride)`
- *    across ALL 5 platforms (BINANCE, MT5, BYBIT, OKX, BITGET).
+ *    across ALL supported platforms (BINANCE, MT5).
  */
 class Phase1GuardianExnessLiquidityManualTfTest {
 
@@ -458,7 +458,7 @@ class Phase1GuardianExnessLiquidityManualTfTest {
             )
         )
 
-        // 4) Non-Binance platform (MT5, Bybit, OKX, Bitget): relies strictly on nowMs - lastTickMs >= 45_000L
+        // 4) Non-Binance platform (MT5): relies strictly on nowMs - lastTickMs >= 45_000L
         assertFalse(
             "Non-Binance with wsConnected=false past 15s grace but tick 44,999ms ago must NOT be stale",
             GuardianWatchdogPolicy.isFeedStale(
@@ -1052,13 +1052,8 @@ class Phase1GuardianExnessLiquidityManualTfTest {
             val stateJob = scope.launch { vm.uiState.collect {} }
             val effectJob = scope.launch { vm.effects.collect { effects.add(it) } }
             try {
-                // 1) All 4 crypto platforms allow clean BOT_STRUCTURE <-> TV_WEB toggle
-                for (platform in listOf(
-                    TradingPlatform.BINANCE,
-                    TradingPlatform.BYBIT,
-                    TradingPlatform.OKX,
-                    TradingPlatform.BITGET
-                )) {
+                // 1) Binance crypto platform allows clean BOT_STRUCTURE <-> TV_WEB toggle
+                for (platform in listOf(TradingPlatform.BINANCE)) {
                     assertTrue(container.marketRepository.switchPlatform(platform, AccountEnv.TESTNET).isSuccess)
                     vm.onEvent(TradeUiEvent.SetChartMode(ChartRenderMode.BOT_STRUCTURE))
                     assertEquals("Initial mode on $platform", ChartRenderMode.BOT_STRUCTURE, vm.uiState.value.chartMode)
@@ -1334,15 +1329,9 @@ class Phase1GuardianExnessLiquidityManualTfTest {
             httpClient = client
         )
         try {
-            val allFivePlatforms = listOf(
-                TradingPlatform.BINANCE,
-                TradingPlatform.MT5,
-                TradingPlatform.BYBIT,
-                TradingPlatform.OKX,
-                TradingPlatform.BITGET
-            )
+            val allPlatforms = TradingPlatform.entries
 
-            for (platform in allFivePlatforms) {
+            for (platform in allPlatforms) {
                 val switchRes = container.marketRepository.switchPlatform(platform, AccountEnv.TESTNET)
                 assertTrue("Failed switching to $platform: $switchRes", switchRes.isSuccess)
                 assertEquals(platform, container.marketRepository.session.value.platform)

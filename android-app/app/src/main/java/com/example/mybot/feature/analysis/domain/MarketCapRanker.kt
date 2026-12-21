@@ -101,7 +101,8 @@ object MarketCapRanker {
         "SHIB", "APT", "PEPE", "ICP", "ARB", "FET", "OP", "FIL",
         "INJ", "STX", "ATOM", "IMX", "WLD", "TIA", "RENDER", "TRUMP",
         "BONK", "WIF", "ONDO", "ENA", "PENDLE", "TAO", "ORDI", "JUP",
-        "SEI", "S", "EUR", "USDC", "FDUSD"
+        "SEI", "S", "ETC", "HBAR", "VET", "ALGO", "XLM", "POL", "MATIC",
+        "LDO", "MKR", "RUNE", "GRT", "FTM", "EUR", "USDC", "FDUSD"
     )
 
     val PRIORITY_COINS: List<String> = buildList {
@@ -110,6 +111,27 @@ object MarketCapRanker {
         for (coin in source) {
             if (seen.add(coin)) add(coin)
         }
+    }
+
+    val PRIORITY_CRYPTO_COINS: Set<String> = linkedSetOf<String>().apply {
+        addAll(CRYPTO_MEGA_CAP_COINS)
+        addAll(CRYPTO_LARGE_CAP_COINS)
+        for (coin in SECONDARY_WATCH_COINS) {
+            if (coin !in STABLECOIN_BASES) add(coin)
+        }
+    }
+
+    fun isPriorityCryptoCoin(symbol: String): Boolean {
+        val base = extractBaseCoin(symbol)
+        if (base.isEmpty()) return false
+        if (base in PRIORITY_CRYPTO_COINS) return true
+        val unprefixed = when {
+            base.startsWith("10000") && base.length > 5 -> base.drop(5)
+            base.startsWith("1000") && base.length > 4 -> base.drop(4)
+            base.startsWith("1M") && base.length > 2 -> base.drop(2)
+            else -> ""
+        }
+        return unprefixed.isNotEmpty() && unprefixed in PRIORITY_CRYPTO_COINS
     }
 
     private const val MID_CAP_MIN_VOLUME_USDT = 20_000_000.0
@@ -218,11 +240,12 @@ object MarketCapRanker {
     fun rankAutoScore(rec: TradeRecommendation): Double {
         if (rec.symbol.isBlank() || isStablecoin(rec.symbol)) return 0.0
         val (tier, _) = classifyTier(rec.symbol, rec.volumeUsdt)
+        val isKnownPriority = rec.isLotUnit || isPriorityCryptoCoin(rec.symbol)
         val tierBonus = when (tier) {
-            1 -> 10.0
-            2 -> 5.0
-            3 -> 1.5
-            else -> 0.0
+            1 -> 14.0
+            2 -> 9.0
+            3 -> if (isKnownPriority) 4.0 else -3.0
+            else -> if (isKnownPriority) 0.0 else -6.0
         }
         val vol = rec.volumeUsdt
         val liqAdjust = if (!rec.isLotUnit && vol.isFinite() && vol > 0.0) {
@@ -237,7 +260,9 @@ object MarketCapRanker {
             0.0
         }
         val baseQuality = (rec.winProbability.toDouble() * 0.70) + (rec.confluenceScore.toDouble() * 0.30)
-        return round((baseQuality + tierBonus + liqAdjust).coerceAtLeast(0.0) * 100.0) / 100.0
+        val raw = baseQuality + tierBonus + liqAdjust
+        if (!raw.isFinite()) return 0.0
+        return round(raw.coerceAtLeast(0.0) * 100.0) / 100.0
     }
 
     fun attachRank(rec: TradeRecommendation): TradeRecommendation {

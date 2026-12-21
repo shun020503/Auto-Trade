@@ -231,8 +231,10 @@ class FullscreenChartDialog : DialogFragment() {
                     "⚡ Exness MT5 • ${snap.session.activeSymbol} $tfUpper • Bid ${PriceFormatter.formatSmartPrice(exnessQuote.bid)} / Ask ${PriceFormatter.formatSmartPrice(exnessQuote.ask)}"
                 snap.isExnessLiveFeed ->
                     "⚡ Exness MT5 • ${snap.session.activeSymbol} $tfUpper"
+                exnessQuote != null && exnessQuote.bid > 0.0 && exnessQuote.ask > 0.0 ->
+                    "📡 Spot BBO • ${snap.session.activeSymbol} $tfUpper • Bid ${PriceFormatter.formatSmartPrice(exnessQuote.bid)} / Ask ${PriceFormatter.formatSmartPrice(exnessQuote.ask)}"
                 else ->
-                    "⚡ Biểu Đồ Exness MT5 • ${snap.session.activeSymbol} $tfUpper"
+                    "⚡ MT5 Realtime • ${snap.session.activeSymbol} $tfUpper"
             }
         } else {
             binding.tvFsChartSourceBadge.text = "📊 $tvSymbol"
@@ -335,7 +337,7 @@ class FullscreenChartDialog : DialogFragment() {
                 pushBotStructureToWebView(web, snap, price)
             }
         } else {
-            // Non-MT5 platforms only (Binance, Bybit, OKX, Bitget)
+            // Binance platform (Spot & Futures)
             botHtmlReady = false
             lastStructureFullKey = ""
             lastStructureTickKey = ""
@@ -392,8 +394,8 @@ class FullscreenChartDialog : DialogFragment() {
             "${activePos.id}|${activePos.side.id}|${activePos.entryPrice}|${activePos.takeProfit}"
         }
         val fullKey = "${snap.session.platform.id}|${snap.isExnessLiveFeed}|$activeSymbol|$timeframe|${snap.candles.size}|${lastCandle?.timestampMs ?: 0L}|$recKey|$posKey"
-        val exnessKey = if (exnessQuote != null && exnessQuote.isLiveExness) {
-            "${PriceFormatter.formatRawPrice(exnessQuote.bid)}|${PriceFormatter.formatRawPrice(exnessQuote.ask)}"
+        val exnessKey = if (exnessQuote != null && exnessQuote.bid > 0.0 && exnessQuote.ask > 0.0) {
+            "${exnessQuote.isLiveExness}|${PriceFormatter.formatRawPrice(exnessQuote.bid)}|${PriceFormatter.formatRawPrice(exnessQuote.ask)}"
         } else {
             "none"
         }
@@ -423,7 +425,9 @@ class FullscreenChartDialog : DialogFragment() {
                 livePrice = price,
                 recommendation = rec,
                 activePosition = activePos,
-                exnessQuote = exnessQuote
+                exnessQuote = exnessQuote,
+                timeframe = timeframe,
+                chartKey = ChartStructureOverlayBuilder.buildChartKey(activeSymbol, timeframe)
             )
             val safeTickJson = TradingViewLightweightHtml.sanitizeJsonForJs(tickJson)
             web.evaluateJavascript("window.quantUpdateLiveTick && window.quantUpdateLiveTick($safeTickJson);", null)

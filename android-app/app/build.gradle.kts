@@ -14,8 +14,8 @@ android {
         applicationId = "com.example.mybot"
         minSdk = 24
         targetSdk = 36
-        versionCode = 58
-        versionName = "5.7.0-apexquant"
+        versionCode = 59
+        versionName = "5.8.0-apexquant"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

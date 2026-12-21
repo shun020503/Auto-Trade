@@ -8,7 +8,7 @@
 
 <p align="center">
   <strong>Native Android (Kotlin Clean Architecture) + 24/7 Python Cloud/VPS Server &amp; Exness MT5 Live Bridge</strong><br/>
-  Binance (Futures, Spot, Earn, Funding) • MetaTrader 5 / Exness (Gold, Forex, Indices) • Bybit • OKX • Bitget
+  Optimized for Binance (Futures, Spot, Earn, Funding) • MetaTrader 5 / Exness (Gold, Forex, Crypto, Indices) *(Bybit/OKX/Bitget archived in `app/src/archived_exchanges/`)*
 </p>
 
 ---
@@ -21,9 +21,15 @@ It integrates an **8-Layer Quantitative Confluence Engine + Audited Smart Money 
 
 ---
 
-## Key Features (v5.7.0)
+## Key Features (v5.8.0)
 
-### 0. Standalone Event-Only Trade Notifications, Silent Background & Anti-Stale-Queue AutoBot (NEW in v5.7.0)
+### 0. MT5 Realtime Chart, MetaApi Cloud Direct, 15s Breakeven Prompt & 2-Exchange Optimization (NEW in v5.8.0)
+- **MT5 Realtime Charts & Institutional Spot BBO:** Streams live 1s Gold (`XAU/USD`), Silver (`XAG/USD`), and Forex Bid/Ask quotes via **Swissquote Institutional Spot BBO** (with automatic weekend `PAXG/USDT` fallback), real-time **Binance WebSocket** for MT5 Crypto (`BTC/USD`, `ETH/USD`, `SOL/USD`, `BNB/USD`), UTC+7-aligned candle rollover, and live `● LIVE` HUD tick updates across both embedded and fullscreen charts.
+- **Direct Exness MT5 Real Login via MetaApi Cloud REST:** Connect Android directly to `Exness-MT5Real7` (and other live MT5 brokers) via encrypted `MetaApi Token` + `Account ID` + `Region` without running a Windows PC, alongside the 0ms Windows/VPS Exness PC Bridge.
+- **Phantom `100.00` Spike Guard & 15-Second Breakeven Confirmation Popup:** Eliminates fake fallback pricing and cross-platform price leaks via `sessionGeneration` + single-tick anomaly clamping (`[0.33x, 3.0x]`), and presents a live **15-second countdown confirmation dialog** when Auto-BE triggers (**Move SL to BE Now** vs **Keep Original SL**, auto-executing after 15s if unanswered).
+- **2-Exchange Focus + Fixed Apply-Bot-Plan + Accuracy Upgrade + In-App Updates:** Compiles only **Binance & MetaTrader 5** for lean memory/DEX footprint (preserving Bybit/OKX/Bitget cleanly in `android-app/app/src/archived_exchanges/`), guarantees responsive 1-tap **"⚡ Nạp Chuẩn Bot"** auto-fill & ticket scroll via buffered `Channel` effects, hardens closed-bar anti-repaint & anti-junk micro-cap filtering, and adds the standalone **🆕 Updates & Changelog** module (`core/updates/AppUpdatesModule.kt`) right below Tech Docs & in Settings.
+
+### 0.5. Standalone Event-Only Trade Notifications, Silent Background & Anti-Stale-Queue AutoBot (v5.7.0)
 - **Standalone Notification Module (`core/notifications/TradeNotificationModule.kt`):** Completely isolated notification center & in-app configuration screen (`🔔 Thông Báo Lệnh`) with 4 dedicated Android O+ `sound × vibrate` channels. Eliminates continuous foreground notification spam (`IMPORTANCE_MIN`, `VISIBILITY_SECRET`, `FOREGROUND_SERVICE_DEFERRED`, zero 3s telemetry updates) while keeping 24/7 background supervision alive — notifying **ONLY** on **Order Opened**, **Stop-Loss Moved**, and **Order Closed**.
 - **Anti-Stale-Queue Fresh Entry Guard (`EntryFreshnessGuard`):** Eliminates stale queued entries when a slot opens — enforces timeframe signal TTL (`45s/90s/120s`), directional EMA21 stretch & RSI/BB exhaustion guards, real-time pre-execution quote drift / TP1-progress / live R:R checks, and strict `!walletOnly` scan isolation.
 - **Active Position Live R:R Strip & ApexQuant Branding:** Every running position card displays Target `R:R 1:X.XX`, live `+/-X.XXR`, residual Risk / Locked Profit → Target TP USD (with dynamic MT5 `USD/*` VPP), paired with the new **ApexQuant** identity and obsidian-gold-emerald adaptive + legacy launcher icons.
@@ -65,7 +71,8 @@ Auto-Trade/
 │       ├── main/java/com/example/mybot/
 │       │   ├── core/                      # Contracts, DI, Keystore Vault, BotStateStore, Foreground Service, Cloud Client
 │       │   └── feature/                   # Isolated feature modules (analysis, exchange, autobot, trade, advisor, wallet, markets, settings, techdocs, logs)
-│       └── test/                          # 212 offline unit & integration tests (incl. CleanArchitectureBoundaryTest)
+│       ├── archived_exchanges/            # Preserved Bybit/OKX/Bitget source excluded from APK compilation
+│       └── test/                          # 289 offline unit & integration tests (incl. CleanArchitectureBoundaryTest)
 ├── python-server/                         # 24/7 Cloud/VPS Python Server & Exness MT5 Live Bridge
 │   ├── server_headless.py                 # 24/7 headless runner (SIGINT/SIGTERM safe)
 │   ├── Dockerfile & docker-compose.yml    # One-command container deployment
@@ -73,7 +80,7 @@ Auto-Trade/
 │   ├── src/                               # Quantitative engine, Binance/CCXT/Exness MT5 adapters, HTTP API
 │   └── tests/                             # Automated Python HTTP & MT5 bridge unit tests
 └── releases/
-    └── apk/                               # Archived verified APKs (v5.2, v5.3, v5.3.1, v5.5, v5.6, v5.7)
+    └── apk/                               # Archived verified APKs (v5.2, v5.3, v5.3.1, v5.5, v5.6, v5.7, v5.8)
 ```
 
 ---
@@ -81,9 +88,9 @@ Auto-Trade/
 ## Quick Start
 
 ### Option 1 — Install Prebuilt Android APK
-Download and install the latest verified APK from [`releases/apk/ApexQuant-v5.7-debug.apk`](releases/apk/ApexQuant-v5.7-debug.apk).
+Download and install the latest verified APK from [`releases/apk/ApexQuant-v5.8-debug.apk`](releases/apk/ApexQuant-v5.8-debug.apk).
 
-Older verified builds are archived in [`releases/apk/`](releases/apk/) and tagged in Git (`v5.2.0`, `v5.3.0`, `v5.3.1`, `v5.5.0`, `v5.6.0`, `v5.7.0`) for instant rollback. See [`CHANGELOG.md`](CHANGELOG.md).
+Older verified builds are archived in [`releases/apk/`](releases/apk/) and tagged in Git (`v5.2.0`, `v5.3.0`, `v5.3.1`, `v5.5.0`, `v5.6.0`, `v5.7.0`, `v5.8.0`) for instant rollback. See [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Option 2 — Build Android App from Source (Android Studio / Gradle)
 Requirements: **JDK 17+** (or Android Studio bundled JBR), **Android SDK API 36** (`minSdk = 24`).

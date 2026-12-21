@@ -16,7 +16,6 @@ import com.example.mybot.core.storage.CredentialVault
 import com.example.mybot.feature.analysis.data.DefaultAnalysisEngine
 import com.example.mybot.feature.exchange.data.BinanceExchangeStrategy
 import com.example.mybot.feature.exchange.data.Mt5ExchangeStrategy
-import com.example.mybot.feature.exchange.data.MultiCryptoExchangeStrategy
 import com.example.mybot.feature.exchange.domain.DefaultExchangeStrategyRegistry
 import com.example.mybot.feature.settings.data.DefaultSettingsRepository
 import kotlinx.coroutines.CoroutineDispatcher
@@ -285,10 +284,7 @@ class BinanceAuthAndSettingsVerificationTest {
             val registry = DefaultExchangeStrategyRegistry(
                 listOf(
                     binance,
-                    mt5,
-                    MultiCryptoExchangeStrategy(TradingPlatform.BYBIT, binance, client, dispatchers, logger, analysis),
-                    MultiCryptoExchangeStrategy(TradingPlatform.OKX, binance, client, dispatchers, logger, analysis),
-                    MultiCryptoExchangeStrategy(TradingPlatform.BITGET, binance, client, dispatchers, logger, analysis)
+                    mt5
                 )
             )
             val vault = CredentialVault.inMemory(logger)

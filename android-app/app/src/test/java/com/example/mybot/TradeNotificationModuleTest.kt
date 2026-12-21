@@ -29,7 +29,6 @@ import com.example.mybot.feature.exchange.data.BinanceExchangeStrategy
 import com.example.mybot.feature.exchange.data.DefaultMarketRepository
 import com.example.mybot.feature.exchange.data.DefaultPortfolioRepository
 import com.example.mybot.feature.exchange.data.Mt5ExchangeStrategy
-import com.example.mybot.feature.exchange.data.MultiCryptoExchangeStrategy
 import com.example.mybot.feature.exchange.domain.DefaultExchangeStrategyRegistry
 import com.example.mybot.feature.settings.data.DefaultSettingsRepository
 import com.example.mybot.feature.wallet.domain.PositionManager
@@ -44,6 +43,8 @@ import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -199,10 +200,7 @@ class TradeNotificationModuleTest {
         val registry = DefaultExchangeStrategyRegistry(
             listOf(
                 binance,
-                mt5,
-                MultiCryptoExchangeStrategy(TradingPlatform.BYBIT, binance, client, dispatchers, logger, analysisEngine),
-                MultiCryptoExchangeStrategy(TradingPlatform.OKX, binance, client, dispatchers, logger, analysisEngine),
-                MultiCryptoExchangeStrategy(TradingPlatform.BITGET, binance, client, dispatchers, logger, analysisEngine)
+                mt5
             )
         )
         val settingsRepo = DefaultSettingsRepository(vault, registry, dispatchers, logger)
@@ -850,14 +848,28 @@ class TradeNotificationModuleTest {
             )
             stack.capturedAlerts.clear()
 
-            // Trigger Auto-BE by crossing TP1 (1_020.0)
+            // Trigger Auto-BE by crossing TP1 (1_020.0) -> foreground emits 15s pending prompt first
             stack.portfolioRepo.onLivePricesUpdated(mapOf("ETH/USDT" to 1_022.0))
-            assertEquals("Auto-BE must fire 1 StopLossMoved alert", 1, stack.capturedAlerts.size)
+            val pendingPrompt = stack.portfolioRepo.pendingBreakevenPrompt.value
+            assertNotNull("Crossing TP1 in foreground must emit pendingBreakevenPrompt", pendingPrompt)
+            assertEquals("pos_auto_be_1", pendingPrompt!!.positionId)
+            assertEquals("ETH/USDT", pendingPrompt.symbol)
+            assertEquals(1_000.0, pendingPrompt.proposedBreakevenSl, 1e-6)
+            assertTrue("SL alert must wait until user confirms or 15s timeout fires", stack.capturedAlerts.isEmpty())
+
+            // Confirming the pending BE prompt moves SL to entry and fires 1 StopLossMoved alert
+            val confirmRes = stack.portfolioRepo.confirmPendingBreakeven("pos_auto_be_1")
+            assertTrue("confirmPendingBreakeven must succeed", confirmRes is AppResult.Success)
+            assertNull("Confirmed prompt must be cleared", stack.portfolioRepo.pendingBreakevenPrompt.value)
+            assertEquals("Auto-BE confirm must fire 1 StopLossMoved alert", 1, stack.capturedAlerts.size)
             val autoBeAlert = stack.capturedAlerts[0] as TradeAlertEvent.StopLossMoved
             assertEquals("ETH/USDT", autoBeAlert.symbol)
             assertEquals(980.0, autoBeAlert.oldStopLoss, 1e-6)
             assertEquals(1_000.0, autoBeAlert.newStopLoss, 1e-6)
-            assertTrue(autoBeAlert.stageLabel.contains("Auto-BE"))
+            assertTrue(
+                "Expected breakeven stageLabel on StopLossMoved, got '${autoBeAlert.stageLabel}'",
+                autoBeAlert.stageLabel.contains("BE") || autoBeAlert.stageLabel.contains("Hòa Vốn")
+            )
 
             // Trigger Structure Trailing SL on rising enriched candles (above +1.5R -> locks profit > entry)
             stack.capturedAlerts.clear()

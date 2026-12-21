@@ -7,6 +7,7 @@ import com.example.mybot.core.contracts.AccountEnv
 import com.example.mybot.core.contracts.AccountSummary
 import com.example.mybot.core.contracts.MarketLimits
 import com.example.mybot.core.contracts.MarketMode
+import com.example.mybot.core.contracts.PendingBreakevenRequest
 import com.example.mybot.core.contracts.PositionEnginePort
 import com.example.mybot.core.contracts.PositionItem
 import com.example.mybot.core.contracts.PositionMonitorEvent
@@ -37,9 +38,37 @@ class PositionManager(
 
     companion object {
         const val ANTI_SPIKE_GUARD_MS = 3_000L
+        const val MAX_SINGLE_TICK_RATIO = 3.0
+        const val MIN_SINGLE_TICK_RATIO = 1.0 / 3.0
+        const val BREAKEVEN_PROMPT_TIMEOUT_SECONDS = 15
+        const val BREAKEVEN_PROMPT_TIMEOUT_MS = BREAKEVEN_PROMPT_TIMEOUT_SECONDS * 1_000L
         private const val MAX_HISTORY_ITEMS = 200
         private const val MAX_SL_HISTORY_ITEMS = 50
+
+        /**
+         * Pure single-tick phantom/corrupt price anomaly detector.
+         *
+         * Rejects non-finite, non-positive, or impossible instantaneous single-tick jumps
+         * (`> 3.0x` or `< 1/3x` relative to the position's last valid [PositionItem.markPrice],
+         * falling back to [PositionItem.entryPrice] when `markPrice <= 0`).
+         * Guards against corrupt fallback ticks (e.g., `0.04409 -> 100.00` = `2268x` or
+         * `1.8144 -> 100.00` = `55.1x`) causing fake PnL or instant phantom SL/TP closures.
+         */
+        fun isAnomalousSingleTickPrice(position: PositionItem, candidatePrice: Double): Boolean {
+            if (!candidatePrice.isFinite() || candidatePrice <= 0.0) return true
+            val markRef = position.markPrice.takeIf { it.isFinite() && it > 0.0 }
+            val entryRef = position.entryPrice.takeIf { it.isFinite() && it > 0.0 }
+            val ref = markRef ?: entryRef ?: return true
+            val ratio = candidatePrice / ref
+            if (!ratio.isFinite() || ratio > MAX_SINGLE_TICK_RATIO || ratio < MIN_SINGLE_TICK_RATIO) {
+                return true
+            }
+            return false
+        }
     }
+
+    fun isAnomalousSingleTickPrice(position: PositionItem, candidatePrice: Double): Boolean =
+        Companion.isAnomalousSingleTickPrice(position, candidatePrice)
 
     private val lock = Any()
     private val idCounter = AtomicLong(0L)
@@ -214,7 +243,8 @@ class PositionManager(
                             entryTimeframe = prev.entryTimeframe.ifBlank { ex.entryTimeframe },
                             exchangeStopOrderId = ex.exchangeStopOrderId.ifBlank { prev.exchangeStopOrderId },
                             exchangeTakeProfitOrderId = ex.exchangeTakeProfitOrderId.ifBlank { prev.exchangeTakeProfitOrderId },
-                            slHistory = mergedSlHistory
+                            slHistory = mergedSlHistory,
+                            breakevenPromptDeclined = prev.breakevenPromptDeclined || ex.breakevenPromptDeclined
                         )
                     )
                 } else {
@@ -541,9 +571,13 @@ class PositionManager(
         val results = mutableListOf<Pair<PositionItem, TradeHistoryItem>>()
         for (id in ids) {
             val pos = positions.firstOrNull { it.id == id } ?: continue
-            val exitPrice = pricesBySymbol[pos.symbol]
+            val candidate = pricesBySymbol[pos.symbol]
                 ?: pricesBySymbol[pos.symbol.uppercase(Locale.US)]
-                ?: pos.markPrice
+            val exitPrice = if (candidate != null && !isAnomalousSingleTickPrice(pos, candidate)) {
+                candidate
+            } else {
+                pos.markPrice
+            }
             val res = closePosition(id, exitPrice, reason, nowMs)
             if (res is AppResult.Success) {
                 results.add(res.data)
@@ -554,7 +588,9 @@ class PositionManager(
 
     override fun moveSlToBreakeven(
         positionId: String,
-        livePrice: Double
+        livePrice: Double,
+        stageLabel: String,
+        reasonVi: String
     ): AppResult<String> = synchronized(lock) {
         val idx = positions.indexOfFirst { it.id == positionId }
         if (idx < 0) {
@@ -587,6 +623,8 @@ class PositionManager(
         }
         val nowMs = System.currentTimeMillis()
         val triggerRef = if (checkPrice > 0.0) checkPrice else pos.entryPrice
+        val safeStageLabel = stageLabel.trim().ifBlank { "Dời Hòa Vốn (Tay)" }
+        val safeReasonVi = reasonVi.trim().ifBlank { "Người dùng bấm nút Hòa Vốn thủ công" }
         val updatedSlHistory = if (abs(pos.stopLoss - pos.entryPrice) > pos.entryPrice * 1e-9) {
             appendSlHistory(
                 pos.slHistory,
@@ -596,8 +634,8 @@ class PositionManager(
                     oldStopLoss = pos.stopLoss,
                     newStopLoss = pos.entryPrice,
                     triggerPrice = triggerRef,
-                    stageLabel = "Dời Hòa Vốn (Tay)",
-                    reasonVi = "Người dùng bấm nút Hòa Vốn thủ công",
+                    stageLabel = safeStageLabel,
+                    reasonVi = safeReasonVi,
                     lockedProfitUsd = 0.0,
                     residualRiskUsd = 0.0,
                     isRiskReductionOnly = false
@@ -766,6 +804,25 @@ class PositionManager(
             )
         }
         val pos = positions[idx]
+        if (pos.breakevenPromptDeclined &&
+            !pos.breakevenActivated &&
+            stageLabel.equals("Auto-BE + Phí", ignoreCase = true)
+        ) {
+            return AppResult.Failure(
+                AppError.ValidationError(
+                    technicalMessage = "Breakeven prompt declined for $positionId; skipping Stage 1 Auto-BE",
+                    userMessage = "Người dùng đã chọn giữ nguyên SL cũ cho ${pos.symbol}."
+                )
+            )
+        }
+        if (livePrice.isFinite() && livePrice > 0.0 && isAnomalousSingleTickPrice(pos, livePrice)) {
+            return AppResult.Failure(
+                AppError.ValidationError(
+                    technicalMessage = "Anomalous single-tick livePrice ($livePrice) rejected for ${pos.symbol}",
+                    userMessage = "Giá bất thường cho ${pos.symbol}, bỏ qua cập nhật Trailing SL."
+                )
+            )
+        }
         if (!newStopLoss.isFinite() || newStopLoss <= 0.0) {
             return AppResult.Failure(
                 AppError.ValidationError(
@@ -897,9 +954,27 @@ class PositionManager(
         }
     }
 
+    override fun markBreakevenPromptDeclined(positionId: String): AppResult<String> = synchronized(lock) {
+        val idx = positions.indexOfFirst { it.id == positionId }
+        if (idx < 0) {
+            return AppResult.Failure(
+                AppError.ValidationError(
+                    technicalMessage = "Position not found: $positionId",
+                    userMessage = "Không tìm thấy vị thế #$positionId."
+                )
+            )
+        }
+        val pos = positions[idx]
+        if (!pos.breakevenPromptDeclined) {
+            positions[idx] = pos.copy(breakevenPromptDeclined = true)
+        }
+        AppResult.Success("Đã giữ nguyên mức SL hiện tại cho ${pos.symbol}")
+    }
+
     override fun checkSlTpAndAutoBreakeven(
         pricesBySymbol: Map<String, Double>,
-        nowMs: Long
+        nowMs: Long,
+        deferBreakevenToPrompt: Boolean
     ): List<PositionMonitorEvent> = synchronized(lock) {
         var events: MutableList<PositionMonitorEvent>? = null
         var toClose: MutableList<Triple<String, Double, String>>? = null
@@ -909,7 +984,7 @@ class PositionManager(
             val livePrice = pricesBySymbol[pos.symbol]
                 ?: pricesBySymbol[pos.symbol.uppercase(Locale.US)]
                 ?: continue
-            if (!livePrice.isFinite() || livePrice <= 0.0) continue
+            if (isAnomalousSingleTickPrice(pos, livePrice)) continue
 
             val updatedVpp = computeDynamicValuePerPoint(pos, livePrice)
             if (livePrice != pos.markPrice || updatedVpp != pos.valuePerPoint) {
@@ -922,8 +997,19 @@ class PositionManager(
                 continue
             }
 
+            val preBeHitSl = pos.stopLoss > 0.0 && if (pos.side == TradeSide.LONG) {
+                livePrice <= pos.stopLoss
+            } else {
+                livePrice >= pos.stopLoss
+            }
+            val preBeHitTp = pos.takeProfit > 0.0 && if (pos.side == TradeSide.LONG) {
+                livePrice >= pos.takeProfit
+            } else {
+                livePrice <= pos.takeProfit
+            }
+
             // 1. Auto-Breakeven when price reaches TP1
-            if (!pos.breakevenActivated && pos.tp1Price > 0.0) {
+            if (!pos.breakevenActivated && !pos.breakevenPromptDeclined && pos.tp1Price > 0.0) {
                 val hitTp1 = if (pos.side == TradeSide.LONG) {
                     livePrice >= pos.tp1Price
                 } else {
@@ -938,6 +1024,24 @@ class PositionManager(
                     if (alreadyBetterThanBe) {
                         pos = pos.copy(breakevenActivated = true)
                         positions[i] = pos
+                    } else if (deferBreakevenToPrompt) {
+                        if (!preBeHitSl && !preBeHitTp) {
+                            val req = PendingBreakevenRequest(
+                                positionId = pos.id,
+                                symbol = pos.symbol,
+                                side = pos.side,
+                                entryPrice = pos.entryPrice,
+                                currentStopLoss = pos.stopLoss,
+                                proposedBreakevenSl = pos.entryPrice,
+                                triggerPrice = livePrice,
+                                currentR = pos.computeRrMetrics(livePrice).currentR,
+                                createdAtMs = nowMs,
+                                expiresAtMs = nowMs + BREAKEVEN_PROMPT_TIMEOUT_MS,
+                                timeoutSeconds = BREAKEVEN_PROMPT_TIMEOUT_SECONDS
+                            )
+                            if (events == null) events = ArrayList(2)
+                            events.add(PositionMonitorEvent.BreakevenRequested(req))
+                        }
                     } else {
                         val previousSl = pos.stopLoss
                         val autoBeHistory = appendSlHistory(
@@ -1021,10 +1125,14 @@ class PositionManager(
         val marginUsed = positions.sumOf { it.marginUsed }
         val positionNotional = positions.sumOf { it.notionalValue }
         val unrealizedPnl = positions.sumOf { pos ->
-            val p = pricesBySymbol[pos.symbol]
+            val candidate = pricesBySymbol[pos.symbol]
                 ?: pricesBySymbol[pos.symbol.uppercase(Locale.US)]
-                ?: pos.markPrice
-            pos.unrealizedPnl(p)
+            val safePrice = if (candidate != null && !isAnomalousSingleTickPrice(pos, candidate)) {
+                candidate
+            } else {
+                pos.markPrice
+            }
+            pos.unrealizedPnl(safePrice)
         }
         val avail = (walletBalance - marginUsed).coerceAtLeast(0.0)
         val totalEquity = (walletBalance + unrealizedPnl).coerceAtLeast(0.0)

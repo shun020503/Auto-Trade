@@ -40,7 +40,9 @@ data class TradeUiState(
     val exnessQuote: ExnessQuoteSnapshot? = null,
     val isExnessLiveFeed: Boolean = false,
     val allocatedCapitalUsd: Double = 0.0,
-    val effectiveAvailableUsd: Double = 10000.0
+    val effectiveAvailableUsd: Double = 10000.0,
+    val selectedSide: TradeSide = TradeSide.LONG,
+    val isApplyingBotPlan: Boolean = false
 )
 
 sealed interface TradeUiEvent {
@@ -54,6 +56,7 @@ sealed interface TradeUiEvent {
     data object ToggleChartMode : TradeUiEvent
     data class SetChartMode(val mode: ChartRenderMode) : TradeUiEvent
     data class SelectTpTier(val tier: Int) : TradeUiEvent
+    data class ApplyBotPlanNow(val tpTier: Int = 2) : TradeUiEvent
     data class PlaceOrder(
         val side: TradeSide,
         val amount: Double,
@@ -77,7 +80,22 @@ sealed interface TradeUiEffect {
     data class ShowMessage(val message: String, val isError: Boolean) : TradeUiEffect
     data class ApplyPlanToTicket(
         val recommendation: TradeRecommendation,
-        val tpTier: Int
+        val tpTier: Int,
+        val symbol: String = recommendation.symbol,
+        val side: TradeSide = recommendation.recommendedSide,
+        val timeframe: String = recommendation.timeframe,
+        val entryPrice: Double = recommendation.recommendedEntry,
+        val amount: Double = recommendation.suggestedAmount,
+        val stopLoss: Double = recommendation.stopLoss,
+        val takeProfit: Double = when (tpTier) {
+            1 -> recommendation.tp1Price
+            3 -> recommendation.tp3Price
+            else -> recommendation.tp2Price
+        },
+        val marginRequired: Double = recommendation.marginRequired,
+        val rrRatio: Double = recommendation.rrRatio,
+        val isLotUnit: Boolean = recommendation.isLotUnit,
+        val isManualApply: Boolean = false
     ) : TradeUiEffect
     data class ApplyTpOnlyToTicket(
         val recommendation: TradeRecommendation,

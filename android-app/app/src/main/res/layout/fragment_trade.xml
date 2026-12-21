@@ -2,6 +2,7 @@
 <androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/scrollTradeRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bg_root"
@@ -11,6 +12,8 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:descendantFocusability="beforeDescendants"
+        android:focusableInTouchMode="true"
         android:orientation="vertical"
         android:padding="12dp">
 
@@ -773,20 +776,31 @@
                         android:id="@+id/btnApplyBotPlan"
                         style="@style/QuantBtnGold"
                         android:layout_width="0dp"
-                        android:layout_height="40dp"
+                        android:layout_height="44dp"
                         android:layout_marginEnd="6dp"
                         android:layout_weight="1"
-                        android:minHeight="40dp"
+                        android:clickable="true"
+                        android:ellipsize="end"
+                        android:focusable="true"
+                        android:maxLines="1"
+                        android:minHeight="44dp"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
                         android:text="⚡ Nạp Chuẩn Bot"
-                        android:textSize="12sp" />
+                        android:textSize="12sp"
+                        app:rippleColor="#33FFFFFF" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnOpenAdvisorDetail"
                         style="@style/QuantBtnOutline"
                         android:layout_width="0dp"
-                        android:layout_height="40dp"
+                        android:layout_height="44dp"
                         android:layout_weight="1"
-                        android:minHeight="40dp"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:minHeight="44dp"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
                         android:text="🧠 Chi Tiết 8 Lớp →"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -795,6 +809,7 @@
 
         <!-- 4. Binance-Pro Order Execution Ticket Card (Clean Label-Above-Input — Zero Overlap) -->
         <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardOrderTicket"
             style="@style/QuantCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -806,13 +821,37 @@
                 android:orientation="vertical"
                 android:padding="12dp">
 
-                <TextView
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Phiếu Đặt Lệnh Nhanh"
-                    android:textColor="@color/text_primary"
-                    android:textSize="14.5sp"
-                    android:textStyle="bold" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Phiếu Đặt Lệnh Nhanh"
+                        android:textColor="@color/text_primary"
+                        android:textSize="14.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvTicketSideBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="6dp"
+                        android:background="@drawable/bg_pill_bull"
+                        android:paddingStart="8dp"
+                        android:paddingTop="2dp"
+                        android:paddingEnd="8dp"
+                        android:paddingBottom="2dp"
+                        android:text="⚡ Bot: ▲ LONG"
+                        android:textColor="@color/bull_green"
+                        android:textSize="10.5sp"
+                        android:textStyle="bold"
+                        tools:text="⚡ Bot: ▲ LONG" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/tvTicketAvail"
@@ -824,7 +863,7 @@
                     android:textSize="11.5sp"
                     tools:text="Khả dụng: 10,000.00 USDT" />
 
-                <!-- Inline Manual Order Timeframe Selector (All 5 Platforms) -->
+                <!-- Inline Manual Order Timeframe Selector (Binance & MT5) -->
                 <TextView
                     android:id="@+id/tvTicketTimeframeLabel"
                     style="@style/QuantInputLabel"

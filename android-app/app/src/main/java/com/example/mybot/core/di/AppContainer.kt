@@ -45,7 +45,6 @@ import com.example.mybot.feature.exchange.data.DefaultMarketRepository
 import com.example.mybot.feature.exchange.data.DefaultPortfolioRepository
 import com.example.mybot.feature.exchange.data.MarketSizingParams
 import com.example.mybot.feature.exchange.data.Mt5ExchangeStrategy
-import com.example.mybot.feature.exchange.data.MultiCryptoExchangeStrategy
 import com.example.mybot.feature.exchange.data.TrackedPositionRef
 import com.example.mybot.feature.exchange.domain.DefaultExchangeStrategyRegistry
 import com.example.mybot.feature.logs.domain.ClearLogsUseCase
@@ -135,18 +134,9 @@ class AppContainer(
 
     private val binanceStrategy = BinanceExchangeStrategy(httpClient, dispatchers, logger, analysisEngine)
     private val mt5Strategy = Mt5ExchangeStrategy(binanceStrategy, httpClient, dispatchers, logger, analysisEngine)
-    private val bybitStrategy = MultiCryptoExchangeStrategy(
-        TradingPlatform.BYBIT, binanceStrategy, httpClient, dispatchers, logger, analysisEngine
-    )
-    private val okxStrategy = MultiCryptoExchangeStrategy(
-        TradingPlatform.OKX, binanceStrategy, httpClient, dispatchers, logger, analysisEngine
-    )
-    private val bitgetStrategy = MultiCryptoExchangeStrategy(
-        TradingPlatform.BITGET, binanceStrategy, httpClient, dispatchers, logger, analysisEngine
-    )
 
     val exchangeStrategyRegistry: ExchangeStrategyRegistry = DefaultExchangeStrategyRegistry(
-        listOf(binanceStrategy, mt5Strategy, bybitStrategy, okxStrategy, bitgetStrategy)
+        listOf(binanceStrategy, mt5Strategy)
     )
 
     val remoteCloudClient: RemoteCloudEngineClient = RemoteCloudEngineClient(httpClient, dispatchers, logger)
@@ -255,14 +245,19 @@ class AppContainer(
 
     private fun syncMt5LiveFeedBridgeConfig() {
         val mainCreds = settingsRepoImpl.loadCredentials(TradingPlatform.MT5, AccountEnv.MAINNET)
-        val effective = if (mainCreds.mt5BridgeUrl.isNotBlank()) {
+        val hasMainDirect = mainCreds.mt5BridgeUrl.isNotBlank() ||
+            (mainCreds.mt5ApiToken.isNotBlank() && mainCreds.mt5AccountId.isNotBlank())
+        val effective = if (hasMainDirect) {
             mainCreds
         } else {
             settingsRepoImpl.loadCredentials(TradingPlatform.MT5, AccountEnv.TESTNET)
         }
         mt5Strategy.configureLiveFeedBridge(
             bridgeUrl = effective.mt5BridgeUrl,
-            exnessSuffix = effective.exnessSymbolSuffix
+            exnessSuffix = effective.exnessSymbolSuffix,
+            apiToken = effective.mt5ApiToken,
+            accountId = effective.mt5AccountId,
+            region = effective.mt5Region
         )
     }
 
@@ -350,11 +345,13 @@ class AppContainer(
             autoBotRepoImpl.evaluateCycle(scanned)
         }
         marketRepoImpl.openPositionSymbolsProvider = {
+            val activePosPlatform = portfolioRepoImpl.accountSummary.value.platform
             portfolioRepoImpl.positions.value.map {
                 TrackedPositionRef(
                     symbol = it.symbol,
                     marketMode = it.marketMode,
-                    entryTimeframe = it.entryTimeframe
+                    entryTimeframe = it.entryTimeframe,
+                    platform = activePosPlatform
                 )
             }
         }

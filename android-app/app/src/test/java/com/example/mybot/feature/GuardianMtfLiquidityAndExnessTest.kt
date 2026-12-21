@@ -37,7 +37,6 @@ import com.example.mybot.feature.exchange.data.DefaultMarketRepository
 import com.example.mybot.feature.exchange.data.DefaultPortfolioRepository
 import com.example.mybot.feature.exchange.data.MarketSizingParams
 import com.example.mybot.feature.exchange.data.Mt5ExchangeStrategy
-import com.example.mybot.feature.exchange.data.MultiCryptoExchangeStrategy
 import com.example.mybot.feature.exchange.domain.DefaultExchangeStrategyRegistry
 import com.example.mybot.feature.settings.data.DefaultSettingsRepository
 import com.example.mybot.feature.wallet.domain.PositionManager

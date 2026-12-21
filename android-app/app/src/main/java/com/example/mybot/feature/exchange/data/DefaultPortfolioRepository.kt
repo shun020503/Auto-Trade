@@ -2,6 +2,7 @@ package com.example.mybot.feature.exchange.data
 
 import com.example.mybot.core.common.AppError
 import com.example.mybot.core.common.AppResult
+import com.example.mybot.core.common.BreakevenPromptCoordinator
 import com.example.mybot.core.common.DispatcherProvider
 import com.example.mybot.core.common.PriceFormatter
 import com.example.mybot.core.common.createSafeExceptionHandler
@@ -18,6 +19,7 @@ import com.example.mybot.core.contracts.ExchangeStrategy
 import com.example.mybot.core.contracts.ExchangeStrategyRegistry
 import com.example.mybot.core.contracts.MarketMode
 import com.example.mybot.core.contracts.MarketRepository
+import com.example.mybot.core.contracts.PendingBreakevenRequest
 import com.example.mybot.core.contracts.PlatformCredentials
 import com.example.mybot.core.contracts.PortfolioRepository
 import com.example.mybot.core.contracts.PositionEnginePort
@@ -69,6 +71,9 @@ class DefaultPortfolioRepository(
     companion object {
         private const val FEATURE = "PORTFOLIO"
         private const val LAYER = "REPO"
+        private const val BREAKEVEN_PROMPT_TIMEOUT_MS = 15_000L
+        private const val MAX_SINGLE_TICK_RATIO = 3.0
+        private const val MIN_SINGLE_TICK_RATIO = 1.0 / 3.0
     }
 
     private class SessionSlot(
@@ -128,6 +133,19 @@ class DefaultPortfolioRepository(
 
     private val _backgroundSessions = MutableStateFlow<List<BackgroundSessionSummary>>(emptyList())
     override val backgroundSessions: StateFlow<List<BackgroundSessionSummary>> = _backgroundSessions.asStateFlow()
+
+    private val pendingPromptScopeByPositionId = ConcurrentHashMap<String, AccountScopeKey>()
+    private val breakevenCoordinator = BreakevenPromptCoordinator(
+        scope = scope,
+        timeoutMs = BREAKEVEN_PROMPT_TIMEOUT_MS,
+        onAutoExecute = { req -> executeAutoBreakevenAfterTimeout(req) },
+        dispatcher = dispatchers.io,
+        onError = { t ->
+            logger.w(FEATURE, "AUTO_BE", "Lỗi tự động kéo SL về hòa vốn sau 15s", throwable = t)
+        }
+    )
+    override val pendingBreakevenPrompt: StateFlow<PendingBreakevenRequest?> =
+        breakevenCoordinator.activePrompt
 
     init {
         val sess = marketRepository.session.value
@@ -373,6 +391,7 @@ class DefaultPortfolioRepository(
 
     override fun loadSession(platform: TradingPlatform, env: AccountEnv) {
         val targetScope = resolveScope(platform, env)
+        var switchedScope = false
         synchronized(slotLock) {
             val prevScope = activeScope
             val prevSlot = slotsByScope[prevScope]
@@ -381,6 +400,7 @@ class DefaultPortfolioRepository(
                 getOrLoadSlot(targetScope, reloadIfExisting = true)
                 activeScope = targetScope
             } else {
+                switchedScope = true
                 if (prevSlot != null) {
                     persistSlotState(prevSlot)
                     val samePlatformEnvDifferentAccount =
@@ -400,6 +420,9 @@ class DefaultPortfolioRepository(
                 }
                 activeScope = targetScope
             }
+        }
+        if (switchedScope) {
+            clearBreakevenPrompts()
         }
         publishActiveAndBackgroundState(marketRepository.getLatestPriceMap())
     }
@@ -434,6 +457,7 @@ class DefaultPortfolioRepository(
         }
 
         if (activatedForeground) {
+            clearBreakevenPrompts()
             publishActiveAndBackgroundState(marketRepository.getLatestPriceMap())
         } else {
             hydrateBackgroundSlotIfNeeded(newScope)
@@ -641,8 +665,10 @@ class DefaultPortfolioRepository(
 
         val strategy = strategyRegistry.get(targetScope.platform)
         val latestMap = marketRepository.getLatestPriceMap()
-        val exitPrice = latestMap[pos.symbol]
-            ?: strategy.fetchCurrentPrice(pos.symbol, pos.marketMode).getOrNull()?.takeIf { it > 0.0 }
+        val cachedExit = latestMap[pos.symbol]?.takeIf { !isAnomalousPriceForPosition(pos, it) }
+        val exitPrice = cachedExit
+            ?: strategy.fetchCurrentPrice(pos.symbol, pos.marketMode).getOrNull()
+                ?.takeIf { !isAnomalousPriceForPosition(pos, it) }
             ?: pos.markPrice
 
         val creds = settingsRepository.loadCredentials(targetScope.platform, targetScope.env)
@@ -693,6 +719,7 @@ class DefaultPortfolioRepository(
         }
 
         val (closedPos, historyItem) = (closeRes as AppResult.Success).data
+        cancelBreakevenPromptForPosition(closedPos.id)
         if (bound && isScopeCurrentlyBoundToCredentials(targetScope)) {
             cleanupAndCancelExchangeStopAsync(mutationSlot, closedPos)
         }
@@ -741,12 +768,11 @@ class DefaultPortfolioRepository(
 
         for (pos in openList) {
             if (!isScopeCurrentlyBoundToCredentials(targetScope)) break
-            if ((prices[pos.symbol] ?: 0.0) <= 0.0) {
-                val fetched = strategy.fetchCurrentPrice(pos.symbol, pos.marketMode).getOrNull() ?: 0.0
-                if (fetched > 0.0) prices[pos.symbol] = fetched
-            }
-            val exitPrice = prices[pos.symbol]
-                ?: prices[pos.symbol.uppercase(Locale.US)]
+            val mapCandidate = (prices[pos.symbol] ?: prices[pos.symbol.uppercase(Locale.US)])
+                ?.takeIf { !isAnomalousPriceForPosition(pos, it) }
+            val exitPrice = mapCandidate
+                ?: strategy.fetchCurrentPrice(pos.symbol, pos.marketMode).getOrNull()
+                    ?.takeIf { !isAnomalousPriceForPosition(pos, it) }
                 ?: pos.markPrice
             val wasExchangeBacked = isExchangeBackedPosition(pos, targetScope, strategy, creds)
             if (wasExchangeBacked) {
@@ -792,6 +818,7 @@ class DefaultPortfolioRepository(
             if (closeRes is AppResult.Success) {
                 val pair = closeRes.data
                 closedPairs.add(pair)
+                cancelBreakevenPromptForPosition(pair.first.id)
                 if (boundNow && isScopeCurrentlyBoundToCredentials(targetScope)) {
                     cleanupAndCancelExchangeStopAsync(mutationSlot, pair.first)
                     if (activeScope == targetScope && isAttached) {
@@ -853,19 +880,143 @@ class DefaultPortfolioRepository(
         AppResult.Success(msg)
     }
 
-    override fun moveSlToBreakeven(positionId: String): AppResult<String> {
+    override fun confirmPendingBreakeven(positionId: String): AppResult<String> {
+        val req = breakevenCoordinator.confirm(positionId)
+        pendingPromptScopeByPositionId.remove(positionId)
+        val sess = marketRepository.session.value
+        val slot = resolveForegroundSlot(sess.platform, sess.env)
+        val currentPos = slot.engine.getPositionById(positionId)
+        if (req == null) {
+            val msg = if (currentPos != null && currentPos.breakevenActivated) {
+                "SL ${currentPos.symbol} đã được dời về hòa vốn @ ${PriceFormatter.formatSmartPrice(currentPos.stopLoss)}"
+            } else {
+                "Hộp thoại xác nhận Hòa Vốn đã hết hạn hoặc đã được xử lý trước đó."
+            }
+            return AppResult.Success(msg)
+        }
+        val res = executeBreakevenMoveForSlot(
+            slot = slot,
+            positionId = positionId,
+            triggerPriceHint = req.triggerPrice,
+            isAutoTimeout = false,
+            triggerTag = "CONFIRM_BE"
+        )
+        when (res) {
+            is AppResult.Success -> navigationBus.emit(AppNavCommand.ShowSnackbar(res.data, isError = false))
+            is AppResult.Failure -> navigationBus.emit(AppNavCommand.ShowSnackbar(res.error.userMessage, isError = true))
+        }
+        return res
+    }
+
+    override fun declinePendingBreakeven(positionId: String): AppResult<String> {
+        val req = breakevenCoordinator.decline(positionId)
+        pendingPromptScopeByPositionId.remove(positionId)
         val sess = marketRepository.session.value
         val slot = resolveForegroundSlot(sess.platform, sess.env)
         val pos = slot.engine.getPositionById(positionId)
-        val previousSl = pos?.stopLoss ?: 0.0
-        val prices = marketRepository.getLatestPriceMap()
-        val live = pos?.let { prices[it.symbol] ?: it.markPrice } ?: 0.0
-
-        val res = slot.engine.moveSlToBreakeven(positionId, live)
+        val res = slot.engine.markBreakevenPromptDeclined(positionId)
         if (res is AppResult.Success) {
             persistSlotState(slot)
-            logger.success(FEATURE, "BREAKEVEN", res.data)
-            publishActiveAndBackgroundState(prices)
+            publishActiveAndBackgroundState(marketRepository.getLatestPriceMap())
+            val sym = pos?.symbol ?: req?.symbol ?: positionId
+            val msg = "Đã giữ nguyên SL cũ cho $sym"
+            logger.i(FEATURE, "AUTO_BE", "Người dùng chọn giữ SL cũ cho $sym (bỏ qua tự kéo về hòa)")
+            navigationBus.emit(AppNavCommand.ShowSnackbar(msg, isError = false))
+            return AppResult.Success(msg)
+        }
+        return res
+    }
+
+    override fun moveSlToBreakeven(positionId: String): AppResult<String> {
+        cancelBreakevenPromptForPosition(positionId)
+        val sess = marketRepository.session.value
+        val slot = resolveForegroundSlot(sess.platform, sess.env)
+        return executeBreakevenMoveForSlot(
+            slot = slot,
+            positionId = positionId,
+            triggerPriceHint = 0.0,
+            isAutoTimeout = false,
+            triggerTag = "MANUAL_BE"
+        )
+    }
+
+    private fun executeAutoBreakevenAfterTimeout(req: PendingBreakevenRequest) {
+        val targetScope = pendingPromptScopeByPositionId.remove(req.positionId) ?: activeScope
+        val slot = slotsByScope[targetScope]?.takeIf { !it.detached } ?: return
+        if (!isScopeCurrentlyBoundToCredentials(slot.scope)) return
+        val pos = slot.engine.getPositionById(req.positionId) ?: return
+        if (pos.breakevenActivated || pos.breakevenPromptDeclined) return
+
+        val res = executeBreakevenMoveForSlot(
+            slot = slot,
+            positionId = req.positionId,
+            triggerPriceHint = req.triggerPrice,
+            isAutoTimeout = true,
+            triggerTag = "AUTO_BE_TIMEOUT"
+        )
+        if (res is AppResult.Success) {
+            val msg = "⏱️ Hết ${req.timeoutSeconds}s — tự động kéo SL ${pos.symbol} về hòa vốn @ ${PriceFormatter.formatSmartPrice(pos.entryPrice)}"
+            navigationBus.emit(AppNavCommand.ShowSnackbar(msg, isError = false))
+        } else if (res is AppResult.Failure) {
+            logger.w(
+                FEATURE,
+                "AUTO_BE",
+                "Không thể tự động kéo SL về hòa vốn sau ${req.timeoutSeconds}s cho ${pos.symbol}: ${res.error.userMessage}"
+            )
+        }
+    }
+
+    private fun executeBreakevenMoveForSlot(
+        slot: SessionSlot,
+        positionId: String,
+        triggerPriceHint: Double,
+        isAutoTimeout: Boolean,
+        triggerTag: String
+    ): AppResult<String> {
+        val pos = slot.engine.getPositionById(positionId)
+        val previousSl = pos?.stopLoss ?: 0.0
+        val prices = marketRepository.getLatestPriceMap()
+        val live = if (pos != null) {
+            val candidate = prices[pos.symbol]
+                ?: prices[pos.symbol.uppercase(Locale.US)]
+                ?: slot.lastKnownPrices[pos.symbol]
+                ?: slot.lastKnownPrices[pos.symbol.uppercase(Locale.US)]
+            candidate?.takeIf { !isAnomalousPriceForPosition(pos, it) }
+                ?: pos.markPrice.takeIf { it.isFinite() && it > 0.0 }
+                ?: triggerPriceHint
+        } else {
+            triggerPriceHint
+        }
+
+        val (beStageLabel, beReasonVi) = when (triggerTag) {
+            "CONFIRM_BE" -> "Auto-BE (Xác nhận)" to
+                "Người dùng xác nhận kéo SL về hòa vốn trong hộp thoại 15 giây"
+            "AUTO_BE_TIMEOUT" -> "Auto-BE (Hết 15s)" to
+                "Tự động kéo SL về hòa vốn sau 15 giây không phản hồi"
+            else -> "Dời Hòa Vốn (BE)" to
+                "Người dùng bấm nút Hòa Vốn thủ công"
+        }
+
+        val res = slot.engine.moveSlToBreakeven(
+            positionId = positionId,
+            livePrice = live,
+            stageLabel = beStageLabel,
+            reasonVi = beReasonVi
+        )
+        if (res is AppResult.Success) {
+            persistSlotState(slot)
+            val logTag = if (isAutoTimeout) "AUTO_BE" else "BREAKEVEN"
+            val logMsg = if (isAutoTimeout && pos != null) {
+                "Auto-BE (hết 15s): Đã tự động dời SL ${pos.symbol} về hòa vốn @ ${PriceFormatter.formatSmartPrice(pos.entryPrice)}"
+            } else {
+                res.data
+            }
+            logger.success(FEATURE, logTag, logMsg)
+            if (activeScope == slot.scope && !slot.detached) {
+                publishActiveAndBackgroundState(prices)
+            } else {
+                rebuildBackgroundSummaries()
+            }
             val updated = slot.engine.getPositionById(positionId)
             if (updated != null && updated.stopLoss > 0.0) {
                 if (abs(updated.stopLoss - previousSl) > 1e-12) {
@@ -875,22 +1026,39 @@ class DefaultPortfolioRepository(
                             sideId = updated.side.id,
                             oldStopLoss = previousSl,
                             newStopLoss = updated.stopLoss,
-                            stageLabel = "Dời Hòa Vốn (BE)",
-                            impactSummary = "Đã dời SL về hòa vốn @ ${PriceFormatter.formatSmartPrice(updated.stopLoss)}",
+                            stageLabel = beStageLabel,
+                            impactSummary = when (triggerTag) {
+                                "AUTO_BE_TIMEOUT" ->
+                                    "SL tự động dời về hòa sau 15s @ ${PriceFormatter.formatSmartPrice(updated.stopLoss)}"
+                                "CONFIRM_BE" ->
+                                    "Người dùng xác nhận Auto-BE @ ${PriceFormatter.formatSmartPrice(updated.stopLoss)}"
+                                else ->
+                                    "Đã dời SL về hòa vốn @ ${PriceFormatter.formatSmartPrice(updated.stopLoss)}"
+                            },
                             scopeLabel = slot.scope.shortLabel(),
                             eventId = updated.id
                         )
                     )
                 }
-                syncExchangeStopLossAsync(slot, updated, previousStopLoss = previousSl, triggerTag = "MANUAL_BE")
+                syncExchangeStopLossAsync(slot, updated, previousStopLoss = previousSl, triggerTag = triggerTag)
                 if (slot.scope.platform.isMt5) {
-                    syncMt5BridgeSlTpAsync(slot, updated, triggerTag = "MANUAL_BE")
+                    syncMt5BridgeSlTpAsync(slot, updated, triggerTag = triggerTag)
                 }
             }
         } else if (res is AppResult.Failure) {
-            logger.w(FEATURE, "BREAKEVEN", res.error.userMessage)
+            logger.w(FEATURE, if (isAutoTimeout) "AUTO_BE" else "BREAKEVEN", res.error.userMessage)
         }
         return res
+    }
+
+    private fun cancelBreakevenPromptForPosition(positionId: String) {
+        pendingPromptScopeByPositionId.remove(positionId)
+        breakevenCoordinator.cancelForPosition(positionId)
+    }
+
+    private fun clearBreakevenPrompts() {
+        pendingPromptScopeByPositionId.clear()
+        breakevenCoordinator.clearAll()
     }
 
     override fun updatePositionTpSl(
@@ -904,10 +1072,21 @@ class DefaultPortfolioRepository(
         val previousSl = pos?.stopLoss ?: 0.0
         val previousTp = pos?.takeProfit ?: 0.0
         val prices = marketRepository.getLatestPriceMap()
-        val live = pos?.let { prices[it.symbol] ?: it.markPrice } ?: 0.0
+        val live = pos?.let {
+            val candidate = prices[it.symbol]
+                ?: prices[it.symbol.uppercase(Locale.US)]
+                ?: slot.lastKnownPrices[it.symbol]
+                ?: slot.lastKnownPrices[it.symbol.uppercase(Locale.US)]
+            candidate?.takeIf { px -> !isAnomalousPriceForPosition(it, px) }
+                ?: it.markPrice.takeIf { px -> px.isFinite() && px > 0.0 }
+                ?: it.entryPrice
+        } ?: 0.0
 
         val res = slot.engine.updatePositionTpSl(positionId, newSl, newTp, live)
         if (res is AppResult.Success) {
+            if (newSl.isFinite() && newSl > 0.0) {
+                cancelBreakevenPromptForPosition(positionId)
+            }
             persistSlotState(slot)
             logger.i(FEATURE, "TPSL", res.data)
             publishActiveAndBackgroundState(prices)
@@ -1133,6 +1312,7 @@ class DefaultPortfolioRepository(
             return AppResult.Failure(AppError.ValidationError(technicalMessage = "Cannot reset MAINNET wallet", userMessage = msg))
         }
         slot.engine.resetAccount(targetBalance)
+        clearBreakevenPrompts()
         val appliedBalance = slot.engine.walletBalance
         slot.stopSyncMutexByKey.clear()
         slot.stopSyncSeqByKey.clear()
@@ -1325,25 +1505,37 @@ class DefaultPortfolioRepository(
         isBackground: Boolean
     ): List<String> {
         if (pricesBySymbol.isEmpty()) return emptyList()
-        val mergedPrices = HashMap(slot.lastKnownPrices)
-        for ((sym, price) in pricesBySymbol) {
-            if (price.isFinite() && price > 0.0) {
-                mergedPrices[sym] = price
-            }
-        }
-        slot.lastKnownPrices = mergedPrices
+        mergeSafeSlotPrices(slot, pricesBySymbol)
 
-        val events = slot.engine.checkSlTpAndAutoBreakeven(pricesBySymbol)
+        val events = slot.engine.checkSlTpAndAutoBreakeven(
+            pricesBySymbol = pricesBySymbol,
+            deferBreakevenToPrompt = !isBackground
+        )
         val messages = mutableListOf<String>()
         val bgPrefix = if (isBackground) "[${slot.scope.shortLabel()}] " else ""
 
         if (events.isNotEmpty()) {
             val strategy = strategyRegistry.get(slot.scope.platform)
             val creds = settingsRepository.loadCredentials(slot.scope.platform, slot.scope.env)
+            var stateMutated = false
 
             for (ev in events) {
                 when (ev) {
+                    is PositionMonitorEvent.BreakevenRequested -> {
+                        if (!isBackground) {
+                            pendingPromptScopeByPositionId[ev.request.positionId] = slot.scope
+                            val enqueued = breakevenCoordinator.enqueue(ev.request)
+                            if (enqueued) {
+                                logger.i(
+                                    FEATURE,
+                                    "AUTO_BE",
+                                    "Chạm ngưỡng hòa vốn ${ev.request.symbol}: chờ xác nhận người dùng ${ev.request.timeoutSeconds}s (tự kéo về ${PriceFormatter.formatSmartPrice(ev.request.proposedBreakevenSl)})"
+                                )
+                            }
+                        }
+                    }
                     is PositionMonitorEvent.BreakevenMoved -> {
+                        stateMutated = true
                         val msg = "${bgPrefix}Auto-BE kích hoạt: Dời SL ${ev.position.symbol} về hòa vốn @ ${PriceFormatter.formatSmartPrice(ev.position.entryPrice)}"
                         messages.add(msg)
                         logger.success(FEATURE, "AUTO_BE", msg)
@@ -1373,6 +1565,7 @@ class DefaultPortfolioRepository(
                         }
                     }
                     is PositionMonitorEvent.TrailingStopMoved -> {
+                        stateMutated = true
                         val oldSlText = if (ev.oldStopLoss > 0.0) {
                             PriceFormatter.formatSmartPrice(ev.oldStopLoss)
                         } else {
@@ -1415,6 +1608,8 @@ class DefaultPortfolioRepository(
                         }
                     }
                     is PositionMonitorEvent.PositionClosed -> {
+                        stateMutated = true
+                        cancelBreakevenPromptForPosition(ev.closedPosition.id)
                         val msg = "${bgPrefix}${ev.message}"
                         messages.add(msg)
                         logger.success(FEATURE, "AUTO_CLOSE", msg)
@@ -1454,9 +1649,11 @@ class DefaultPortfolioRepository(
                     }
                 }
             }
-            persistSlotState(slot)
-            if (isBackground) {
-                evictIfEmptyBackgroundSlot(slot)
+            if (stateMutated) {
+                persistSlotState(slot)
+                if (isBackground) {
+                    evictIfEmptyBackgroundSlot(slot)
+                }
             }
         }
 
@@ -1499,6 +1696,7 @@ class DefaultPortfolioRepository(
         val bgPrefix = if (isBackground) "[${slot.scope.shortLabel()}] " else ""
 
         for (pos in matching) {
+            if (isAnomalousPriceForPosition(pos, livePrice)) continue
             val decision = analysisEngine.evaluateTrailingStop(
                 position = pos,
                 enrichedCandles = enrichedCandles,
@@ -1506,6 +1704,10 @@ class DefaultPortfolioRepository(
                 nowMs = nowMs
             )
             if (!decision.shouldUpdate) continue
+            if (decision.stageLabel.equals("Auto-BE + Phí", ignoreCase = true)) {
+                if (pos.breakevenPromptDeclined && !pos.breakevenActivated) continue
+                if (!isBackground && breakevenCoordinator.isPending(pos.id)) continue
+            }
 
             val applied = slot.engine.applyTrailingStop(
                 positionId = pos.id,
@@ -1517,6 +1719,9 @@ class DefaultPortfolioRepository(
             )
             if (applied is AppResult.Success) {
                 val ev = applied.data
+                if (ev.position.breakevenActivated) {
+                    cancelBreakevenPromptForPosition(pos.id)
+                }
                 movedEvents.add(ev)
                 val oldSlText = if (ev.oldStopLoss > 0.0) {
                     PriceFormatter.formatSmartPrice(ev.oldStopLoss)
@@ -2357,19 +2562,41 @@ class DefaultPortfolioRepository(
         }
     }
 
+    private fun isAnomalousPriceForPosition(pos: PositionItem, candidatePrice: Double): Boolean {
+        if (!candidatePrice.isFinite() || candidatePrice <= 0.0) return true
+        val ref = pos.markPrice.takeIf { it.isFinite() && it > 0.0 }
+            ?: pos.entryPrice.takeIf { it.isFinite() && it > 0.0 }
+            ?: return true
+        val ratio = candidatePrice / ref
+        return !ratio.isFinite() || ratio > MAX_SINGLE_TICK_RATIO || ratio < MIN_SINGLE_TICK_RATIO
+    }
+
+    private fun mergeSafeSlotPrices(slot: SessionSlot, incoming: Map<String, Double>) {
+        if (incoming.isEmpty()) return
+        val openPositions = slot.engine.snapshotPositions()
+        val merged = HashMap(slot.lastKnownPrices)
+        for ((sym, px) in incoming) {
+            if (!px.isFinite() || px <= 0.0) continue
+            val matchingPos = openPositions.firstOrNull { it.symbol.equals(sym, ignoreCase = true) }
+            if (matchingPos != null && isAnomalousPriceForPosition(matchingPos, px)) {
+                val ref = matchingPos.markPrice.takeIf { it.isFinite() && it > 0.0 } ?: matchingPos.entryPrice
+                logger.w(
+                    FEATURE,
+                    "PRICE_GUARD",
+                    "Bỏ qua tick giá bất thường cho $sym: ${PriceFormatter.formatSmartPrice(px)} (ref=${PriceFormatter.formatSmartPrice(ref)})"
+                )
+                continue
+            }
+            merged[sym] = px
+        }
+        slot.lastKnownPrices = merged
+    }
+
     private fun publishActiveAndBackgroundState(pricesBySymbol: Map<String, Double>) {
         val slot = activeSlot()
         val posSnapshot = slot.engine.snapshotPositions()
         val histSnapshot = slot.engine.snapshotHistory()
-        if (pricesBySymbol.isNotEmpty()) {
-            val merged = HashMap(slot.lastKnownPrices)
-            for ((sym, px) in pricesBySymbol) {
-                if (px.isFinite() && px > 0.0) {
-                    merged[sym] = px
-                }
-            }
-            slot.lastKnownPrices = merged
-        }
+        mergeSafeSlotPrices(slot, pricesBySymbol)
         val summary = slot.engine.buildAccountSummary(
             platform = slot.scope.platform,
             env = slot.scope.env,
@@ -2391,9 +2618,13 @@ class DefaultPortfolioRepository(
             val openList = slot.engine.snapshotPositions()
             if (openList.isEmpty()) continue
             val pnl = openList.sumOf { pos ->
-                val px = slot.lastKnownPrices[pos.symbol]
+                val candidate = slot.lastKnownPrices[pos.symbol]
                     ?: slot.lastKnownPrices[pos.symbol.uppercase(Locale.US)]
-                    ?: pos.markPrice
+                val px = if (candidate != null && !isAnomalousPriceForPosition(pos, candidate)) {
+                    candidate
+                } else {
+                    pos.markPrice
+                }
                 pos.unrealizedPnl(px)
             }
             val preview = openList

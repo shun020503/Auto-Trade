@@ -1,12 +1,15 @@
 package com.example.mybot.feature.trade.presentation
 
 import android.annotation.SuppressLint
+import android.content.Context
+import android.content.res.ColorStateList
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import android.webkit.WebSettings
 import android.webkit.WebView
 import androidx.appcompat.app.AlertDialog
@@ -79,6 +82,8 @@ class TradeFragment : Fragment() {
     private var lastRenderedSymbolTf: String = ""
     private var isProgrammaticTicketUpdate: Boolean = false
     private var userEditedTicketForKey: String? = null
+    private var clearTicketHighlightRunnable: Runnable? = null
+    private var scrollToTicketRunnable: Runnable? = null
 
     private val leverageOptions = listOf(1, 3, 5, 10, 20, 50)
 
@@ -203,11 +208,9 @@ class TradeFragment : Fragment() {
         binding.btnSelectTp2.setOnClickListener { viewModel.onEvent(TradeUiEvent.SelectTpTier(2)) }
         binding.btnSelectTp3.setOnClickListener { viewModel.onEvent(TradeUiEvent.SelectTpTier(3)) }
         binding.btnApplyBotPlan.setOnClickListener {
-            latestState.recommendation?.let { rec ->
-                userEditedTicketForKey = null
-                lastRenderedSymbolTf = ticketKey(latestState.platform, rec.symbol, rec.timeframe)
-                applyRecommendationToTicket(rec, latestState.selectedTpTier)
-            }
+            clearTicketInputFocus()
+            val tier = latestState.selectedTpTier.coerceIn(1, 3)
+            viewModel.onEvent(TradeUiEvent.ApplyBotPlanNow(tpTier = tier))
         }
         binding.btnOpenAdvisorDetail.setOnClickListener {
             viewModel.onEvent(TradeUiEvent.OpenAdvisorDetail)
@@ -336,17 +339,7 @@ class TradeFragment : Fragment() {
                                 UiExtensions.showQuantSnackbar(binding.root, effect.message, effect.isError)
                             }
                             is TradeUiEffect.ApplyPlanToTicket -> {
-                                val newKey = ticketKey(
-                                    latestState.platform,
-                                    effect.recommendation.symbol,
-                                    effect.recommendation.timeframe
-                                )
-                                val frameChanged = newKey != lastRenderedSymbolTf
-                                if (frameChanged || !hasAnyTicketFocus()) {
-                                    userEditedTicketForKey = null
-                                    lastRenderedSymbolTf = newKey
-                                    applyRecommendationToTicket(effect.recommendation, effect.tpTier)
-                                }
+                                handleApplyPlanToTicketEffect(effect)
                             }
                             is TradeUiEffect.ApplyTpOnlyToTicket -> {
                                 applyTpOnly(effect.recommendation, effect.tpTier)
@@ -358,6 +351,115 @@ class TradeFragment : Fragment() {
         }
     }
 
+    private fun handleApplyPlanToTicketEffect(effect: TradeUiEffect.ApplyPlanToTicket) {
+        val b = _binding ?: return
+        val newKey = ticketKey(latestState.platform, effect.symbol, effect.timeframe)
+        val frameChanged = newKey != lastRenderedSymbolTf
+        if (!effect.isManualApply && !frameChanged && hasAnyTicketFocus()) {
+            return
+        }
+
+        clearTicketInputFocus()
+        userEditedTicketForKey = null
+        lastRenderedSymbolTf = newKey
+
+        val effectiveSide = effect.side
+        latestState = latestState.copy(
+            selectedTpTier = effect.tpTier,
+            selectedSide = effectiveSide
+        )
+        updateTpSelectionVisuals(effect.tpTier)
+        updateSelectedSideVisuals(effectiveSide, isSpot = latestState.marketMode == MarketMode.SPOT)
+
+        val fallbackMinAmount = latestState.marketLimits.minAmount
+            .takeIf { latestState.marketLimits.isLotUnit == effect.isLotUnit && it.isFinite() && it > 0.0 }
+            ?: if (effect.isLotUnit) 0.01 else 0.001
+        val safeAmount = if (effect.amount.isFinite() && effect.amount > 0.0) {
+            effect.amount
+        } else {
+            fallbackMinAmount
+        }
+
+        isProgrammaticTicketUpdate = true
+        try {
+            b.etAmount.error = null
+            b.etAmount.setText(formatInputAmount(safeAmount, effect.isLotUnit))
+            b.etStopLoss.setText(formatInputPrice(effect.stopLoss))
+            b.etTakeProfit.setText(formatInputPrice(effect.takeProfit))
+        } finally {
+            isProgrammaticTicketUpdate = false
+        }
+        recalculateRiskPreview()
+
+        if (effect.isManualApply) {
+            scrollToOrderTicketAndHighlight()
+            val slStr = if (effect.stopLoss.isFinite() && effect.stopLoss > 0.0) {
+                PriceFormatter.formatSmartPrice(effect.stopLoss)
+            } else {
+                "--"
+            }
+            val tpStr = if (effect.takeProfit.isFinite() && effect.takeProfit > 0.0) {
+                PriceFormatter.formatSmartPrice(effect.takeProfit)
+            } else {
+                "--"
+            }
+            val rrStr = if (effect.rrRatio.isFinite() && effect.rrRatio > 0.0) {
+                String.format(Locale.US, "%.2f", effect.rrRatio)
+            } else {
+                "--"
+            }
+            val msg = "⚡ Đã nạp chuẩn Bot ${effect.symbol} (${effectiveSide.id} • ${effect.timeframe.uppercase(Locale.US)}): " +
+                "SL $slStr • TP${effect.tpTier} $tpStr (R:R 1:$rrStr)"
+            UiExtensions.showQuantSnackbar(b.root, msg, isError = false)
+        }
+    }
+
+    private fun scrollToOrderTicketAndHighlight() {
+        val b = _binding ?: return
+        scrollToTicketRunnable?.let { b.scrollTradeRoot.removeCallbacks(it) }
+        val scrollTask = Runnable {
+            scrollToTicketRunnable = null
+            val liveBinding = _binding ?: return@Runnable
+            val ctx = context ?: return@Runnable
+            val targetY = (liveBinding.cardOrderTicket.top - dpToPx(8f)).coerceAtLeast(0)
+            liveBinding.scrollTradeRoot.smoothScrollTo(0, targetY)
+
+            clearTicketHighlightRunnable?.let { liveBinding.cardOrderTicket.removeCallbacks(it) }
+            liveBinding.cardOrderTicket.animate().withEndAction(null).cancel()
+
+            liveBinding.cardOrderTicket.setStrokeColor(
+                ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.binance_gold))
+            )
+            liveBinding.cardOrderTicket.strokeWidth = dpToPx(2f)
+            liveBinding.cardOrderTicket.alpha = 1.0f
+            liveBinding.cardOrderTicket.animate()
+                .alpha(0.76f)
+                .setDuration(110L)
+                .withEndAction {
+                    val endBinding = _binding ?: return@withEndAction
+                    endBinding.cardOrderTicket.animate()
+                        .alpha(1.0f)
+                        .setDuration(180L)
+                        .start()
+                }
+                .start()
+
+            val restoreTask = Runnable {
+                val restoreBinding = _binding ?: return@Runnable
+                val restoreCtx = context ?: return@Runnable
+                restoreBinding.cardOrderTicket.setStrokeColor(
+                    ColorStateList.valueOf(ContextCompat.getColor(restoreCtx, R.color.border_subtle))
+                )
+                restoreBinding.cardOrderTicket.strokeWidth = dpToPx(1f)
+                clearTicketHighlightRunnable = null
+            }
+            clearTicketHighlightRunnable = restoreTask
+            liveBinding.cardOrderTicket.postDelayed(restoreTask, 950L)
+        }
+        scrollToTicketRunnable = scrollTask
+        b.scrollTradeRoot.post(scrollTask)
+    }
+
     private fun hasAnyTicketFocus(): Boolean {
         val b = _binding ?: return false
         return b.etAmount.hasFocus() || b.etStopLoss.hasFocus() || b.etTakeProfit.hasFocus()
@@ -365,10 +467,25 @@ class TradeFragment : Fragment() {
 
     private fun clearTicketInputFocus() {
         val b = _binding ?: return
+        val hadFocus = hasAnyTicketFocus()
         b.etAmount.clearFocus()
         b.etStopLoss.clearFocus()
         b.etTakeProfit.clearFocus()
+        b.etAmount.error = null
+        if (hadFocus) {
+            val imm = context?.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.hideSoftInputFromWindow(b.root.windowToken, 0)
+        }
     }
+
+    private fun dpToPx(dp: Float): Int =
+        (dp * resources.displayMetrics.density + 0.5f).toInt()
+
+    private fun formatInputPrice(price: Double): String =
+        PriceFormatter.formatRawPrice(price)
+
+    private fun formatInputAmount(amount: Double, isLotUnit: Boolean): String =
+        PriceFormatter.formatAmount(amount, isLotUnit)
 
     private fun ticketKey(platform: TradingPlatform, symbol: String, timeframe: String): String =
         "${platform.id}|${symbol.trim().uppercase(Locale.US)}|${timeframe.trim().lowercase(Locale.US)}"
@@ -501,6 +618,13 @@ class TradeFragment : Fragment() {
             binding.tvQuickTp3.text = "--"
         }
         updateTpSelectionVisuals(state.selectedTpTier)
+        binding.btnApplyBotPlan.isEnabled = !state.isApplyingBotPlan
+        binding.btnApplyBotPlan.alpha = if (state.isApplyingBotPlan) 0.72f else 1.0f
+        binding.btnApplyBotPlan.text = if (state.isApplyingBotPlan) {
+            "⏳ Đang nạp..."
+        } else {
+            "⚡ Nạp Chuẩn Bot"
+        }
 
         // 4. Order Ticket (Clean label-above-input + inline timeframe selector across all 5 platforms)
         listOf(
@@ -532,8 +656,7 @@ class TradeFragment : Fragment() {
 
         val isSpot = state.marketMode == MarketMode.SPOT
         binding.tvSpotHint.visibility = if (isSpot) View.VISIBLE else View.GONE
-        binding.btnOpenShort.isEnabled = !isSpot
-        binding.btnOpenShort.alpha = if (isSpot) 0.38f else 1.0f
+        updateSelectedSideVisuals(state.selectedSide, isSpot = isSpot)
 
         recalculateRiskPreview()
 
@@ -603,6 +726,8 @@ class TradeFragment : Fragment() {
                     "⚡ Exness MT5 • ${state.activeSymbol} $tfUpper • Bid ${PriceFormatter.formatSmartPrice(exnessQuote.bid)} / Ask ${PriceFormatter.formatSmartPrice(exnessQuote.ask)}"
                 state.isExnessLiveFeed ->
                     "⚡ Exness MT5 • ${state.activeSymbol} $tfUpper"
+                exnessQuote != null && exnessQuote.bid > 0.0 && exnessQuote.ask > 0.0 ->
+                    "📡 Spot BBO • ${state.activeSymbol} $tfUpper • Bid ${PriceFormatter.formatSmartPrice(exnessQuote.bid)} / Ask ${PriceFormatter.formatSmartPrice(exnessQuote.ask)}"
                 else ->
                     "⚡ Biểu Đồ Exness MT5 • ${state.activeSymbol} $tfUpper (Chạm kết nối Bridge)"
             }
@@ -716,7 +841,7 @@ class TradeFragment : Fragment() {
                 pushBotStructureToWebView(web, state)
             }
         } else {
-            // Non-MT5 platforms only (Binance, Bybit, OKX, Bitget)
+            // Binance platform (Spot & Futures)
             botHtmlReady = false
             lastStructureFullKey = ""
             lastStructureTickKey = ""
@@ -770,8 +895,8 @@ class TradeFragment : Fragment() {
         }
         val fullKey = "${state.platform.id}|${state.isExnessLiveFeed}|${state.activeSymbol}|${state.timeframe}|${state.candles.size}|" +
             "${lastCandle?.timestampMs ?: 0L}|$recKey|$posKey"
-        val exnessKey = if (exnessQuote != null && exnessQuote.isLiveExness) {
-            "${PriceFormatter.formatRawPrice(exnessQuote.bid)}|${PriceFormatter.formatRawPrice(exnessQuote.ask)}"
+        val exnessKey = if (exnessQuote != null && exnessQuote.bid > 0.0 && exnessQuote.ask > 0.0) {
+            "${exnessQuote.isLiveExness}|${PriceFormatter.formatRawPrice(exnessQuote.bid)}|${PriceFormatter.formatRawPrice(exnessQuote.ask)}"
         } else {
             "none"
         }
@@ -801,7 +926,9 @@ class TradeFragment : Fragment() {
                 livePrice = state.livePrice,
                 recommendation = rec,
                 activePosition = activePos,
-                exnessQuote = exnessQuote
+                exnessQuote = exnessQuote,
+                timeframe = state.timeframe,
+                chartKey = ChartStructureOverlayBuilder.buildChartKey(state.activeSymbol, state.timeframe)
             )
             val safeTickJson = TradingViewLightweightHtml.sanitizeJsonForJs(tickJson)
             web.evaluateJavascript("window.quantUpdateLiveTick && window.quantUpdateLiveTick($safeTickJson);", null)
@@ -934,15 +1061,47 @@ class TradeFragment : Fragment() {
         binding.btnSelectTp3.setBackgroundResource(if (tier == 3) R.drawable.bg_card_selected_gold else R.drawable.bg_input_box)
     }
 
+    private fun updateSelectedSideVisuals(selectedSide: TradeSide, isSpot: Boolean) {
+        val ctx = context ?: return
+        val b = _binding ?: return
+        val effectiveSide = if (isSpot) TradeSide.LONG else selectedSide
+        val goldStroke = ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.binance_gold))
+        val transparentStroke = ColorStateList.valueOf(ContextCompat.getColor(ctx, android.R.color.transparent))
+        val strokePx = dpToPx(2f)
+
+        UiExtensions.applySideBadge(
+            b.tvTicketSideBadge,
+            effectiveSide,
+            if (effectiveSide == TradeSide.LONG) "⚡ Bot: ▲ " else "⚡ Bot: ▼ "
+        )
+
+        val isLongSelected = effectiveSide == TradeSide.LONG
+        b.btnOpenLong.strokeColor = if (isLongSelected) goldStroke else transparentStroke
+        b.btnOpenLong.strokeWidth = if (isLongSelected) strokePx else 0
+        b.btnOpenLong.alpha = if (isLongSelected) 1.0f else 0.72f
+        b.btnOpenLong.text = if (isLongSelected) "⚡ VÀO LỆNH LONG" else "▲ VÀO LỆNH LONG"
+
+        b.btnOpenShort.isEnabled = !isSpot
+        b.btnOpenShort.strokeColor = if (!isLongSelected && !isSpot) goldStroke else transparentStroke
+        b.btnOpenShort.strokeWidth = if (!isLongSelected && !isSpot) strokePx else 0
+        b.btnOpenShort.alpha = when {
+            isSpot -> 0.38f
+            !isLongSelected -> 1.0f
+            else -> 0.72f
+        }
+        b.btnOpenShort.text = if (!isLongSelected && !isSpot) "⚡ VÀO LỆNH SHORT" else "▼ VÀO LỆNH SHORT"
+    }
+
     private fun applyTpOnly(rec: TradeRecommendation, tier: Int) {
         val tp = when (tier) {
             1 -> rec.tp1Price
             3 -> rec.tp3Price
             else -> rec.tp2Price
         }
+        binding.etTakeProfit.clearFocus()
         isProgrammaticTicketUpdate = true
         try {
-            binding.etTakeProfit.setText(PriceFormatter.formatRawPrice(tp))
+            binding.etTakeProfit.setText(formatInputPrice(tp))
         } finally {
             isProgrammaticTicketUpdate = false
         }
@@ -955,11 +1114,19 @@ class TradeFragment : Fragment() {
             3 -> rec.tp3Price
             else -> rec.tp2Price
         }
+        val isLot = rec.isLotUnit || latestState.marketLimits.isLotUnit || latestState.platform.isMt5
+        val safeAmount = if (rec.suggestedAmount.isFinite() && rec.suggestedAmount > 0.0) {
+            rec.suggestedAmount
+        } else {
+            latestState.marketLimits.minAmount.takeIf { it.isFinite() && it > 0.0 }
+                ?: if (isLot) 0.01 else 0.001
+        }
         isProgrammaticTicketUpdate = true
         try {
-            binding.etAmount.setText(PriceFormatter.formatAmount(rec.suggestedAmount, rec.isLotUnit))
-            binding.etStopLoss.setText(PriceFormatter.formatRawPrice(rec.stopLoss))
-            binding.etTakeProfit.setText(PriceFormatter.formatRawPrice(tp))
+            binding.etAmount.error = null
+            binding.etAmount.setText(formatInputAmount(safeAmount, isLot))
+            binding.etStopLoss.setText(formatInputPrice(rec.stopLoss))
+            binding.etTakeProfit.setText(formatInputPrice(tp))
         } finally {
             isProgrammaticTicketUpdate = false
         }
@@ -1133,6 +1300,11 @@ class TradeFragment : Fragment() {
 
     override fun onDestroyView() {
         fullscreenDialogOpen = false
+        scrollToTicketRunnable?.let { _binding?.scrollTradeRoot?.removeCallbacks(it) }
+        scrollToTicketRunnable = null
+        clearTicketHighlightRunnable?.let { _binding?.cardOrderTicket?.removeCallbacks(it) }
+        clearTicketHighlightRunnable = null
+        _binding?.cardOrderTicket?.animate()?.withEndAction(null)?.cancel()
         backgroundSessionsDialog?.dismiss()
         backgroundSessionsDialog = null
         destroyLazyWebView()

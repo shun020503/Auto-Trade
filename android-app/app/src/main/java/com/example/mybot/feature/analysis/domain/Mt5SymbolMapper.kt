@@ -238,9 +238,6 @@ object Mt5SymbolMapper {
             .removeSuffix(".P")
         val prefix = when (platform) {
             TradingPlatform.BINANCE -> "BINANCE"
-            TradingPlatform.BYBIT -> "BYBIT"
-            TradingPlatform.OKX -> "OKX"
-            TradingPlatform.BITGET -> "BITGET"
             TradingPlatform.MT5 -> "OANDA"
         }
         val suffix = if (marketMode == MarketMode.FUTURES) ".P" else ""

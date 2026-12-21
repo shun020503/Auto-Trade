@@ -30,7 +30,6 @@ import com.example.mybot.feature.exchange.data.BinanceExchangeStrategy
 import com.example.mybot.feature.exchange.data.DefaultMarketRepository
 import com.example.mybot.feature.exchange.data.DefaultPortfolioRepository
 import com.example.mybot.feature.exchange.data.Mt5ExchangeStrategy
-import com.example.mybot.feature.exchange.data.MultiCryptoExchangeStrategy
 import com.example.mybot.feature.exchange.domain.DefaultExchangeStrategyRegistry
 import com.example.mybot.feature.settings.data.DefaultSettingsRepository
 import com.example.mybot.feature.settings.domain.CheckOnboardingUseCase
@@ -123,10 +122,7 @@ class TradingWorkflowIntegrationTest {
         val strategyRegistry = DefaultExchangeStrategyRegistry(
             listOf(
                 binance,
-                mt5,
-                MultiCryptoExchangeStrategy(TradingPlatform.BYBIT, binance, offlineClient, dispatchers, logger, analysisEngine),
-                MultiCryptoExchangeStrategy(TradingPlatform.OKX, binance, offlineClient, dispatchers, logger, analysisEngine),
-                MultiCryptoExchangeStrategy(TradingPlatform.BITGET, binance, offlineClient, dispatchers, logger, analysisEngine)
+                mt5
             )
         )
 
