@@ -208,7 +208,7 @@ object Mt5SymbolMapper {
         refPrice: Double,
         platform: TradingPlatform
     ): UnitEconomics {
-        if (platform.isMt5) {
+        if (platform.isLotBased) {
             return computeMt5UnitEconomics(symbol, refPrice)
         }
         val effPrice = if (refPrice.isFinite() && refPrice > 0.0) refPrice else 0.0
@@ -226,7 +226,7 @@ object Mt5SymbolMapper {
         platform: TradingPlatform,
         marketMode: MarketMode = MarketMode.SPOT
     ): String {
-        if (platform.isMt5) {
+        if (platform.isLotBased) {
             val canonical = normalizeCanonical(symbol)
             return getContractSpec(canonical).tvSymbol
         }
@@ -238,7 +238,7 @@ object Mt5SymbolMapper {
             .removeSuffix(".P")
         val prefix = when (platform) {
             TradingPlatform.BINANCE -> "BINANCE"
-            TradingPlatform.MT5 -> "OANDA"
+            TradingPlatform.EXNESS, TradingPlatform.MT5 -> "OANDA"
         }
         val suffix = if (marketMode == MarketMode.FUTURES) ".P" else ""
         return "$prefix:$clean$suffix"

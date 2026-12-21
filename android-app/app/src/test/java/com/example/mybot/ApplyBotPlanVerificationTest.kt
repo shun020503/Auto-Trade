@@ -2,11 +2,9 @@ package com.example.mybot
 
 import com.example.mybot.core.common.AppError
 import com.example.mybot.core.common.AppResult
-import com.example.mybot.core.config.FeatureFlags
 import com.example.mybot.core.contracts.AccountEnv
 import com.example.mybot.core.contracts.AccountSummary
 import com.example.mybot.core.contracts.AdvisorNarrative
-import com.example.mybot.core.contracts.AnalysisEnginePort
 import com.example.mybot.core.contracts.AppNavCommand
 import com.example.mybot.core.contracts.AutoBotConfig
 import com.example.mybot.core.contracts.AutoBotRepository
@@ -27,8 +25,6 @@ import com.example.mybot.core.contracts.TradeRecommendation
 import com.example.mybot.core.contracts.TradeSide
 import com.example.mybot.core.contracts.TradingPlatform
 import com.example.mybot.core.contracts.TradingSessionState
-import com.example.mybot.core.contracts.TrailingStopDecision
-import com.example.mybot.core.contracts.UnitEconomics
 import com.example.mybot.core.logging.DefaultAppLogger
 import com.example.mybot.feature.trade.domain.ManageTradePositionUseCase
 import com.example.mybot.feature.trade.domain.PlaceManualOrderUseCase
@@ -254,57 +250,6 @@ class ApplyBotPlanVerificationTest {
         override fun recordSymbolClosed(symbol: String) = Unit
     }
 
-    private class FakeAnalysisEngine : AnalysisEnginePort {
-        override val mt5DefaultSymbols: List<String> = listOf("XAU/USD")
-        override val priorityCryptoCoins: List<String> = listOf("BTC/USDT", "ETH/USDT")
-        override fun enrichCandles(candles: List<Candle>): List<Candle> = candles
-        override fun analyzeCandles(
-            symbol: String,
-            timeframe: String,
-            candles: List<Candle>,
-            livePrice: Double,
-            balanceUsd: Double,
-            leverage: Int,
-            marketMode: MarketMode,
-            limits: MarketLimits,
-            quoteCurrency: String,
-            riskPerTrade: Double,
-            maxExposure: Double,
-            ticker: MarketPairTicker?
-        ): TradeRecommendation = error("Not used in TradeViewModel unit tests")
-
-        override fun generateNarrative(rec: TradeRecommendation, livePrice: Double): AdvisorNarrative =
-            error("Not used in TradeViewModel unit tests")
-
-        override fun classifyTier(symbol: String, volumeUsdt: Double): Pair<Int, String> = 1 to "Top Cap"
-        override fun isStablecoin(symbol: String): Boolean = false
-        override fun rankAutoScore(rec: TradeRecommendation): Double = 80.0
-        override fun attachRank(rec: TradeRecommendation): TradeRecommendation = rec
-        override fun isDowntrend(rec: TradeRecommendation): Boolean = false
-        override fun normalizeSymbol(raw: String, platform: TradingPlatform): String =
-            raw.trim().uppercase(Locale.US)
-
-        override fun resolveUnitEconomics(
-            symbol: String,
-            refPrice: Double,
-            platform: TradingPlatform,
-            usdJpyRate: Double
-        ): UnitEconomics = UnitEconomics()
-
-        override fun toTradingViewSymbol(
-            symbol: String,
-            platform: TradingPlatform,
-            marketMode: MarketMode
-        ): String = "${platform.id}:${symbol.replace("/", "")}"
-
-        override fun evaluateTrailingStop(
-            position: PositionItem,
-            enrichedCandles: List<Candle>,
-            livePrice: Double,
-            nowMs: Long
-        ): TrailingStopDecision = TrailingStopDecision()
-    }
-
     private data class TestHarness(
         val marketRepo: FakeMarketRepository,
         val navBus: DefaultAppNavigationBus,
@@ -340,13 +285,11 @@ class ApplyBotPlanVerificationTest {
                 marketRepository = marketRepo,
                 portfolioRepository = portfolioRepo,
                 autoBotRepository = autoBotRepo,
-                featureFlags = FeatureFlags(),
                 navigationBus = navBus,
                 selectTradingSettingsUseCase = SelectTradingSettingsUseCase(marketRepo),
                 placeManualOrderUseCase = PlaceManualOrderUseCase(portfolioRepo),
                 manageTradePositionUseCase = ManageTradePositionUseCase(portfolioRepo),
                 resolveTradeChartSymbolUseCase = ResolveTradeChartSymbolUseCase(
-                    analysisEngine = FakeAnalysisEngine(),
                     marketRepository = marketRepo
                 ),
                 logger = logger

@@ -116,6 +116,7 @@ class MainActivity : AppCompatActivity() {
     private var breakevenConfirmDialog: AlertDialog? = null
     private var breakevenDialogPositionId: String? = null
     private var breakevenCountdownJob: Job? = null
+    private var platformSwitcherDialog: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -158,6 +159,7 @@ class MainActivity : AppCompatActivity() {
         super.onStop()
         container.isUiInForeground = false
         dismissBreakevenConfirmDialog()
+        dismissPlatformSwitcherDialog()
         if (::binding.isInitialized) {
             cancelAndResetSwipeContainer()
         }
@@ -172,6 +174,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         dismissBreakevenConfirmDialog()
+        dismissPlatformSwitcherDialog()
         super.onDestroy()
     }
 
@@ -275,6 +278,7 @@ class MainActivity : AppCompatActivity() {
     private fun canSwipeBetweenBottomTabs(): Boolean {
         if (isFinishing || isDestroyed || isShowingOnboarding) return false
         if (breakevenConfirmDialog?.isShowing == true) return false
+        if (platformSwitcherDialog?.isShowing == true) return false
         if (activeDrawerFeatureId != null) return false
         if (binding.drawerLayout.isDrawerOpen(GravityCompat.START) ||
             binding.drawerLayout.isDrawerVisible(GravityCompat.START)
@@ -393,7 +397,7 @@ class MainActivity : AppCompatActivity() {
             binding.drawerLayout.openDrawer(GravityCompat.START)
         }
         binding.btnPlatformEnvPill.setOnClickListener {
-            openDrawerFeatureById(ID_SETTINGS)
+            showPlatformSwitcherDialog()
         }
         binding.tvTopAutoBadge.setOnClickListener {
             openBottomTabById(ID_AUTOBOT)
@@ -416,6 +420,7 @@ class MainActivity : AppCompatActivity() {
             binding.drawerLayout.closeDrawer(GravityCompat.START)
             val platform = when (item.itemId) {
                 R.id.drawer_platform_binance -> TradingPlatform.BINANCE
+                R.id.drawer_platform_exness -> TradingPlatform.EXNESS
                 R.id.drawer_platform_mt5 -> TradingPlatform.MT5
                 else -> null
             }
@@ -430,6 +435,55 @@ class MainActivity : AppCompatActivity() {
                 return@setNavigationItemSelectedListener true
             }
             false
+        }
+    }
+
+    private fun showPlatformSwitcherDialog() {
+        if (isFinishing || isDestroyed || isShowingOnboarding) return
+        dismissPlatformSwitcherDialog()
+
+        val platforms = listOf(
+            TradingPlatform.BINANCE,
+            TradingPlatform.EXNESS,
+            TradingPlatform.MT5
+        )
+        val labels = arrayOf(
+            "🟡 Binance (Spot & Futures)",
+            "⚡ Exness (Direct Trading API)",
+            "📈 MetaTrader 5 (PC/VPS Bridge)"
+        )
+        val currentPlatform = container.marketRepository.session.value.platform
+        val checkedIdx = platforms.indexOf(currentPlatform).coerceAtLeast(0)
+
+        val dialog = MaterialAlertDialogBuilder(this, R.style.QuantAlertDialog)
+            .setTitle("Chuyển Nhanh Sàn Giao Dịch")
+            .setSingleChoiceItems(labels, checkedIdx) { dlg, which ->
+                dlg.dismiss()
+                val chosen = platforms.getOrNull(which) ?: return@setSingleChoiceItems
+                if (chosen != container.marketRepository.session.value.platform) {
+                    switchPlatform(chosen)
+                }
+            }
+            .setPositiveButton("⚙️ Cài Đặt API / Demo↔Live") { dlg, _ ->
+                dlg.dismiss()
+                openDrawerFeatureById(ID_SETTINGS)
+            }
+            .setNegativeButton("Đóng", null)
+            .create()
+        dialog.setOnDismissListener {
+            if (platformSwitcherDialog === dialog) {
+                platformSwitcherDialog = null
+            }
+        }
+        platformSwitcherDialog = dialog
+        dialog.show()
+    }
+
+    private fun dismissPlatformSwitcherDialog() {
+        val dlg = platformSwitcherDialog
+        platformSwitcherDialog = null
+        if (dlg != null && dlg.isShowing) {
+            dlg.dismiss()
         }
     }
 
@@ -874,7 +928,6 @@ class MainActivity : AppCompatActivity() {
             is AppNavCommand.OpenTrade -> openBottomTabById(ID_TRADE)
             AppNavCommand.OpenAdvisor -> openBottomTabById(ID_ADVISOR)
             AppNavCommand.OpenWallet -> openBottomTabById(ID_WALLET)
-            AppNavCommand.OpenAutoBot -> openBottomTabById(ID_AUTOBOT)
             AppNavCommand.OpenNotifications -> openDrawerFeatureById(ID_NOTIFICATIONS)
             AppNavCommand.OpenUpdates -> openDrawerFeatureById(ID_UPDATES)
             is AppNavCommand.OpenSettings -> {
@@ -935,6 +988,7 @@ class MainActivity : AppCompatActivity() {
         // 4. Sync checked platform in Drawer
         val platformItemId = when (sess.platform) {
             TradingPlatform.BINANCE -> R.id.drawer_platform_binance
+            TradingPlatform.EXNESS -> R.id.drawer_platform_exness
             TradingPlatform.MT5 -> R.id.drawer_platform_mt5
         }
         binding.navigationView.setCheckedItem(platformItemId)

@@ -141,7 +141,7 @@ class DefaultAnalysisEngine : AnalysisEnginePort {
     override fun normalizeSymbol(raw: String, platform: TradingPlatform): String {
         val trimmed = raw.trim().uppercase(Locale.US)
         if (trimmed.isEmpty()) return ""
-        return if (platform.isMt5) {
+        return if (platform.isLotBased) {
             Mt5SymbolMapper.normalizeCanonical(trimmed)
         } else {
             when {
@@ -158,7 +158,7 @@ class DefaultAnalysisEngine : AnalysisEnginePort {
         platform: TradingPlatform,
         usdJpyRate: Double
     ): UnitEconomics {
-        if (platform.isMt5) {
+        if (platform.isLotBased) {
             return Mt5SymbolMapper.computeMt5UnitEconomics(symbol, refPrice, usdJpyRate)
         }
         return Mt5SymbolMapper.resolveUnitEconomics(symbol, refPrice, platform)

@@ -16,6 +16,7 @@ import com.example.mybot.core.contracts.PlatformCredentials
 import com.example.mybot.core.contracts.TradeSide
 import com.example.mybot.core.contracts.TradingPlatform
 import com.example.mybot.core.logging.DefaultAppLogger
+import com.example.mybot.core.network.Mt5BridgeWebSocketManager
 import com.example.mybot.core.storage.BotStateStore
 import com.example.mybot.core.storage.CredentialVault
 import com.example.mybot.core.ui.ChartStructureOverlayBuilder
@@ -23,6 +24,7 @@ import com.example.mybot.core.ui.TradingViewLightweightHtml
 import com.example.mybot.feature.analysis.data.DefaultAnalysisEngine
 import com.example.mybot.feature.exchange.data.BinanceExchangeStrategy
 import com.example.mybot.feature.exchange.data.DefaultMarketRepository
+import com.example.mybot.feature.exchange.data.ExnessExchangeStrategy
 import com.example.mybot.feature.exchange.data.Mt5ExchangeStrategy
 import com.example.mybot.feature.exchange.data.TrackedPositionRef
 import com.example.mybot.feature.exchange.domain.DefaultExchangeStrategyRegistry
@@ -355,59 +357,14 @@ class Mt5RealtimeAndMetaApiTest {
     }
 
     // =========================================================================
-    // 3. METAAPI REGION SANITIZATION, URLS, BROKER SYMBOL & TIMEFRAME MAPPING
+    // 3. MT5 BROKER SYMBOL, SUFFIX SANITIZATION & BRIDGE WS URL BUILDER
     // =========================================================================
 
     @Test
-    fun metaApiSanitizationAndMappingHelpers_handleValidAndAdversarialInputsSafely() {
+    fun mt5BrokerSymbolAndBridgeWsHelpers_handleValidAndAdversarialInputsSafely() {
         val client = buildRejectAllClient()
         try {
             val (mt5, _) = buildMt5Strategy(client)
-
-            // Region sanitization — valid cases
-            assertEquals("london", mt5.sanitizeMetaApiRegion("london"))
-            assertEquals("singapore", mt5.sanitizeMetaApiRegion("  SINGAPORE  "))
-            assertEquals("new-york", mt5.sanitizeMetaApiRegion("New-York"))
-            assertEquals("vint-hill", mt5.sanitizeMetaApiRegion("vint-hill"))
-
-            // Region sanitization — adversarial URL/host/path injection attempts must fall back to "london"
-            val adversarialRegions = listOf(
-                "",
-                "   ",
-                "a",
-                "-london",
-                "london-",
-                "london.attacker.com",
-                "london@attacker.com",
-                "london/../../admin",
-                "london?evil=1",
-                "london#fragment",
-                "london:8443",
-                "lon don",
-                "london\r\nX-Injected: 1",
-                "a".repeat(33)
-            )
-            for (bad in adversarialRegions) {
-                assertEquals("Adversarial region '$bad' must sanitize to london", "london", mt5.sanitizeMetaApiRegion(bad))
-                assertEquals(
-                    "https://mt-client-api-v1.london.agiliumtrade.ai",
-                    mt5.metaApiClientBaseUrl(bad)
-                )
-                assertEquals(
-                    "https://mt-market-data-client-api-v1.london.agiliumtrade.ai",
-                    mt5.metaApiMarketDataBaseUrl(bad)
-                )
-            }
-
-            // Valid region URL construction
-            assertEquals(
-                "https://mt-client-api-v1.singapore.agiliumtrade.ai",
-                mt5.metaApiClientBaseUrl("SINGAPORE")
-            )
-            assertEquals(
-                "https://mt-market-data-client-api-v1.new-york.agiliumtrade.ai",
-                mt5.metaApiMarketDataBaseUrl("new-york")
-            )
 
             // Broker symbol resolution (Exness index/commodity map + suffix handling)
             assertEquals("XAUUSDm", mt5.resolveBrokerSymbol("XAU/USD", "m"))
@@ -419,130 +376,143 @@ class Mt5RealtimeAndMetaApiTest {
             assertEquals("EURUSDm", mt5.resolveBrokerSymbol("eur/usd", "  m  "))
             assertEquals("XAUUSD12345678", mt5.resolveBrokerSymbol("XAU/USD", "123456789012"))
 
-            // MetaApi timeframe mapping
-            assertEquals("1m", mt5.mapMetaApiTimeframe("1m"))
-            assertEquals("5m", mt5.mapMetaApiTimeframe("5M"))
-            assertEquals("15m", mt5.mapMetaApiTimeframe(" 15m "))
-            assertEquals("30m", mt5.mapMetaApiTimeframe("30m"))
-            assertEquals("1h", mt5.mapMetaApiTimeframe("1h"))
-            assertEquals("1h", mt5.mapMetaApiTimeframe("60m"))
-            assertEquals("4h", mt5.mapMetaApiTimeframe("4H"))
-            assertEquals("1d", mt5.mapMetaApiTimeframe("1D"))
-            assertEquals("1h", mt5.mapMetaApiTimeframe("invalid_tf"))
+            // Suffix sanitization strips traversal & query chars
+            assertEquals("mx1", mt5.sanitizeExnessSuffix("m/../?x=1"))
+
+            // MT5 Bridge 150ms WebSocket URL conversion & interval clamping
+            assertEquals(
+                "ws://127.0.0.1:8787/ws/mt5/ticks?symbol=XAU%2FUSD&suffix=m&interval_ms=150",
+                Mt5BridgeWebSocketManager.buildWsUrl("http://127.0.0.1:8787/", "xau/usd", "m", 150)
+            )
+            assertEquals(
+                "wss://bridge.example.com/ws/mt5/ticks?symbol=EUR%2FUSD&suffix=c&interval_ms=50",
+                Mt5BridgeWebSocketManager.buildWsUrl("https://bridge.example.com", "EUR/USD", "c", 10)
+            )
+            assertEquals(
+                "wss://bridge.example.com/ws/mt5/ticks?symbol=US30&suffix=&interval_ms=5000",
+                Mt5BridgeWebSocketManager.buildWsUrl("https://bridge.example.com", "US30", "", 99_999)
+            )
+            assertNull(Mt5BridgeWebSocketManager.buildWsUrl("", "XAU/USD"))
+            assertNull(Mt5BridgeWebSocketManager.buildWsUrl("http://127.0.0.1:8787", "   "))
+
+            // Exness Direct API timeframe mapping (1m..1d -> M1..D1)
+            assertEquals("M1", ExnessExchangeStrategy.mapExnessTimeframe("1m"))
+            assertEquals("M5", ExnessExchangeStrategy.mapExnessTimeframe("5M"))
+            assertEquals("M15", ExnessExchangeStrategy.mapExnessTimeframe(" 15m "))
+            assertEquals("M30", ExnessExchangeStrategy.mapExnessTimeframe("30m"))
+            assertEquals("H1", ExnessExchangeStrategy.mapExnessTimeframe("1h"))
+            assertEquals("H1", ExnessExchangeStrategy.mapExnessTimeframe("60m"))
+            assertEquals("H4", ExnessExchangeStrategy.mapExnessTimeframe("4H"))
+            assertEquals("D1", ExnessExchangeStrategy.mapExnessTimeframe("1D"))
+            assertEquals("H1", ExnessExchangeStrategy.mapExnessTimeframe("invalid_tf"))
         } finally {
             client.dispatcher.executorService.shutdownNow()
         }
     }
 
     // =========================================================================
-    // 4. METAAPI CLOUD REST PARSERS (ACCOUNT, PRICE, CANDLES, POSITIONS)
+    // 4. MT5 PC/VPS BRIDGE 150ms WS TICK & REST CANDLES/POSITIONS PARSERS
     // =========================================================================
 
     @Test
-    fun parseMetaApiAccountInfo_currentPrice_candles_andPositions_parseRealisticPayloadsCleanly() {
-        val client = buildRejectAllClient()
+    fun mt5BridgeWsTickAndRestParsers_parseRealisticPayloadsCleanly() = runBlocking {
+        val bridgeUrl = "http://127.0.0.1:8787"
+        val candlesJson = buildString {
+            append("""{"candles":[""")
+            val baseTs = 1_760_000_000L
+            for (i in 0 until 25) {
+                if (i > 0) append(",")
+                val px = 2645.0 + i * 0.5
+                append("""{"time":${baseTs + i * 900L},"open":$px,"high":${px + 1.0},"low":${px - 0.8},"close":${px + 0.4},"volume":320}""")
+            }
+            append("""]}""")
+        }
+        val positionsJson = """
+            [
+              {
+                "ticket": "55019283",
+                "symbol": "XAUUSDm",
+                "side": "LONG",
+                "volume": 0.10,
+                "entryPrice": 2640.50,
+                "markPrice": 2652.20,
+                "sl": 2630.00,
+                "tp": 2670.00,
+                "time": 1760000000
+              },
+              {
+                "ticket": "55019284",
+                "symbol": "EURUSDm",
+                "side": "SHORT",
+                "volume": 0.25,
+                "entryPrice": 1.08600,
+                "markPrice": 1.08420,
+                "sl": 1.09000,
+                "tp": 1.08000,
+                "time": 1760000900
+              }
+            ]
+        """.trimIndent()
+        val client = buildOfflineClient(
+            Interceptor { chain ->
+                val req = chain.request()
+                val path = req.url.encodedPath
+                when {
+                    path.endsWith("/api/health") -> jsonResponse(req, 200, """{"mt5_exness_connected":true,"balance":4820.75}""")
+                    path.endsWith("/api/mt5/candles") -> jsonResponse(req, 200, candlesJson)
+                    path.endsWith("/api/positions") -> jsonResponse(req, 200, positionsJson)
+                    else -> jsonResponse(req, 404, """{"error":"not found"}""")
+                }
+            }
+        )
         try {
             val (mt5, _) = buildMt5Strategy(client)
 
-            // 1) Account Info
-            val accJson = """
+            // 1) Bridge 150ms WebSocket Tick Parser
+            val tickJson = """
                 {
-                  "broker": "Exness Technologies Ltd",
-                  "server": "Exness-MT5Real7",
-                  "login": "98765432",
-                  "currency": "USD",
-                  "balance": 4820.75,
-                  "equity": 4915.40,
-                  "margin": 240.00,
-                  "freeMargin": 4675.40,
-                  "leverage": 500
-                }
-            """.trimIndent()
-            val acc = mt5.parseMetaApiAccountInfo(accJson)
-            assertNotNull(acc)
-            assertEquals("Exness Technologies Ltd", acc!!.broker)
-            assertEquals("Exness-MT5Real7", acc.server)
-            assertEquals("98765432", acc.login)
-            assertEquals("USD", acc.currency)
-            assertEquals(4820.75, acc.balance, 1e-6)
-            assertEquals(4915.40, acc.equity, 1e-6)
-            assertEquals(240.00, acc.margin, 1e-6)
-            assertEquals(4675.40, acc.freeMargin, 1e-6)
-            assertEquals(500, acc.leverage)
-            assertNull("Malformed account JSON must return null", mt5.parseMetaApiAccountInfo("not-json"))
-            assertNull("Missing balance/equity must return null", mt5.parseMetaApiAccountInfo("""{"broker":"Exness"}"""))
-
-            // 2) Current Price
-            val priceJson = """
-                {
-                  "symbol": "XAUUSDm",
+                  "ok": true,
+                  "symbol": "XAU/USD",
+                  "broker_symbol": "XAUUSDm",
                   "bid": 2652.10,
                   "ask": 2652.38,
-                  "time": "2026-05-01T10:15:30.000Z",
-                  "brokerTime": "2026-05-01 13:15:30.000"
+                  "mid": 2652.24,
+                  "spread": 0.28,
+                  "time_ms": 1760000123456,
+                  "source": "EXNESS_MT5_LIVE"
                 }
             """.trimIndent()
-            val quote = mt5.parseMetaApiCurrentPrice(priceJson, "XAU/USD")
-            assertNotNull(quote)
-            assertEquals("XAU/USD", quote!!.symbol)
-            assertEquals(2652.10, quote.bid, 1e-6)
-            assertEquals(2652.38, quote.ask, 1e-6)
-            assertEquals(0.28, quote.spread, 1e-6)
-            assertTrue("MetaApi current price must set isLiveExness = true", quote.isLiveExness)
-            assertTrue("ISO timestamp must parse to positive epoch ms", quote.timestampMs > 1_700_000_000_000L)
-            assertNull("Zero price must return null", mt5.parseMetaApiCurrentPrice("""{"bid":0,"ask":0}""", "XAU/USD"))
+            val tick = Mt5BridgeWebSocketManager.parseBridgeTickJson(tickJson)
+            assertNotNull(tick)
+            assertEquals("XAU/USD", tick!!.symbol)
+            assertEquals("XAUUSDm", tick.brokerSymbol)
+            assertEquals(2652.10, tick.bid, 1e-6)
+            assertEquals(2652.38, tick.ask, 1e-6)
+            assertEquals(2652.24, tick.mid, 1e-6)
+            assertEquals(0.28, tick.spread, 1e-6)
+            assertEquals(1760000123456L, tick.timeMs)
+            assertEquals("EXNESS_MT5_LIVE", tick.source)
+            assertNull("ok=false tick must be rejected", Mt5BridgeWebSocketManager.parseBridgeTickJson("""{"ok":false,"error":"NO_TICK"}"""))
+            assertNull("Zero price tick must be rejected", Mt5BridgeWebSocketManager.parseBridgeTickJson("""{"ok":true,"symbol":"XAU/USD","bid":0,"ask":0}"""))
 
-            // 3) Historical Candles — intentionally unsorted + 1 invalid bar skipped
-            val candlesJson = """
-                [
-                  {"time":"2026-05-01T12:00:00.000Z","open":2655.0,"high":2660.5,"low":2653.2,"close":2658.4,"tickVolume":420},
-                  {"time":"2026-05-01T08:00:00+00:00","open":2648.0,"high":2652.0,"low":2645.5,"close":2650.1,"tickVolume":310},
-                  {"time":"2026-05-01T10:00:00.000Z","open":2650.1,"high":2656.0,"low":2649.0,"close":2655.0,"tickVolume":380},
-                  {"time":"2026-05-01T14:00:00.000Z","open":0.0,"high":2660.0,"low":2650.0,"close":2655.0,"tickVolume":100}
-                ]
-            """.trimIndent()
-            val candles = mt5.parseMetaApiCandles(candlesJson)
-            assertEquals("Invalid open=0 bar must be skipped", 3, candles.size)
-            assertTrue("Candles must be strictly chronological", candles[0].timestampMs < candles[1].timestampMs)
-            assertTrue("Candles must be strictly chronological", candles[1].timestampMs < candles[2].timestampMs)
-            assertEquals(2648.0, candles[0].open, 1e-6)
-            assertEquals(2658.4, candles[2].close, 1e-6)
-            assertEquals(420.0, candles[2].volume, 1e-6)
-            assertTrue("Malformed candles JSON must return empty list", mt5.parseMetaApiCandles("bad").isEmpty())
+            // 2) Bridge REST Candles + Open Positions
+            val bridgeCreds = PlatformCredentials(mt5BridgeUrl = bridgeUrl, exnessSymbolSuffix = "m")
+            mt5.configureLiveFeedBridge(bridgeUrl = bridgeUrl, exnessSuffix = "m")
+            assertTrue(mt5.verifyCredentials(AccountEnv.MAINNET, bridgeCreds).isSuccess)
 
-            // 4) Open Positions
-            val positionsJson = """
-                [
-                  {
-                    "id": "55019283",
-                    "symbol": "XAUUSDm",
-                    "type": "POSITION_TYPE_BUY",
-                    "volume": 0.10,
-                    "openPrice": 2640.50,
-                    "currentPrice": 2652.20,
-                    "stopLoss": 2630.00,
-                    "takeProfit": 2670.00,
-                    "time": "2026-05-01T07:30:00.000Z",
-                    "brokerTime": "2026-05-01 10:30:00.000"
-                  },
-                  {
-                    "id": "55019284",
-                    "symbol": "EURUSDm",
-                    "type": "POSITION_TYPE_SELL",
-                    "volume": 0.25,
-                    "openPrice": 1.08600,
-                    "currentPrice": 1.08420,
-                    "stopLoss": 1.09000,
-                    "takeProfit": 1.08000,
-                    "time": "2026-05-01T08:00:00.000Z"
-                  }
-                ]
-            """.trimIndent()
-            val positions = mt5.parseMetaApiPositions(positionsJson)
+            val candlesRes = mt5.fetchCandles("XAU/USD", "15m", 60, MarketMode.FUTURES)
+            assertTrue("Expected Bridge candles success: $candlesRes", candlesRes.isSuccess)
+            val candles = candlesRes.getOrNull()!!
+            assertEquals(25, candles.size)
+            assertTrue(candles[0].timestampMs < candles[1].timestampMs)
+
+            val positionsRes = mt5.fetchOpenPositions(AccountEnv.MAINNET, bridgeCreds)
+            assertTrue(positionsRes.isSuccess)
+            val positions = positionsRes.getOrNull()!!
             assertEquals(2, positions.size)
 
             val goldPos = positions[0]
-            assertEquals("metaapi_55019283", goldPos.id)
+            assertEquals("exch_mt5_55019283", goldPos.id)
             assertEquals("XAU/USD", goldPos.symbol)
             assertEquals(TradeSide.LONG, goldPos.side)
             assertEquals(0.10, goldPos.amount, 1e-6)
@@ -550,13 +520,11 @@ class Mt5RealtimeAndMetaApiTest {
             assertEquals(2652.20, goldPos.markPrice, 1e-6)
             assertEquals(2630.00, goldPos.stopLoss, 1e-6)
             assertEquals(2670.00, goldPos.takeProfit, 1e-6)
-            assertEquals("METAAPI_CLOUD", goldPos.entryOrderId)
-            assertTrue("MetaApi position must set syncedFromExchange = true", goldPos.syncedFromExchange)
-            assertTrue("MetaApi position must set isLotUnit = true", goldPos.isLotUnit)
-            assertTrue("Entry time must be populated", goldPos.entryTime.isNotBlank())
+            assertTrue("Bridge position must set syncedFromExchange = true", goldPos.syncedFromExchange)
+            assertTrue("Bridge position must set isLotUnit = true", goldPos.isLotUnit)
 
             val eurPos = positions[1]
-            assertEquals("metaapi_55019284", eurPos.id)
+            assertEquals("exch_mt5_55019284", eurPos.id)
             assertEquals("EUR/USD", eurPos.symbol)
             assertEquals(TradeSide.SHORT, eurPos.side)
             assertTrue(eurPos.syncedFromExchange)
@@ -566,30 +534,17 @@ class Mt5RealtimeAndMetaApiTest {
     }
 
     // =========================================================================
-    // 5. CONFIGURE LIVE FEED BRIDGE & DIAGNOSTICS (METAAPI VS BRIDGE VS SPOT BBO)
+    // 5. CONFIGURE LIVE FEED BRIDGE & DIAGNOSTICS (BRIDGE WS 150ms VS REST VS SPOT BBO)
     // =========================================================================
 
     @Test
-    fun configureLiveFeedBridge_updatesDiagnosticsAcrossMetaApi_bridge_andSwissquoteSpotBbo_withoutLeakingToken() = runBlocking {
-        val secretToken = "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9_SUPER_SECRET_METAAPI_TOKEN_999"
-        val accountId = "e2f4a6b8-1122-3344-5566-778899aabbcc"
-        val capturedAuthHeaders = CopyOnWriteArrayList<String>()
-        val capturedUrls = CopyOnWriteArrayList<String>()
-
+    fun configureLiveFeedBridge_updatesDiagnosticsAcrossSpotBbo_bridgeRest_andBridgeWs150ms() = runBlocking {
         val client = buildOfflineClient(
             Interceptor { chain ->
                 val req = chain.request()
-                capturedUrls.add(req.url.toString())
-                req.header("auth-token")?.let { capturedAuthHeaders.add(it) }
                 val host = req.url.host
                 val path = req.url.encodedPath
                 when {
-                    host == "mt-client-api-v1.singapore.agiliumtrade.ai" && path.endsWith("/account-information") ->
-                        jsonResponse(
-                            req,
-                            200,
-                            """{"broker":"Exness","server":"Exness-MT5Real7","login":"123456","currency":"USD","balance":3500.0,"equity":3560.0,"margin":100.0,"freeMargin":3460.0,"leverage":200}"""
-                        )
                     host == "127.0.0.1" && path.endsWith("/api/health") ->
                         jsonResponse(req, 200, """{"mt5_exness_connected":true,"balance":8250.0}""")
                     else -> jsonResponse(req, 404, """{"message":"Not Found"}""")
@@ -597,17 +552,16 @@ class Mt5RealtimeAndMetaApiTest {
             }
         )
         try {
-            val (mt5, logger) = buildMt5Strategy(client)
+            val (mt5, _) = buildMt5Strategy(client)
 
-            // 1) Default Swissquote Spot BBO diagnostics (no bridge, no MetaApi)
-            mt5.configureLiveFeedBridge(bridgeUrl = "", exnessSuffix = "m", apiToken = "", accountId = "", region = "london")
+            // 1) Default Swissquote Spot BBO diagnostics (no bridge)
+            mt5.configureLiveFeedBridge(bridgeUrl = "", exnessSuffix = "m")
             val spotDiag = mt5.getDiagnostics(PlatformCredentials())
             assertFalse(spotDiag.bridgeConnected)
-            assertFalse(spotDiag.hasCloudApiConnected)
+            assertFalse(spotDiag.bridgeWsConnected)
             assertFalse(spotDiag.exnessLiveFeedActive)
             assertEquals(-10003, spotDiag.errorCode)
             assertTrue("Spot diagnostics must mention Swissquote Spot BBO", spotDiag.liveFeedSource.contains("Swissquote Spot BBO"))
-            assertEquals("london", spotDiag.cloudRegion)
 
             // Empty MT5 MAINNET verifyCredentials -> MT5_IPC_-10003 with autoFallbackToDemo = true
             val emptyMainVerify = mt5.verifyCredentials(AccountEnv.MAINNET, PlatformCredentials())
@@ -617,58 +571,40 @@ class Mt5RealtimeAndMetaApiTest {
             assertEquals("MT5_IPC_-10003", ipcErr!!.errorCode)
             assertTrue(ipcErr.autoFallbackToDemo)
 
-            // 2) MetaApi Cloud Direct mode
-            val cloudCreds = PlatformCredentials(
-                mt5ApiToken = secretToken,
-                mt5AccountId = accountId,
-                mt5Region = "singapore",
-                exnessSymbolSuffix = "m"
-            )
-            mt5.configureLiveFeedBridge(
-                bridgeUrl = "",
-                exnessSuffix = "m",
-                apiToken = secretToken,
-                accountId = accountId,
-                region = "singapore"
-            )
-            assertTrue(mt5.hasActiveDirectTransport())
-            val verifyCloudRes = mt5.verifyCredentials(AccountEnv.MAINNET, cloudCreds)
-            assertTrue("MetaApi verifyCredentials must succeed: $verifyCloudRes", verifyCloudRes.isSuccess)
-            assertEquals(3500.0, verifyCloudRes.getOrNull()!!.second!!, 1e-6)
-
-            val cloudDiag = mt5.getDiagnostics(cloudCreds)
-            assertTrue("MetaApi diagnostics must report hasCloudApiConnected = true", cloudDiag.hasCloudApiConnected)
-            assertFalse(cloudDiag.bridgeConnected)
-            assertTrue(cloudDiag.exnessLiveFeedActive)
-            assertEquals(0, cloudDiag.errorCode)
-            assertEquals("singapore", cloudDiag.cloudRegion)
-            assertTrue("Expected MetaApi feed label, got: ${cloudDiag.liveFeedSource}", cloudDiag.liveFeedSource.contains("MetaApi Cloud"))
-            assertEquals("METAAPI LIVE", mt5.resolveLiveFeedBadge("XAU/USD"))
-            assertTrue("MetaApi request must send auth-token header", capturedAuthHeaders.contains(secretToken))
-            assertTrue("MetaApi auth-token must NEVER appear in request URL", capturedUrls.none { it.contains(secretToken) })
-            assertTrue("MetaApi auth-token must NEVER appear in logger ring buffer", logger.logs.value.none { it.message.contains(secretToken) })
-
-            // 3) Switch to Exness PC/VPS Bridge mode (clears MetaApi cloud state)
+            // 2) Exness PC/VPS Bridge REST mode
             val bridgeUrl = "http://127.0.0.1:8787"
             val bridgeCreds = PlatformCredentials(mt5BridgeUrl = bridgeUrl, exnessSymbolSuffix = "m")
-            mt5.configureLiveFeedBridge(bridgeUrl = bridgeUrl, exnessSuffix = "m", apiToken = "", accountId = "", region = "london")
+            mt5.configureLiveFeedBridge(bridgeUrl = bridgeUrl, exnessSuffix = "m")
+            assertTrue(mt5.hasActiveDirectTransport())
             val verifyBridgeRes = mt5.verifyCredentials(AccountEnv.MAINNET, bridgeCreds)
             assertTrue("Bridge verifyCredentials must succeed: $verifyBridgeRes", verifyBridgeRes.isSuccess)
+            assertEquals(8250.0, verifyBridgeRes.getOrNull()!!.second!!, 1e-6)
 
             val bridgeDiag = mt5.getDiagnostics(bridgeCreds)
             assertTrue("Bridge diagnostics must report bridgeConnected = true", bridgeDiag.bridgeConnected)
-            assertFalse("Clearing MetaApi must set hasCloudApiConnected = false", bridgeDiag.hasCloudApiConnected)
+            assertFalse("Bridge WS not yet connected", bridgeDiag.bridgeWsConnected)
             assertTrue(bridgeDiag.exnessLiveFeedActive)
             assertEquals(0, bridgeDiag.errorCode)
             assertEquals(bridgeUrl, bridgeDiag.bridgeUrl)
             assertTrue("Expected Bridge feed label, got: ${bridgeDiag.liveFeedSource}", bridgeDiag.liveFeedSource.contains("Exness MT5 Bridge"))
             assertEquals("EXNESS LIVE", mt5.resolveLiveFeedBadge("XAU/USD"))
 
+            // 3) Activate MT5 Bridge 150ms WebSocket stream
+            mt5.setBridgeWsConnected(true)
+            mt5.updateLiveQuoteFromBridgeWs("XAU/USD", 2655.10, 2655.40, System.currentTimeMillis())
+            val wsDiag = mt5.getDiagnostics(bridgeCreds)
+            assertTrue("Bridge WS diagnostics must report bridgeWsConnected = true", wsDiag.bridgeWsConnected)
+            assertTrue("Expected 150ms WS feed label, got: ${wsDiag.liveFeedSource}", wsDiag.liveFeedSource.contains("150ms"))
+            assertEquals("EXNESS WS (150ms)", mt5.resolveLiveFeedBadge("XAU/USD"))
+            val wsPrice = mt5.fetchCurrentPrice("XAU/USD", MarketMode.FUTURES)
+            assertTrue(wsPrice.isSuccess)
+            assertEquals(2655.25, wsPrice.getOrNull()!!, 1e-6)
+
             // 4) Clear Bridge -> reverts cleanly back to Swissquote Spot BBO
-            mt5.configureLiveFeedBridge(bridgeUrl = "", exnessSuffix = "m", apiToken = "", accountId = "", region = "london")
+            mt5.configureLiveFeedBridge(bridgeUrl = "", exnessSuffix = "m")
             val revertedDiag = mt5.getDiagnostics(PlatformCredentials())
             assertFalse(revertedDiag.bridgeConnected)
-            assertFalse(revertedDiag.hasCloudApiConnected)
+            assertFalse(revertedDiag.bridgeWsConnected)
             assertEquals(-10003, revertedDiag.errorCode)
             assertTrue(revertedDiag.liveFeedSource.contains("Swissquote Spot BBO"))
         } finally {
@@ -677,11 +613,11 @@ class Mt5RealtimeAndMetaApiTest {
     }
 
     // =========================================================================
-    // 6. SETTINGS REPOSITORY — REJECT INCOMPLETE METAAPI CREDENTIALS
+    // 6. SETTINGS REPOSITORY — REJECT INCOMPLETE / INVALID EXNESS CREDENTIALS
     // =========================================================================
 
     @Test
-    fun defaultSettingsRepository_rejectsIncompleteMetaApiCredentials_withMetaApiIncompleteCreds() = runBlocking {
+    fun defaultSettingsRepository_rejectsIncompleteOrInvalidExnessCredentials_withoutSavingToVault() = runBlocking {
         val client = buildRejectAllClient()
         try {
             val dispatchers = UnconfinedDispatchers()
@@ -689,31 +625,30 @@ class Mt5RealtimeAndMetaApiTest {
             val analysisEngine = DefaultAnalysisEngine()
             val binance = BinanceExchangeStrategy(client, dispatchers, logger, analysisEngine)
             val mt5 = Mt5ExchangeStrategy(binance, client, dispatchers, logger, analysisEngine)
-            val registry = DefaultExchangeStrategyRegistry(listOf(binance, mt5))
+            val exness = ExnessExchangeStrategy(mt5, client, dispatchers, logger, analysisEngine)
+            val registry = DefaultExchangeStrategyRegistry(listOf(binance, exness, mt5))
             val vault = CredentialVault.inMemory(logger)
             val settingsRepo = DefaultSettingsRepository(vault, registry, dispatchers, logger)
+            val validHexSeed = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"
 
-            val tokenOnly = PlatformCredentials(mt5ApiToken = "valid-metaapi-token-only", mt5AccountId = "")
-            val accountIdOnly = PlatformCredentials(mt5ApiToken = "", mt5AccountId = "e2f4a6b8-1122-3344-5566-778899aabbcc")
+            val missingAccId = PlatformCredentials(apiKey = "exn_key_only", apiSecret = validHexSeed, exnessAccountId = "")
+            val missingSecret = PlatformCredentials(apiKey = "exn_key_only", apiSecret = "", exnessAccountId = "10293847")
+            val invalidSecret = PlatformCredentials(apiKey = "exn_key_only", apiSecret = "not-a-valid-ed25519-key!", exnessAccountId = "10293847")
 
             for (env in listOf(AccountEnv.MAINNET, AccountEnv.TESTNET)) {
-                val verifyTokenOnly = settingsRepo.verifyCredentials(TradingPlatform.MT5, env, tokenOnly)
-                assertTrue("Token-only verify must fail on $env", verifyTokenOnly.isFailure)
-                assertEquals("METAAPI_INCOMPLETE_CREDS", verifyTokenOnly.errorOrNull()?.errorCode)
+                val verifyMissingAcc = settingsRepo.verifyCredentials(TradingPlatform.EXNESS, env, missingAccId)
+                assertTrue("Missing accountId verify must fail on $env", verifyMissingAcc.isFailure)
+                assertEquals("EXNESS_MISSING_ACCOUNT_ID", verifyMissingAcc.errorOrNull()?.errorCode)
 
-                val verifyAccOnly = settingsRepo.verifyCredentials(TradingPlatform.MT5, env, accountIdOnly)
-                assertTrue("AccountId-only verify must fail on $env", verifyAccOnly.isFailure)
-                assertEquals("METAAPI_INCOMPLETE_CREDS", verifyAccOnly.errorOrNull()?.errorCode)
+                val verifyMissingSec = settingsRepo.verifyCredentials(TradingPlatform.EXNESS, env, missingSecret)
+                assertTrue("Missing secret verify must fail on $env", verifyMissingSec.isFailure)
+                assertEquals("EXNESS_MISSING_SECRET", verifyMissingSec.errorOrNull()?.errorCode)
 
-                val saveTokenOnly = settingsRepo.saveAndActivateCredentials(TradingPlatform.MT5, env, tokenOnly, activate = false)
-                assertTrue("Token-only save must fail on $env", saveTokenOnly.isFailure)
-                assertEquals("METAAPI_INCOMPLETE_CREDS", saveTokenOnly.errorOrNull()?.errorCode)
+                val saveInvalidSec = settingsRepo.saveAndActivateCredentials(TradingPlatform.EXNESS, env, invalidSecret, activate = false)
+                assertTrue("Invalid Ed25519 key save must fail on $env", saveInvalidSec.isFailure)
+                assertEquals("EXNESS_INVALID_PRIVATE_KEY", saveInvalidSec.errorOrNull()?.errorCode)
 
-                val saveAccOnly = settingsRepo.saveAndActivateCredentials(TradingPlatform.MT5, env, accountIdOnly, activate = false)
-                assertTrue("AccountId-only save must fail on $env", saveAccOnly.isFailure)
-                assertEquals("METAAPI_INCOMPLETE_CREDS", saveAccOnly.errorOrNull()?.errorCode)
-
-                assertFalse("Incomplete MetaApi creds must NEVER be saved to vault ($env)", vault.isConfigured(TradingPlatform.MT5, env))
+                assertFalse("Invalid Exness creds must NEVER be saved to vault ($env)", vault.isConfigured(TradingPlatform.EXNESS, env))
             }
         } finally {
             client.dispatcher.executorService.shutdownNow()

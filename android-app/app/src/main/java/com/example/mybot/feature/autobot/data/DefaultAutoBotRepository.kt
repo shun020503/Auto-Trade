@@ -248,11 +248,11 @@ class DefaultAutoBotRepository(
                     snap
                 }
 
-                val liveSpreadMap: Map<String, Double> = if (sess.platform.isMt5 && strategyRegistry != null) {
-                    val mt5 = strategyRegistry.get(TradingPlatform.MT5)
+                val liveSpreadMap: Map<String, Double> = if (sess.platform.isLotBased && strategyRegistry != null) {
+                    val strat = strategyRegistry.get(sess.platform)
                     HashMap<String, Double>(candidates.size).apply {
                         for (c in candidates) {
-                            val q = mt5.getExnessQuoteSnapshot(c.symbol)
+                            val q = strat.getExnessQuoteSnapshot(c.symbol)
                             if (q != null && q.isLiveExness && q.spread.isFinite() && q.spread > 0.0) {
                                 put(c.symbol, q.spread)
                                 put(c.symbol.uppercase(Locale.US), q.spread)

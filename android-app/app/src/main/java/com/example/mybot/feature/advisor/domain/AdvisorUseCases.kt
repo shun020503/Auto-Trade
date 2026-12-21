@@ -1,22 +1,13 @@
 package com.example.mybot.feature.advisor.domain
 
-import com.example.mybot.core.common.AppResult
 import com.example.mybot.core.contracts.AppNavCommand
 import com.example.mybot.core.contracts.AppNavigationBus
 import com.example.mybot.core.contracts.MarketRepository
 
 /**
- * Single-purpose domain use cases for the AI Quant Advisor feature.
+ * Single-purpose domain use case for the AI Quant Advisor feature.
  * Depends strictly on `core/contracts` — ZERO cross-feature imports.
  */
-
-class RefreshAdvisorAnalysisUseCase(
-    private val marketRepository: MarketRepository
-) {
-    suspend operator fun invoke(): AppResult<Unit> =
-        marketRepository.refreshNow(forceOhlcv = true)
-}
-
 class ApplyAdvisorPlanToTradeUseCase(
     private val marketRepository: MarketRepository,
     private val navigationBus: AppNavigationBus

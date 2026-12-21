@@ -8,7 +8,7 @@
 
 <p align="center">
   <strong>Native Android (Kotlin Clean Architecture) + 24/7 Python Cloud/VPS Server &amp; Exness MT5 Live Bridge</strong><br/>
-  Optimized for Binance (Futures, Spot, Earn, Funding) • MetaTrader 5 / Exness (Gold, Forex, Crypto, Indices) *(Bybit/OKX/Bitget archived in `app/src/archived_exchanges/`)*
+  Streamlined 3-Platform Core: Binance (Futures, Spot, Earn, Funding) • Exness Direct Trading API (Ed25519 REST + WS) • MetaTrader 5 PC/VPS Bridge (150ms WS) *(Bybit/OKX/Bitget archived in `app/src/archived_exchanges/`)*
 </p>
 
 ---
@@ -21,9 +21,14 @@ It integrates an **8-Layer Quantitative Confluence Engine + Audited Smart Money 
 
 ---
 
-## Key Features (v5.8.0)
+## Key Features (v5.9.0)
 
-### 0. MT5 Realtime Chart, MetaApi Cloud Direct, 15s Breakeven Prompt & 2-Exchange Optimization (NEW in v5.8.0)
+### 0. Parallel Direct Exness Trading API, 150ms MT5 Bridge WS & Unified Lightweight Charts (NEW in v5.9.0)
+- **Parallel Direct Exness Trading API (`TradingPlatform.EXNESS` — No PC Required):** Trade directly on Exness API accounts from Android using your **Exness API Key + Secret/Private Key + Account ID** via official **Exness Public Trader API** (pure-Kotlin RFC-8032 **Ed25519** signing + automatic server clock-offset sync + dynamic access-point discovery + real-time `exness-ws-protocol` ticks WebSocket 100–500ms + `point_digits` price precision), running completely in parallel with `MT5` and `BINANCE`.
+- **150ms MT5 PC/VPS Bridge WebSocket (`/ws/mt5/ticks` & `/api/mt5/candles`):** Upgraded `python-server/` with a zero-dependency RFC-6455 WebSocket tick pusher (`mt5.symbol_info_tick()` every 150ms + live symbol switching + `QUANT_SERVER_TOKEN` auth) paired with `Mt5BridgeWebSocketManager` on Android so candles and live wicks jump pip-by-pip in sync with MT5 Windows Market Watch.
+- **Unified Offline TradingView Lightweight Charts v4.2.1:** Removed the heavy public `s3.tradingview.com/tv.js` WebView (`TV_WEB`), redundant RAM-Saver pause toggle, and third-party MetaApi code — all 3 platforms now share one instant-open, zero-lag offline Lightweight Charts engine fed directly by WebSocket ticks, plus a deep 11-area dead-code cleanup (**301/301 Android tests PASS**, **12/12 Python tests PASS**, **0 Lint errors**).
+
+### 0.2. Anti-`100.00` Spike Guard, 15s Breakeven Prompt, Apply-Bot-Plan Fix & In-App Updates (v5.8.0)
 - **MT5 Realtime Charts & Institutional Spot BBO:** Streams live 1s Gold (`XAU/USD`), Silver (`XAG/USD`), and Forex Bid/Ask quotes via **Swissquote Institutional Spot BBO** (with automatic weekend `PAXG/USDT` fallback), real-time **Binance WebSocket** for MT5 Crypto (`BTC/USD`, `ETH/USD`, `SOL/USD`, `BNB/USD`), UTC+7-aligned candle rollover, and live `● LIVE` HUD tick updates across both embedded and fullscreen charts.
 - **Direct Exness MT5 Real Login via MetaApi Cloud REST:** Connect Android directly to `Exness-MT5Real7` (and other live MT5 brokers) via encrypted `MetaApi Token` + `Account ID` + `Region` without running a Windows PC, alongside the 0ms Windows/VPS Exness PC Bridge.
 - **Phantom `100.00` Spike Guard & 15-Second Breakeven Confirmation Popup:** Eliminates fake fallback pricing and cross-platform price leaks via `sessionGeneration` + single-tick anomaly clamping (`[0.33x, 3.0x]`), and presents a live **15-second countdown confirmation dialog** when Auto-BE triggers (**Move SL to BE Now** vs **Keep Original SL**, auto-executing after 15s if unanswered).
@@ -72,15 +77,15 @@ Auto-Trade/
 │       │   ├── core/                      # Contracts, DI, Keystore Vault, BotStateStore, Foreground Service, Cloud Client
 │       │   └── feature/                   # Isolated feature modules (analysis, exchange, autobot, trade, advisor, wallet, markets, settings, techdocs, logs)
 │       ├── archived_exchanges/            # Preserved Bybit/OKX/Bitget source excluded from APK compilation
-│       └── test/                          # 289 offline unit & integration tests (incl. CleanArchitectureBoundaryTest)
-├── python-server/                         # 24/7 Cloud/VPS Python Server & Exness MT5 Live Bridge
+│       └── test/                          # 301 offline unit & integration tests (incl. RFC-8032 Ed25519 & CleanArchitectureBoundaryTest)
+├── python-server/                         # 24/7 Cloud/VPS Python Server & Exness MT5 Live Bridge (REST + 150ms WS)
 │   ├── server_headless.py                 # 24/7 headless runner (SIGINT/SIGTERM safe)
 │   ├── Dockerfile & docker-compose.yml    # One-command container deployment
 │   ├── deploy/                            # systemd unit, Windows Cloudflare Tunnel script & full deploy guide
-│   ├── src/                               # Quantitative engine, Binance/CCXT/Exness MT5 adapters, HTTP API
-│   └── tests/                             # Automated Python HTTP & MT5 bridge unit tests
+│   ├── src/                               # Quantitative engine, Binance/CCXT/Exness MT5 adapters, HTTP + RFC-6455 WS API
+│   └── tests/                             # 12 automated Python HTTP & 150ms MT5 Bridge WS unit tests
 └── releases/
-    └── apk/                               # Archived verified APKs (v5.2, v5.3, v5.3.1, v5.5, v5.6, v5.7, v5.8)
+    └── apk/                               # Archived verified APKs (v5.2, v5.3, v5.3.1, v5.5, v5.6, v5.7, v5.8, v5.9)
 ```
 
 ---
@@ -88,9 +93,9 @@ Auto-Trade/
 ## Quick Start
 
 ### Option 1 — Install Prebuilt Android APK
-Download and install the latest verified APK from [`releases/apk/ApexQuant-v5.8-debug.apk`](releases/apk/ApexQuant-v5.8-debug.apk).
+Download and install the latest verified APK from [`releases/apk/ApexQuant-v5.9-debug.apk`](releases/apk/ApexQuant-v5.9-debug.apk).
 
-Older verified builds are archived in [`releases/apk/`](releases/apk/) and tagged in Git (`v5.2.0`, `v5.3.0`, `v5.3.1`, `v5.5.0`, `v5.6.0`, `v5.7.0`, `v5.8.0`) for instant rollback. See [`CHANGELOG.md`](CHANGELOG.md).
+Older verified builds are archived in [`releases/apk/`](releases/apk/) and tagged in Git (`v5.2.0`, `v5.3.0`, `v5.3.1`, `v5.5.0`, `v5.6.0`, `v5.7.0`, `v5.8.0`, `v5.9.0`) for instant rollback. See [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Option 2 — Build Android App from Source (Android Studio / Gradle)
 Requirements: **JDK 17+** (or Android Studio bundled JBR), **Android SDK API 36** (`minSdk = 24`).

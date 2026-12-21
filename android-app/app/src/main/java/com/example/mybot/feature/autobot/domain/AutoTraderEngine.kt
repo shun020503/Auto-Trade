@@ -252,7 +252,7 @@ class AutoTraderEngine(
             val excluded = ArrayList<TradeRecommendation>()
             for (rec in ranked) {
                 val normSym = normalizeSymbolForPlatform(rec.symbol, platform)
-                val isHardExcluded = !platform.isMt5 && (
+                val isHardExcluded = !platform.isLotBased && (
                     analysisEngine.isStablecoin(normSym) ||
                         analysisEngine.isNonCryptoStockOrIndex(normSym)
                     )
@@ -296,9 +296,9 @@ class AutoTraderEngine(
             val base = extractBaseAsset(normSym)
             val lastClosed = cooldownBySymbol[normSym] ?: cooldownBySymbol[rec.symbol.uppercase(Locale.US)] ?: 0L
             val effectiveCooldownMs = cooldownMsForTimeframe(rec.timeframe)
-            val enforceCryptoLiquidity = config.enforceLiquidityFilter && !platform.isMt5 && allowedSet.isEmpty()
+            val enforceCryptoLiquidity = config.enforceLiquidityFilter && !platform.isLotBased && allowedSet.isEmpty()
             val (resolvedTier, resolvedTierLabel) = analysisEngine.classifyTier(normSym, rec.volumeUsdt)
-            val isPriorityCrypto = platform.isMt5 || isPriorityCryptoBase(base)
+            val isPriorityCrypto = platform.isLotBased || isPriorityCryptoBase(base)
             val atrRatio = if (rec.atr.isFinite() && rec.atr > 0.0 && rec.currentPrice.isFinite() && rec.currentPrice > 0.0) {
                 rec.atr / rec.currentPrice
             } else {
@@ -328,9 +328,9 @@ class AutoTraderEngine(
                     discipline.pauseReasonVi
                 allowedSet.isNotEmpty() && normSym !in allowedSet ->
                     "Ngoài danh sách cặp cho phép"
-                !platform.isMt5 && analysisEngine.isStablecoin(normSym) ->
+                !platform.isLotBased && analysisEngine.isStablecoin(normSym) ->
                     "Bỏ qua cặp Stablecoin ($normSym)"
-                !platform.isMt5 && allowedSet.isEmpty() && analysisEngine.isNonCryptoStockOrIndex(normSym) ->
+                !platform.isLotBased && allowedSet.isEmpty() && analysisEngine.isNonCryptoStockOrIndex(normSym) ->
                     "Binance thuần Crypto: bỏ qua mã cổ phiếu/chỉ số ($normSym)"
                 normSym in openSymbols ->
                     "Đang có lệnh mở trên $normSym (Chặn DCA âm / trùng cặp)"

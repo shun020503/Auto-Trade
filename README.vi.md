@@ -8,7 +8,7 @@
 
 <p align="center">
   <strong>Ứng dụng Android Native (Kotlin Clean Architecture) + Máy chủ Python Cloud/VPS 24/7 &amp; Exness MT5 Live Bridge</strong><br/>
-  Tối ưu chuyên sâu Binance (Futures, Spot, Earn, Funding) • MetaTrader 5 / Exness (Vàng, Forex, Crypto, Chỉ số) *(Mã nguồn Bybit/OKX/Bitget lưu trữ tại `app/src/archived_exchanges/`)*
+  Tinh gọn 3 nền tảng chủ lực: Binance (Futures, Spot, Earn, Funding) • Exness Direct API (Ed25519 REST + WS) • MetaTrader 5 PC/VPS Bridge (150ms WS) *(Mã nguồn Bybit/OKX/Bitget lưu trữ tại `app/src/archived_exchanges/`)*
 </p>
 
 ---
@@ -21,9 +21,14 @@ Hệ thống tích hợp **Bộ chấm điểm hợp lưu 8 Lớp + Smart Money 
 
 ---
 
-## Tính Năng Nổi Bật (v5.8.0)
+## Tính Năng Nổi Bật (v5.9.0)
 
-### 0. Biểu Đồ MT5 Real-Time, MetaApi Cloud Exness Real, Popup Kéo SL Hòa 15s & Tối Ưu 2 Sàn (Mới v5.8.0)
+### 0. Đăng Nhập Trực Tiếp Exness Trading API (Song Song MT5), WebSocket Bridge 150ms & Thống Nhất Lightweight Charts (Mới v5.9.0)
+- **Nền Tảng Exness API Trực Tiếp (`TradingPlatform.EXNESS` — Hướng B, Không Cần PC):** Đăng nhập và giao dịch thẳng bằng **API Key + Secret/Private Key + Account ID** từ *Quản lý API* trên Exness Personal Area thông qua **Exness Public Trader API** (bộ ký thuần Kotlin RFC-8032 **Ed25519**, tự đồng bộ lệch đồng hồ máy chủ, tự phát hiện Access Point, WebSocket `exness-ws-protocol` 100–500ms, chuẩn hóa giá `point_digits`), chạy song song hoàn toàn với `MT5` và `BINANCE`.
+- **WebSocket 150ms Trên MT5 PC/VPS Bridge (`/ws/mt5/ticks` & `/api/mt5/candles` — Hướng A):** Nâng cấp `python-server/` thêm luồng WebSocket chuẩn RFC-6455 (không cần cài thêm thư viện ngoài) gọi `mt5.symbol_info_tick()` mỗi 150ms kết hợp REST `mt5.copy_rates_from_pos()`, đẩy tick trực tiếp qua `Mt5BridgeWebSocketManager` giúp giá và râu nến trên điện thoại nhảy từng pip khớp bảng Market Watch MT5 Windows.
+- **Thay Thế Hoàn Toàn TradingView WebView Công Khai Bằng Lightweight Charts v4.2.1 & Dọn Sạch Code Thừa:** Xóa bỏ hoàn toàn widget `s3.tradingview.com/tv.js` nặng RAM, công tắc RAM Saver vô dụng và phần MetaApi bên thứ 3 thừa; thống nhất 1 động cơ biểu đồ nhẹ mở tức thì cho cả 3 sàn và dọn sạch 11 nhóm hàm/ID thừa (**301/301 Android test PASS**, **12/12 Python test PASS**, **0 lỗi Lint**).
+
+### 0.2. Chống Độn Giá `100.00`, Popup Kéo SL Hòa 15s, Sửa Nút Nạp Chuẩn Bot & Mục Cập Nhật (v5.8.0)
 - **Biểu Đồ MT5 Chạy Real-Time Liên Tục (Swissquote Spot BBO + Binance WS Proxy + Exness/MetaApi):** Báo giá Spot BBO chuẩn tổ chức cập nhật từng giây cho Vàng (`XAU/USD`), Bạc (`XAG/USD`) và Forex (tự chuyển mượt sang `PAXG/USDT` cuối tuần), stream Binance WebSocket tức thời cho Crypto trên MT5 (`BTC/USD`, `ETH/USD`, `SOL/USD`, `BNB/USD`), căn chỉnh mở/đóng nến chuẩn giờ VN `UTC+7` và đèn báo `● LIVE` đồng bộ cả chart nhúng lẫn toàn màn hình.
 - **Đăng Nhập Exness MT5 Real Qua MetaApi Cloud Direct:** Kết nối trực tiếp từ Android tới máy chủ thật `Exness-MT5Real7` bằng `MetaApi Token` + `Account ID` + `Region` (mã hóa Android Keystore, không cần mở PC Windows), chạy song song với tùy chọn Exness PC/VPS Bridge 0ms.
 - **Chặn Độn Giá Ảo `100.00` & Hộp Thoại Đếm Ngược 15 Giây Kéo SL Về Hòa:** Xóa bỏ hoàn toàn giá fallback `100.00`, cô lập tuyệt đối phiên giữa Binance và MT5 kèm lá chắn chống nhảy giá đơn tick (`[0.33x, 3.0x]`), và bật hộp thoại đếm ngược **15 giây** khi kích hoạt Auto-BE (**Kéo SL Về Hòa Ngay** hoặc **Giữ SL Cũ**, hết 15 giây không chọn sẽ tự động kéo về hòa và đồng bộ sàn).
@@ -71,15 +76,15 @@ Auto-Trade/
 │       │   ├── core/                      # Contracts, DI, Keystore Vault, BotStateStore, Foreground Service, Cloud Client
 │       │   └── feature/                   # Các tính năng cô lập hoàn toàn (analysis, exchange, autobot, trade, advisor, wallet, markets, settings, techdocs, logs)
 │       ├── archived_exchanges/            # Mã nguồn Bybit/OKX/Bitget được bảo toàn ngoài tiến trình biên dịch APK
-│       └── test/                          # 289 bài unit & integration test offline (gồm CleanArchitectureBoundaryTest)
-├── python-server/                         # Máy chủ Python 24/7 Cloud/VPS & Exness MT5 Live Bridge
+│       └── test/                          # 301 bài unit & integration test offline (gồm RFC-8032 Ed25519 & CleanArchitectureBoundaryTest)
+├── python-server/                         # Máy chủ Python 24/7 Cloud/VPS & Exness MT5 Live Bridge (REST + 150ms WS)
 │   ├── server_headless.py                 # Entrypoint chạy nền 24/7 không mở trình duyệt
 │   ├── Dockerfile & docker-compose.yml    # Đóng gói chạy Docker 1 lệnh
 │   ├── deploy/                            # systemd service, script Windows Cloudflare Tunnel & hướng dẫn chi tiết
-│   ├── src/                               # Lõi phân tích định lượng, adapter Binance/CCXT/Exness MT5, HTTP API
-│   └── tests/                             # Bộ unittest kiểm chứng HTTP API & Exness MT5 Bridge
+│   ├── src/                               # Lõi phân tích định lượng, adapter Binance/CCXT/Exness MT5, HTTP + RFC-6455 WS API
+│   └── tests/                             # 12 bài unittest kiểm chứng HTTP API & WebSocket 150ms Exness MT5 Bridge
 └── releases/
-    └── apk/                               # Kho lưu trữ APK đã xác thực các phiên bản (v5.2, v5.3, v5.3.1, v5.5, v5.6, v5.7, v5.8)
+    └── apk/                               # Kho lưu trữ APK đã xác thực các phiên bản (v5.2, v5.3, v5.3.1, v5.5, v5.6, v5.7, v5.8, v5.9)
 ```
 
 ---
@@ -87,9 +92,9 @@ Auto-Trade/
 ## Hướng Dẫn Cài Đặt & Sử Dụng
 
 ### Cách 1 — Cài Trực Tiếp File APK Android
-Tải và cài đặt bản mới nhất tại [`releases/apk/ApexQuant-v5.8-debug.apk`](releases/apk/ApexQuant-v5.8-debug.apk).
+Tải và cài đặt bản mới nhất tại [`releases/apk/ApexQuant-v5.9-debug.apk`](releases/apk/ApexQuant-v5.9-debug.apk).
 
-Các bản APK cũ đã kiểm chứng được lưu đầy đủ trong [`releases/apk/`](releases/apk/) kèm Git tag (`v5.2.0`, `v5.3.0`, `v5.3.1`, `v5.5.0`, `v5.6.0`, `v5.7.0`, `v5.8.0`) để quay lui bất cứ khi nào cần (xem [`CHANGELOG.md`](CHANGELOG.md)).
+Các bản APK cũ đã kiểm chứng được lưu đầy đủ trong [`releases/apk/`](releases/apk/) kèm Git tag (`v5.2.0`, `v5.3.0`, `v5.3.1`, `v5.5.0`, `v5.6.0`, `v5.7.0`, `v5.8.0`, `v5.9.0`) để quay lui bất cứ khi nào cần (xem [`CHANGELOG.md`](CHANGELOG.md)).
 
 ### Cách 2 — Tự Build App Android Từ Mã Nguồn
 Yêu cầu: **JDK 17+** (hoặc JBR đi kèm Android Studio), **Android SDK API 36** (`minSdk = 24`).

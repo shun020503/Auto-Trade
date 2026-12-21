@@ -4,7 +4,6 @@ import com.example.mybot.core.contracts.AccountEnv
 import com.example.mybot.core.contracts.AccountSummary
 import com.example.mybot.core.contracts.BackgroundSessionSummary
 import com.example.mybot.core.contracts.Candle
-import com.example.mybot.core.contracts.ChartRenderMode
 import com.example.mybot.core.contracts.ExnessQuoteSnapshot
 import com.example.mybot.core.contracts.MarketLimits
 import com.example.mybot.core.contracts.MarketMode
@@ -34,9 +33,6 @@ data class TradeUiState(
     val account: AccountSummary = AccountSummary(),
     val selectedTpTier: Int = 2,
     val marketLimits: MarketLimits = MarketLimits(),
-    val tradingViewAllowed: Boolean = true,
-    val tradingViewSymbol: String = "BINANCE:BTCUSDT.P",
-    val chartMode: ChartRenderMode = ChartRenderMode.BOT_STRUCTURE,
     val exnessQuote: ExnessQuoteSnapshot? = null,
     val isExnessLiveFeed: Boolean = false,
     val allocatedCapitalUsd: Double = 0.0,
@@ -52,9 +48,6 @@ sealed interface TradeUiEvent {
     data class SelectMarketMode(val mode: MarketMode) : TradeUiEvent
     data class SelectLeverage(val leverage: Int) : TradeUiEvent
     data object RefreshChart : TradeUiEvent
-    data object EnableTradingViewChart : TradeUiEvent
-    data object ToggleChartMode : TradeUiEvent
-    data class SetChartMode(val mode: ChartRenderMode) : TradeUiEvent
     data class SelectTpTier(val tier: Int) : TradeUiEvent
     data class ApplyBotPlanNow(val tpTier: Int = 2) : TradeUiEvent
     data class PlaceOrder(
@@ -73,7 +66,7 @@ sealed interface TradeUiEvent {
     data class SwitchBackgroundSession(val platform: TradingPlatform, val env: AccountEnv) : TradeUiEvent
     data object OpenAdvisorDetail : TradeUiEvent
     data object OpenWalletFull : TradeUiEvent
-    data object OpenMt5Settings : TradeUiEvent
+    data class OpenPlatformSettings(val platform: TradingPlatform) : TradeUiEvent
 }
 
 sealed interface TradeUiEffect {

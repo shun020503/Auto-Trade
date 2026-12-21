@@ -2,7 +2,6 @@ package com.example.mybot.feature
 
 import com.example.mybot.core.common.AppResult
 import com.example.mybot.core.common.DispatcherProvider
-import com.example.mybot.core.config.FeatureFlags
 import com.example.mybot.core.contracts.AccountEnv
 import com.example.mybot.core.contracts.AccountScopeKey
 import com.example.mybot.core.contracts.AppNavCommand
@@ -350,27 +349,27 @@ class MultiSessionAndApiIsolationTest {
         val hashA2 = AccountScopeKey.resolveAccountId(TradingPlatform.BINANCE, AccountEnv.MAINNET, credsA2)
         val hashB = AccountScopeKey.resolveAccountId(TradingPlatform.BINANCE, AccountEnv.MAINNET, credsB)
         val hashATestnet = AccountScopeKey.resolveAccountId(TradingPlatform.BINANCE, AccountEnv.TESTNET, credsA1)
-        val hashMt5CloudA = AccountScopeKey.resolveAccountId(
-            TradingPlatform.MT5,
+        val hashExnessA = AccountScopeKey.resolveAccountId(
+            TradingPlatform.EXNESS,
             AccountEnv.MAINNET,
-            PlatformCredentials(mt5AccountId = "meta-acc-111", mt5ApiToken = "META_SECRET_TOKEN_111")
+            PlatformCredentials(apiKey = "EXN_SECRET_KEY_111", exnessAccountId = "100200301")
         )
-        val hashMt5CloudB = AccountScopeKey.resolveAccountId(
-            TradingPlatform.MT5,
+        val hashExnessB = AccountScopeKey.resolveAccountId(
+            TradingPlatform.EXNESS,
             AccountEnv.MAINNET,
-            PlatformCredentials(mt5AccountId = "meta-acc-222", mt5ApiToken = "META_SECRET_TOKEN_222")
+            PlatformCredentials(apiKey = "EXN_SECRET_KEY_222", exnessAccountId = "100200302")
         )
         val hashBlank = AccountScopeKey.resolveAccountId(TradingPlatform.BINANCE, AccountEnv.MAINNET, blankCreds)
 
         val hashRegex = Regex("^acc_[0-9a-f]{12}$")
         assertTrue("Expected acc_<12hex>, got $hashA1", hashRegex.matches(hashA1))
-        assertTrue("Expected acc_<12hex> for MT5 Cloud A, got $hashMt5CloudA", hashRegex.matches(hashMt5CloudA))
+        assertTrue("Expected acc_<12hex> for Exness A, got $hashExnessA", hashRegex.matches(hashExnessA))
         assertEquals("Identical API key (trimmed) must always resolve identical hash", hashA1, hashA2)
         assertNotEquals("Distinct API keys must yield distinct hashes", hashA1, hashB)
         assertNotEquals("Same API key on TESTNET vs MAINNET must yield distinct hashes", hashA1, hashATestnet)
-        assertNotEquals("Distinct MT5 MetaApi accounts must yield distinct hashes", hashMt5CloudA, hashMt5CloudB)
-        assertNotEquals("BINANCE vs MT5 Cloud hashes must be distinct", hashA1, hashMt5CloudA)
-        assertFalse("MT5 accountId must never leak raw token", hashMt5CloudA.contains("META_SECRET_TOKEN"))
+        assertNotEquals("Distinct Exness Direct API accounts must yield distinct hashes", hashExnessA, hashExnessB)
+        assertNotEquals("BINANCE vs EXNESS hashes must be distinct", hashA1, hashExnessA)
+        assertFalse("Exness accountId hash must never leak raw API key", hashExnessA.contains("EXN_SECRET_KEY"))
         assertEquals("Blank API key must resolve to default_demo", AccountScopeKey.DEFAULT_ACCOUNT_ID, hashBlank)
 
         // MT5 Demo vs Live vs different logins/bridges
@@ -1981,7 +1980,6 @@ class MultiSessionAndApiIsolationTest {
                 marketRepository = container.marketRepository,
                 portfolioRepository = container.portfolioRepository,
                 autoBotRepository = container.autoBotRepository,
-                featureFlags = FeatureFlags(),
                 navigationBus = container.navigationBus,
                 selectTradingSettingsUseCase = container.selectTradingSettingsUseCase,
                 placeManualOrderUseCase = container.placeManualOrderUseCase,

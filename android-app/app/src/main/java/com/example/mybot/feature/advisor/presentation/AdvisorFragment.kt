@@ -40,9 +40,7 @@ class AdvisorFragment : Fragment() {
             AdvisorViewModel(
                 marketRepository = c.marketRepository,
                 portfolioRepository = c.portfolioRepository,
-                refreshAdvisorAnalysisUseCase = c.refreshAdvisorAnalysisUseCase,
-                applyAdvisorPlanToTradeUseCase = c.applyAdvisorPlanToTradeUseCase,
-                logger = c.logger
+                applyAdvisorPlanToTradeUseCase = c.applyAdvisorPlanToTradeUseCase
             )
         }
     }
@@ -74,18 +72,7 @@ class AdvisorFragment : Fragment() {
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch {
-                    viewModel.uiState.collect { render(it) }
-                }
-                launch {
-                    viewModel.effects.collect { effect ->
-                        when (effect) {
-                            is AdvisorUiEffect.ShowMessage -> {
-                                UiExtensions.showQuantSnackbar(binding.root, effect.message, effect.isError)
-                            }
-                        }
-                    }
-                }
+                viewModel.uiState.collect { render(it) }
             }
         }
     }

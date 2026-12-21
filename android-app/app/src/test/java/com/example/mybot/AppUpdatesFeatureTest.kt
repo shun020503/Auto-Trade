@@ -86,16 +86,16 @@ class AppUpdatesFeatureTest {
     // =========================================================================
 
     @Test
-    fun releaseNotesProvider_latestIsV580_singleLatestFlag_andStrictDescendingSemver() {
+    fun releaseNotesProvider_latestIsV590_singleLatestFlag_andStrictDescendingSemver() {
         val releases = AppReleaseNotesProvider.allReleases()
         assertEquals(AppReleaseNotesProvider.releases, releases)
-        assertTrue("Expected at least 4 release history entries", releases.size >= 4)
+        assertTrue("Expected at least 5 release history entries", releases.size >= 5)
 
         // Latest release invariants
-        assertEquals("v5.8.0", AppReleaseNotesProvider.latestVersion())
+        assertEquals("v5.9.0", AppReleaseNotesProvider.latestVersion())
         val latestMarked = releases.filter { it.isLatest }
         assertEquals("Exactly ONE release must have isLatest == true", 1, latestMarked.size)
-        assertEquals("v5.8.0", latestMarked.single().version)
+        assertEquals("v5.9.0", latestMarked.single().version)
         assertEquals("Latest release must appear first in releases list", latestMarked.single(), releases.first())
 
         // Unique versions in strictly descending semver order + non-blank Vietnamese content
@@ -119,9 +119,50 @@ class AppUpdatesFeatureTest {
     }
 
     @Test
+    fun releaseNotesProvider_v590DocumentsAllFourArchitectureEvolutionItemsInVietnamese() {
+        val v590 = AppReleaseNotesProvider.allReleases().first { it.version == "v5.9.0" }
+        assertTrue("v5.9.0 must be marked isLatest = true", v590.isLatest)
+        assertEquals("v5.9.0 must document all 4 v5.9.0 architecture evolution items", 4, v590.items.size)
+
+        val titles = v590.items.map { it.titleVi.trim() }
+        assertEquals("All 4 v5.9.0 titles must be unique", 4, titles.toSet().size)
+
+        val combinedItems = v590.items.map { "${it.titleVi} ${it.detailVi}" }
+        val expectedTopics: List<Pair<String, (String) -> Boolean>> = listOf(
+            "Exness Direct Trading API (Ed25519 + exness-ws-protocol parallel with MT5)" to { text ->
+                text.contains("Exness Public Trader API", ignoreCase = true) &&
+                    text.contains("Ed25519", ignoreCase = true)
+            },
+            "MT5 PC/VPS Bridge 150ms WebSocket (/ws/mt5/ticks)" to { text ->
+                text.contains("150ms", ignoreCase = true) &&
+                    text.contains("/ws/mt5/ticks", ignoreCase = true)
+            },
+            "Unified offline Lightweight Charts replacing TradingView WebView & RAM Saver" to { text ->
+                text.contains("Lightweight Charts", ignoreCase = true) &&
+                    text.contains("TradingView WebView", ignoreCase = true)
+            },
+            "Dead-code & third-party MetaApi cleanup" to { text ->
+                text.contains("MetaApi", ignoreCase = true) &&
+                    text.contains("SOLID", ignoreCase = true)
+            }
+        )
+
+        val matchedIndices = mutableSetOf<Int>()
+        for ((topicName, matcher) in expectedTopics) {
+            val matchingIdx = combinedItems.indexOfFirst(matcher)
+            assertTrue("Missing documented v5.9.0 item for: $topicName", matchingIdx >= 0)
+            assertTrue(
+                "Topic '$topicName' unexpectedly matched an already-claimed item index $matchingIdx",
+                matchedIndices.add(matchingIdx)
+            )
+        }
+        assertEquals("Every one of the 4 v5.9.0 items must map 1-to-1 to a required topic", 4, matchedIndices.size)
+    }
+
+    @Test
     fun releaseNotesProvider_v580DocumentsAllSevenUserRequestedImprovementsInVietnamese() {
         val v580 = AppReleaseNotesProvider.allReleases().first { it.version == "v5.8.0" }
-        assertTrue(v580.isLatest)
+        assertFalse("v5.8.0 is now superseded by v5.9.0 so isLatest must be false", v580.isLatest)
         assertEquals("v5.8.0 must document all 7 user-requested improvements/fixes", 7, v580.items.size)
 
         val titles = v580.items.map { it.titleVi.trim() }

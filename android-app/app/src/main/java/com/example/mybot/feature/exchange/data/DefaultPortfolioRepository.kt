@@ -182,12 +182,16 @@ class DefaultPortfolioRepository(
                         val strategy = strategyRegistry.get(s.platform)
                         val creds = settingsRepository.loadCredentials(s.platform, s.env)
                         if (assets.isNotEmpty() && strategy.isLiveAccountConnected(creds)) {
-                            val modeBal = resolveTradingBalanceForMode(
-                                assets = assets,
-                                marketMode = s.marketMode,
-                                quoteCurrency = s.platform.quoteCurrency,
-                                fallbackBalance = slot.lastFetchedTradingBalance
-                            )
+                            val modeBal = if (s.platform.isLotBased) {
+                                slot.lastFetchedTradingBalance
+                            } else {
+                                resolveTradingBalanceForMode(
+                                    assets = assets,
+                                    marketMode = s.marketMode,
+                                    quoteCurrency = s.platform.quoteCurrency,
+                                    fallbackBalance = slot.lastFetchedTradingBalance
+                                )
+                            }
                             if (modeBal.isFinite() && modeBal >= 0.0) {
                                 slot.engine.setWalletBalance(modeBal)
                                 publishActiveAndBackgroundState(marketRepository.getLatestPriceMap())
@@ -536,8 +540,8 @@ class DefaultPortfolioRepository(
             logger.e(FEATURE, "ORDER", execRes.error.userMessage, context = mapOf("symbol" to normSym, "side" to side.id))
             val autoFallback = (execRes.error as? AppError.BotExecutionError)?.autoFallbackToDemo == true ||
                 (execRes.error as? AppError.AuthError)?.autoFallbackToDemo == true
-            if (autoFallback && targetScope.platform.isMt5 && !targetScope.env.isTestnet) {
-                marketRepository.switchPlatform(TradingPlatform.MT5, AccountEnv.TESTNET)
+            if (autoFallback && targetScope.platform.isLotBased && !targetScope.env.isTestnet) {
+                marketRepository.switchPlatform(targetScope.platform, AccountEnv.TESTNET)
             }
             return@withContext execRes
         }
@@ -641,8 +645,8 @@ class DefaultPortfolioRepository(
             if (opened.takeProfit > 0.0) {
                 syncExchangeTakeProfitAsync(mutationSlot, opened, triggerTag = "OPEN")
             }
-            if (targetScope.platform.isMt5 && (opened.stopLoss > 0.0 || opened.takeProfit > 0.0)) {
-                syncMt5BridgeSlTpAsync(mutationSlot, opened, triggerTag = "OPEN")
+            if (targetScope.platform.isLotBased && (opened.stopLoss > 0.0 || opened.takeProfit > 0.0)) {
+                syncLotPlatformSlTpAsync(mutationSlot, opened, triggerTag = "OPEN")
             }
         }
         AppResult.Success(opened)
@@ -1041,8 +1045,8 @@ class DefaultPortfolioRepository(
                     )
                 }
                 syncExchangeStopLossAsync(slot, updated, previousStopLoss = previousSl, triggerTag = triggerTag)
-                if (slot.scope.platform.isMt5) {
-                    syncMt5BridgeSlTpAsync(slot, updated, triggerTag = triggerTag)
+                if (slot.scope.platform.isLotBased) {
+                    syncLotPlatformSlTpAsync(slot, updated, triggerTag = triggerTag)
                 }
             }
         } else if (res is AppResult.Failure) {
@@ -1140,8 +1144,8 @@ class DefaultPortfolioRepository(
                 if (tpChangedOrUnsynced) {
                     syncExchangeTakeProfitAsync(slot, updated, triggerTag = "EDIT_TP")
                 }
-                if (slot.scope.platform.isMt5) {
-                    syncMt5BridgeSlTpAsync(slot, updated, triggerTag = "EDIT_SLTP")
+                if (slot.scope.platform.isLotBased) {
+                    syncLotPlatformSlTpAsync(slot, updated, triggerTag = "EDIT_SLTP")
                 }
             }
         } else if (res is AppResult.Failure) {
@@ -1193,12 +1197,16 @@ class DefaultPortfolioRepository(
                             } else {
                                 resolved.lastMarketMode
                             }
-                            val modeBal = resolveTradingBalanceForMode(
-                                assets = assets,
-                                marketMode = effectiveMode,
-                                quoteCurrency = targetScope.platform.quoteCurrency,
-                                fallbackBalance = fetchedBal
-                            )
+                            val modeBal = if (targetScope.platform.isLotBased) {
+                                fetchedBal
+                            } else {
+                                resolveTradingBalanceForMode(
+                                    assets = assets,
+                                    marketMode = effectiveMode,
+                                    quoteCurrency = targetScope.platform.quoteCurrency,
+                                    fallbackBalance = fetchedBal
+                                )
+                            }
                             if (modeBal.isFinite() && modeBal >= 0.0) {
                                 resolved.engine.setWalletBalance(modeBal)
                                 syncedStateChanged = true
@@ -1336,11 +1344,11 @@ class DefaultPortfolioRepository(
         val active = resolveForegroundSlot(sess.platform, sess.env)
         val messages = evaluateSlotPriceEvents(active, pricesBySymbol, isBackground = false).toMutableList()
 
-        // Zero-extra-network piggybacking: feed live Binance WS ticks to sibling Binance background session
-        if (active.scope.platform == TradingPlatform.BINANCE && pricesBySymbol.isNotEmpty()) {
+        // Zero-extra-network piggybacking: feed live WS ticks to sibling background sessions on the same platform
+        if (pricesBySymbol.isNotEmpty()) {
             val siblingSlots = slotsByScope.values.filter { slot ->
                 slot.scope != active.scope &&
-                    slot.scope.platform == TradingPlatform.BINANCE &&
+                    slot.scope.platform == active.scope.platform &&
                     slot.engine.snapshotPositions().isNotEmpty() &&
                     isScopeCurrentlyBoundToCredentials(slot.scope)
             }
@@ -1559,8 +1567,8 @@ class DefaultPortfolioRepository(
                                 previousStopLoss = ev.oldStopLoss,
                                 triggerTag = "AUTO_BE"
                             )
-                            if (slot.scope.platform.isMt5) {
-                                syncMt5BridgeSlTpAsync(slot, ev.position, triggerTag = "AUTO_BE")
+                            if (slot.scope.platform.isLotBased) {
+                                syncLotPlatformSlTpAsync(slot, ev.position, triggerTag = "AUTO_BE")
                             }
                         }
                     }
@@ -1599,8 +1607,8 @@ class DefaultPortfolioRepository(
                             previousStopLoss = ev.oldStopLoss,
                             triggerTag = if (ev.isRiskReductionOnly) "PRE_BE_TRAIL" else "TRAIL_SL"
                         )
-                        if (slot.scope.platform.isMt5) {
-                            syncMt5BridgeSlTpAsync(
+                        if (slot.scope.platform.isLotBased) {
+                            syncLotPlatformSlTpAsync(
                                 slot = slot,
                                 positionSnapshot = ev.position,
                                 triggerTag = if (ev.isRiskReductionOnly) "PRE_BE_TRAIL" else "TRAIL_SL"
@@ -1770,8 +1778,8 @@ class DefaultPortfolioRepository(
                     previousStopLoss = ev.oldStopLoss,
                     triggerTag = if (ev.isRiskReductionOnly) "PRE_BE_TRAIL" else "TRAIL_SL"
                 )
-                if (slot.scope.platform.isMt5) {
-                    syncMt5BridgeSlTpAsync(
+                if (slot.scope.platform.isLotBased) {
+                    syncLotPlatformSlTpAsync(
                         slot = slot,
                         positionSnapshot = ev.position,
                         triggerTag = if (ev.isRiskReductionOnly) "PRE_BE_TRAIL" else "TRAIL_SL"
@@ -2195,13 +2203,13 @@ class DefaultPortfolioRepository(
         }
     }
 
-    private fun syncMt5BridgeSlTpAsync(
+    private fun syncLotPlatformSlTpAsync(
         slot: SessionSlot,
         positionSnapshot: PositionItem,
         triggerTag: String
     ) {
         val slotScope = slot.scope
-        if (!slotScope.platform.isMt5 || slot.detached) return
+        if (!slotScope.platform.isLotBased || slot.detached) return
         if (positionSnapshot.entryOrderId.startsWith("PAPER_FALLBACK") || positionSnapshot.entryOrderId.startsWith("Paper ")) {
             return
         }
@@ -2211,7 +2219,8 @@ class DefaultPortfolioRepository(
             val creds = settingsRepository.loadCredentials(slotScope.platform, slotScope.env)
             if (AccountScopeKey.from(slotScope.platform, slotScope.env, creds) != slotScope) return@launch
             if (!isExchangeBackedPosition(positionSnapshot, slotScope, strategy, creds)) return@launch
-            if (creds.mt5BridgeUrl.isBlank()) return@launch
+            if (slotScope.platform.isMt5 && creds.mt5BridgeUrl.isBlank()) return@launch
+            if (slotScope.platform.isExness && !strategy.isLiveAccountConnected(creds)) return@launch
             val res = strategy.syncPositionSlTpOnBridge(
                 env = slotScope.env,
                 creds = creds,
@@ -2220,17 +2229,19 @@ class DefaultPortfolioRepository(
                 stopLoss = positionSnapshot.stopLoss,
                 takeProfit = positionSnapshot.takeProfit
             )
+            val targetName = if (slotScope.platform.isExness) "Exness API" else "MT5 Bridge"
+            val tag = if (slotScope.platform.isExness) "EXNESS_SLTP" else "MT5_SLTP"
             if (res is AppResult.Failure) {
                 logger.w(
                     FEATURE,
-                    "MT5_SLTP",
-                    "Đồng bộ SL/TP lên MT5 Bridge thất bại (${positionSnapshot.symbol}) [$triggerTag]: ${res.error.userMessage}"
+                    tag,
+                    "Đồng bộ SL/TP lên $targetName thất bại (${positionSnapshot.symbol}) [$triggerTag]: ${res.error.userMessage}"
                 )
             } else {
                 logger.i(
                     FEATURE,
-                    "MT5_SLTP",
-                    "Đã đồng bộ SL/TP lên MT5 Bridge (${positionSnapshot.symbol}) [$triggerTag]"
+                    tag,
+                    "Đã đồng bộ SL/TP lên $targetName (${positionSnapshot.symbol}) [$triggerTag]"
                 )
             }
         }

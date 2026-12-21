@@ -29,7 +29,6 @@ import com.example.mybot.R
 import com.example.mybot.core.common.PriceFormatter
 import com.example.mybot.core.contracts.AccountEnv
 import com.example.mybot.core.contracts.BackgroundSessionSummary
-import com.example.mybot.core.contracts.ChartRenderMode
 import com.example.mybot.core.contracts.PositionItem
 import com.example.mybot.core.contracts.StopLossHistoryEntry
 import com.example.mybot.core.contracts.TradeSide
@@ -48,7 +47,6 @@ import kotlin.math.abs
  */
 object UiExtensions {
 
-    private val SAFE_TV_PARAM_REGEX = Regex("""[^A-Za-z0-9:._\-/]""")
     private val THOUSANDS_COMMA_REGEX = Regex("""^[+-]?\d{1,3}(,\d{3})+$""")
 
     /**
@@ -84,8 +82,8 @@ object UiExtensions {
      */
     fun platformPillLabel(platform: TradingPlatform, env: AccountEnv): String {
         val envShort = when {
-            platform.isMt5 && env.isTestnet -> "DEMO"
-            platform.isMt5 -> "LIVE"
+            platform.isLotBased && env.isTestnet -> "DEMO"
+            platform.isLotBased -> "LIVE"
             env.isTestnet -> "TESTNET"
             else -> "MAINNET"
         }
@@ -132,31 +130,6 @@ object UiExtensions {
         } else {
             view.setBackgroundResource(R.drawable.bg_pill_surface)
             view.setTextColor(ContextCompat.getColor(ctx, R.color.text_secondary))
-        }
-    }
-
-    fun applyChartModePill(view: TextView, mode: ChartRenderMode) {
-        val ctx = view.context
-        view.text = mode.labelVi
-        if (mode == ChartRenderMode.BOT_STRUCTURE) {
-            view.setBackgroundResource(R.drawable.bg_pill_gold)
-            view.setTextColor(ContextCompat.getColor(ctx, R.color.binance_gold))
-        } else {
-            view.setBackgroundResource(R.drawable.bg_pill_info)
-            view.setTextColor(ContextCompat.getColor(ctx, R.color.info_blue))
-        }
-    }
-
-    fun applyExnessChartPill(view: TextView, isLiveFeed: Boolean) {
-        val ctx = view.context
-        if (isLiveFeed) {
-            view.text = "⚡ Exness API"
-            view.setBackgroundResource(R.drawable.bg_pill_gold)
-            view.setTextColor(ContextCompat.getColor(ctx, R.color.binance_gold))
-        } else {
-            view.text = "⚡ Exness Demo"
-            view.setBackgroundResource(R.drawable.bg_pill_info)
-            view.setTextColor(ContextCompat.getColor(ctx, R.color.info_blue))
         }
     }
 
@@ -821,21 +794,10 @@ object UiExtensions {
             .show()
     }
 
-    fun toTradingViewInterval(timeframe: String): String = when (timeframe.lowercase(Locale.US)) {
-        "1m" -> "1"
-        "5m" -> "5"
-        "15m" -> "15"
-        "30m" -> "30"
-        "1h" -> "60"
-        "4h" -> "240"
-        "1d" -> "D"
-        else -> "240"
-    }
-
     /**
-     * Navigation-hardened [WebViewClient] for embedded TradingView charts:
-     * supports local `https://appassets.quantterminal.local` base URL for bundled Lightweight Charts,
-     * blocks top-level external navigation hijacks, and permits TradingView HTTPS widget subframes.
+     * Navigation-hardened [WebViewClient] for embedded offline TradingView Lightweight Charts™:
+     * permits only local `https://appassets.quantterminal.local` and `about:blank`, blocking all
+     * external navigation and third-party network frames.
      */
     fun createSafeTradingViewWebViewClient(
         onPageReady: ((String?) -> Unit)? = null
@@ -853,72 +815,7 @@ object UiExtensions {
             if (raw == "about:blank") return false
             val scheme = uri.scheme?.lowercase(Locale.US)
             val host = uri.host?.lowercase(Locale.US).orEmpty()
-            if (scheme == "https" && host == "appassets.quantterminal.local") return false
-            if (request.isForMainFrame) return true
-            val allowedHost = host == "tradingview.com" || host.endsWith(".tradingview.com")
-            return !(scheme == "https" && allowedHost)
+            return !(scheme == "https" && host == "appassets.quantterminal.local")
         }
-    }
-
-    fun buildTradingViewEmbedHtml(
-        tvSymbol: String,
-        timeframe: String,
-        showSideToolbar: Boolean = false
-    ): String {
-        val safeSymbol = tvSymbol.trim().replace(SAFE_TV_PARAM_REGEX, "")
-        val safeInterval = toTradingViewInterval(timeframe).replace(SAFE_TV_PARAM_REGEX, "")
-        val hideSideToolbar = !showSideToolbar
-        return """
-            <!DOCTYPE html>
-            <html>
-            <head>
-              <meta charset="utf-8">
-              <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-              <style>
-                html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #0B0E11; overflow: hidden; }
-                .tradingview-widget-container { width: 100%; height: 100%; background: #0B0E11; }
-                .tv-offline {
-                  display: flex; align-items: center; justify-content: center;
-                  width: 100%; height: 100%; box-sizing: border-box; padding: 20px;
-                  color: #848E9C; font-family: -apple-system, BlinkMacSystemFont, sans-serif;
-                  font-size: 13px; line-height: 1.5; text-align: center;
-                }
-              </style>
-            </head>
-            <body>
-              <div class="tradingview-widget-container">
-                <div id="tv_chart" style="width:100%;height:100%;"></div>
-              </div>
-              <script src="https://s3.tradingview.com/tv.js"></script>
-              <script>
-                try {
-                  if (typeof TradingView === 'undefined') {
-                    throw new Error('TradingView script unavailable');
-                  }
-                  new TradingView.widget({
-                    "autosize": true,
-                    "symbol": "$safeSymbol",
-                    "interval": "$safeInterval",
-                    "timezone": "Asia/Ho_Chi_Minh",
-                    "theme": "dark",
-                    "style": "1",
-                    "locale": "vi_VN",
-                    "backgroundColor": "#0B0E11",
-                    "gridColor": "#1C222B",
-                    "hide_side_toolbar": $hideSideToolbar,
-                    "hide_top_toolbar": false,
-                    "allow_symbol_change": false,
-                    "save_image": false,
-                    "enable_publishing": false,
-                    "studies": ["STD;EMA"],
-                    "container_id": "tv_chart"
-                  });
-                } catch(e) {
-                  document.body.innerHTML = '<div class="tv-offline">Không tải được biểu đồ TradingView Web (kiểm tra kết nối mạng hoặc chuyển sang 🤖 TV Cấu Trúc). Bot vẫn tiếp tục phân tích từ dữ liệu sàn trực tiếp.</div>';
-                }
-              </script>
-            </body>
-            </html>
-        """.trimIndent()
     }
 }

@@ -34,7 +34,6 @@ import com.example.mybot.core.service.BotGuardianService
 import com.example.mybot.core.storage.BotStateStore
 import com.example.mybot.core.storage.CredentialVault
 import com.example.mybot.feature.advisor.domain.ApplyAdvisorPlanToTradeUseCase
-import com.example.mybot.feature.advisor.domain.RefreshAdvisorAnalysisUseCase
 import com.example.mybot.feature.analysis.data.DefaultAnalysisEngine
 import com.example.mybot.feature.autobot.data.DefaultAutoBotRepository
 import com.example.mybot.feature.autobot.domain.AutoTraderEngine
@@ -43,6 +42,7 @@ import com.example.mybot.feature.autobot.domain.ToggleAutoBotUseCase
 import com.example.mybot.feature.exchange.data.BinanceExchangeStrategy
 import com.example.mybot.feature.exchange.data.DefaultMarketRepository
 import com.example.mybot.feature.exchange.data.DefaultPortfolioRepository
+import com.example.mybot.feature.exchange.data.ExnessExchangeStrategy
 import com.example.mybot.feature.exchange.data.MarketSizingParams
 import com.example.mybot.feature.exchange.data.Mt5ExchangeStrategy
 import com.example.mybot.feature.exchange.data.TrackedPositionRef
@@ -134,9 +134,10 @@ class AppContainer(
 
     private val binanceStrategy = BinanceExchangeStrategy(httpClient, dispatchers, logger, analysisEngine)
     private val mt5Strategy = Mt5ExchangeStrategy(binanceStrategy, httpClient, dispatchers, logger, analysisEngine)
+    private val exnessStrategy = ExnessExchangeStrategy(mt5Strategy, httpClient, dispatchers, logger, analysisEngine)
 
     val exchangeStrategyRegistry: ExchangeStrategyRegistry = DefaultExchangeStrategyRegistry(
-        listOf(binanceStrategy, mt5Strategy)
+        listOf(binanceStrategy, exnessStrategy, mt5Strategy)
     )
 
     val remoteCloudClient: RemoteCloudEngineClient = RemoteCloudEngineClient(httpClient, dispatchers, logger)
@@ -204,10 +205,9 @@ class AppContainer(
     val placeManualOrderUseCase by lazy { PlaceManualOrderUseCase(portfolioRepository) }
     val manageTradePositionUseCase by lazy { ManageTradePositionUseCase(portfolioRepository) }
     val resolveTradeChartSymbolUseCase by lazy {
-        ResolveTradeChartSymbolUseCase(analysisEngine, marketRepository, exchangeStrategyRegistry)
+        ResolveTradeChartSymbolUseCase(marketRepository, exchangeStrategyRegistry)
     }
 
-    val refreshAdvisorAnalysisUseCase by lazy { RefreshAdvisorAnalysisUseCase(marketRepository) }
     val applyAdvisorPlanToTradeUseCase by lazy { ApplyAdvisorPlanToTradeUseCase(marketRepository, navigationBus) }
 
     val closePositionUseCase by lazy { ClosePositionUseCase(portfolioRepository) }
@@ -236,6 +236,7 @@ class AppContainer(
     init {
         wireRepositoryHooks()
         syncMt5LiveFeedBridgeConfig()
+        syncExnessCredentials()
         settingsRepoImpl.refreshAuthSnapshot()
     }
 
@@ -245,20 +246,22 @@ class AppContainer(
 
     private fun syncMt5LiveFeedBridgeConfig() {
         val mainCreds = settingsRepoImpl.loadCredentials(TradingPlatform.MT5, AccountEnv.MAINNET)
-        val hasMainDirect = mainCreds.mt5BridgeUrl.isNotBlank() ||
-            (mainCreds.mt5ApiToken.isNotBlank() && mainCreds.mt5AccountId.isNotBlank())
-        val effective = if (hasMainDirect) {
+        val effective = if (mainCreds.mt5BridgeUrl.isNotBlank()) {
             mainCreds
         } else {
             settingsRepoImpl.loadCredentials(TradingPlatform.MT5, AccountEnv.TESTNET)
         }
         mt5Strategy.configureLiveFeedBridge(
             bridgeUrl = effective.mt5BridgeUrl,
-            exnessSuffix = effective.exnessSymbolSuffix,
-            apiToken = effective.mt5ApiToken,
-            accountId = effective.mt5AccountId,
-            region = effective.mt5Region
+            exnessSuffix = effective.exnessSymbolSuffix
         )
+    }
+
+    private fun syncExnessCredentials(targetEnv: AccountEnv? = null) {
+        val activeSess = marketRepoImpl.session.value
+        val envToLoad = targetEnv ?: if (activeSess.platform.isExness) activeSess.env else AccountEnv.MAINNET
+        val creds = settingsRepoImpl.loadCredentials(TradingPlatform.EXNESS, envToLoad)
+        exnessStrategy.configureCredentials(creds)
     }
 
     private fun syncGuardianServiceIfAndroid() {
@@ -292,11 +295,16 @@ class AppContainer(
         settingsRepoImpl.onCredentialsChanged = { platform, env, willActivate ->
             if (platform.isMt5) {
                 syncMt5LiveFeedBridgeConfig()
+            } else if (platform.isExness) {
+                syncExnessCredentials(targetEnv = env)
             }
             val activeSess = marketRepoImpl.session.value
             val isActiveSession = activeSess.platform == platform && activeSess.env == env
             if (!willActivate && isActiveSession) {
                 marketRepoImpl.syncActiveAccountScopeWithoutSwitching()
+                if (platform.isLotBased) {
+                    marketRepoImpl.reconnectRealtimeStreamsIfRunning()
+                }
             }
             portfolioRepoImpl.onCredentialsChanged(platform, env)
             if (!willActivate && isActiveSession) {
@@ -315,6 +323,11 @@ class AppContainer(
         }
 
         marketRepoImpl.onSessionSwitched = { platform, env ->
+            if (platform.isExness) {
+                syncExnessCredentials(targetEnv = env)
+            } else if (platform.isMt5) {
+                syncMt5LiveFeedBridgeConfig()
+            }
             portfolioRepoImpl.loadSession(platform, env)
             autoBotRepoImpl.loadConfigForSession(platform, env)
             settingsRepoImpl.refreshAuthSnapshot()

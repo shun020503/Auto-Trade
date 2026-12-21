@@ -3,10 +3,8 @@ package com.example.mybot.feature
 import com.example.mybot.core.common.AppResult
 import com.example.mybot.core.common.DispatcherProvider
 import com.example.mybot.core.common.getOrNull
-import com.example.mybot.core.config.FeatureFlags
 import com.example.mybot.core.contracts.AccountEnv
 import com.example.mybot.core.contracts.Candle
-import com.example.mybot.core.contracts.ChartRenderMode
 import com.example.mybot.core.contracts.IctAnalysis
 import com.example.mybot.core.contracts.MarketLimits
 import com.example.mybot.core.contracts.MarketMode
@@ -802,7 +800,6 @@ class ChartOverlaySlHistoryMultiWalletTest {
                 marketRepository = container.marketRepository,
                 portfolioRepository = container.portfolioRepository,
                 autoBotRepository = container.autoBotRepository,
-                featureFlags = FeatureFlags(),
                 navigationBus = container.navigationBus,
                 selectTradingSettingsUseCase = container.selectTradingSettingsUseCase,
                 placeManualOrderUseCase = container.placeManualOrderUseCase,
@@ -811,13 +808,14 @@ class ChartOverlaySlHistoryMultiWalletTest {
                 logger = container.logger
             )
             val tradeCollector = scope.launch { tradeVm.uiState.collect {} }
-            assertEquals(ChartRenderMode.BOT_STRUCTURE, tradeVm.uiState.value.chartMode)
-            tradeVm.onEvent(TradeUiEvent.ToggleChartMode)
-            assertEquals(ChartRenderMode.TV_WEB, tradeVm.uiState.value.chartMode)
-            tradeVm.onEvent(TradeUiEvent.ToggleChartMode)
-            assertEquals(ChartRenderMode.BOT_STRUCTURE, tradeVm.uiState.value.chartMode)
-            tradeVm.onEvent(TradeUiEvent.SetChartMode(ChartRenderMode.TV_WEB))
-            assertEquals(ChartRenderMode.TV_WEB, tradeVm.uiState.value.chartMode)
+            // Unified offline Lightweight Charts engine: TradeViewModel cleanly serves active session & TP tiers
+            assertEquals(TradingPlatform.BINANCE, tradeVm.uiState.value.platform)
+            assertFalse(tradeVm.uiState.value.isExnessLiveFeed)
+            assertEquals(2, tradeVm.uiState.value.selectedTpTier)
+            tradeVm.onEvent(TradeUiEvent.SelectTpTier(1))
+            assertEquals(1, tradeVm.uiState.value.selectedTpTier)
+            tradeVm.onEvent(TradeUiEvent.SelectTpTier(3))
+            assertEquals(3, tradeVm.uiState.value.selectedTpTier)
             tradeCollector.cancel()
 
             val walletVm = WalletViewModel(

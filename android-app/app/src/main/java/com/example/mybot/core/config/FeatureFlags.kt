@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.update
 
 /**
  * Compile-safe feature flag keys controlling dynamic feature registration, AutoBot execution,
- * TradingView WebView availability, and first-launch onboarding.
+ * and first-launch onboarding.
  */
 enum class FeatureFlagKey {
     MARKETS_ENABLED,
@@ -19,7 +19,6 @@ enum class FeatureFlagKey {
     TECH_DOCS_ENABLED,
     LOGS_ENABLED,
     NOTIFICATIONS_ENABLED,
-    TRADINGVIEW_WEBVIEW_ENABLED,
     ONBOARDING_ENABLED,
     UPDATES_LOG_ENABLED
 }
@@ -34,7 +33,6 @@ data class FeatureFlagConfig(
     val techDocsEnabled: Boolean = true,
     val logsEnabled: Boolean = true,
     val notificationsEnabled: Boolean = true,
-    val tradingViewWebViewEnabled: Boolean = true,
     val onboardingEnabled: Boolean = true,
     val updatesLogEnabled: Boolean = true
 ) {
@@ -48,7 +46,6 @@ data class FeatureFlagConfig(
         FeatureFlagKey.TECH_DOCS_ENABLED -> techDocsEnabled
         FeatureFlagKey.LOGS_ENABLED -> logsEnabled
         FeatureFlagKey.NOTIFICATIONS_ENABLED -> notificationsEnabled
-        FeatureFlagKey.TRADINGVIEW_WEBVIEW_ENABLED -> tradingViewWebViewEnabled
         FeatureFlagKey.ONBOARDING_ENABLED -> onboardingEnabled
         FeatureFlagKey.UPDATES_LOG_ENABLED -> updatesLogEnabled
     }
@@ -63,7 +60,6 @@ data class FeatureFlagConfig(
         FeatureFlagKey.TECH_DOCS_ENABLED -> copy(techDocsEnabled = enabled)
         FeatureFlagKey.LOGS_ENABLED -> copy(logsEnabled = enabled)
         FeatureFlagKey.NOTIFICATIONS_ENABLED -> copy(notificationsEnabled = enabled)
-        FeatureFlagKey.TRADINGVIEW_WEBVIEW_ENABLED -> copy(tradingViewWebViewEnabled = enabled)
         FeatureFlagKey.ONBOARDING_ENABLED -> copy(onboardingEnabled = enabled)
         FeatureFlagKey.UPDATES_LOG_ENABLED -> copy(updatesLogEnabled = enabled)
     }

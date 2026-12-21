@@ -1,5 +1,6 @@
 package com.example.mybot.feature
 
+import android.content.ContextWrapper
 import com.example.mybot.core.common.PriceFormatter
 import com.example.mybot.core.common.getOrNull
 import com.example.mybot.core.contracts.AccountEnv
@@ -14,6 +15,7 @@ import com.example.mybot.core.logging.DefaultAppLogger
 import com.example.mybot.core.storage.BotStateStore
 import com.example.mybot.core.storage.CredentialVault
 import com.example.mybot.core.storage.PersistedBotState
+import com.example.mybot.core.ui.TradingViewLightweightHtml
 import com.example.mybot.core.ui.UiExtensions
 import com.example.mybot.feature.analysis.data.DefaultAnalysisEngine
 import com.example.mybot.feature.analysis.domain.IndicatorCalculator
@@ -668,29 +670,39 @@ class StructureTrailingStopAndUpgradeTest {
     }
 
     @Test
-    fun tradingViewSymbolParity_futuresPerpSuffixAndHtmlSanitization() {
+    fun tradingViewSymbolParity_andLightweightChartHtmlSanitization() {
         val engine = DefaultAnalysisEngine()
         assertEquals("BINANCE:BTCUSDT.P", engine.toTradingViewSymbol("BTC/USDT", TradingPlatform.BINANCE, MarketMode.FUTURES))
         assertEquals("BINANCE:BTCUSDT", engine.toTradingViewSymbol("BTC/USDT", TradingPlatform.BINANCE, MarketMode.SPOT))
         assertEquals("BINANCE:ETHUSDT.P", engine.toTradingViewSymbol("ETH/USDT", TradingPlatform.BINANCE, MarketMode.FUTURES))
         assertEquals("OANDA:XAUUSD", engine.toTradingViewSymbol("XAU/USD", TradingPlatform.MT5, MarketMode.FUTURES))
+        assertEquals("OANDA:XAUUSD", engine.toTradingViewSymbol("XAU/USD", TradingPlatform.EXNESS, MarketMode.FUTURES))
         assertEquals(TradingPlatform.BINANCE, TradingPlatform.fromId("BYBIT"))
         assertEquals(TradingPlatform.BINANCE, TradingPlatform.fromId("OKX"))
         assertEquals(TradingPlatform.BINANCE, TradingPlatform.fromId("BITGET"))
+        assertEquals(TradingPlatform.EXNESS, TradingPlatform.fromId("EXNESS"))
 
-        val cleanHtml = UiExtensions.buildTradingViewEmbedHtml("BINANCE:BTCUSDT.P", "4h")
-        assertTrue(cleanHtml.contains("\"symbol\": \"BINANCE:BTCUSDT.P\""))
-        assertTrue(cleanHtml.contains("\"interval\": \"240\""))
-        assertTrue("Offline fallback must be exchange-agnostic", cleanHtml.contains("dữ liệu sàn trực tiếp"))
-        assertFalse("Offline fallback must not hardcode Binance", cleanHtml.contains("dữ liệu sàn Binance"))
+        // Unified offline Lightweight Charts HTML & JSON sanitization prevents </script> injection & \u2028/\u2029 JS breaks
+        val maliciousJson = """{"symbol":"BINANCE:BTCUSDT.P</script><script>alert('xss')</script>\u2028\u2029"}"""
+        val sanitizedJson = TradingViewLightweightHtml.sanitizeJsonForJs(maliciousJson)
+        assertFalse("Sanitized JSON must escape </script>", sanitizedJson.contains("</script>", ignoreCase = true))
+        assertFalse("Sanitized JSON must escape U+2028", sanitizedJson.contains("\u2028"))
+        assertFalse("Sanitized JSON must escape U+2029", sanitizedJson.contains("\u2029"))
+        assertTrue(sanitizedJson.contains("<\\/script>"))
 
-        // Strict allowlist strips quotes, HTML tags, semicolons, and Unicode line separators (\u2028/\u2029)
-        val maliciousSymbol = "BINANCE:BTCUSDT.P\",<script>alert('xss')</script>\u2028\u2029;"
-        val sanitizedHtml = UiExtensions.buildTradingViewEmbedHtml(maliciousSymbol, "1h")
-        assertFalse(sanitizedHtml.contains("<script>alert"))
-        assertFalse(sanitizedHtml.contains("\u2028"))
-        assertFalse(sanitizedHtml.contains("\u2029"))
-        assertTrue(sanitizedHtml.contains("\"symbol\": \"BINANCE:BTCUSDT.Pscriptalertxss/script\""))
+        val cacheField = TradingViewLightweightHtml::class.java.getDeclaredField("cachedJs").apply {
+            isAccessible = true
+        }
+        val prevCached = cacheField.get(TradingViewLightweightHtml)
+        try {
+            cacheField.set(TradingViewLightweightHtml, "window.LightweightCharts = {};")
+            val html = TradingViewLightweightHtml.buildHtml(ContextWrapper(null), maliciousJson)
+            assertTrue(html.contains("window.quantSetFullData("))
+            assertFalse("Inline bootstrap must never emit raw </script> breakout", html.contains("</script><script>alert"))
+            assertFalse("Offline Lightweight Charts HTML must never reference s3.tradingview.com/tv.js", html.contains("s3.tradingview.com"))
+        } finally {
+            cacheField.set(TradingViewLightweightHtml, prevCached)
+        }
     }
 
     @Test

@@ -19,7 +19,6 @@ sealed interface AppNavCommand {
 
     data object OpenAdvisor : AppNavCommand
     data object OpenWallet : AppNavCommand
-    data object OpenAutoBot : AppNavCommand
     data object OpenNotifications : AppNavCommand
     data object OpenUpdates : AppNavCommand
 

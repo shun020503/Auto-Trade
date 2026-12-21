@@ -141,7 +141,6 @@ class MarketsViewModel(
             currentTab = filter.currentTab,
             marketFilter = filter.marketFilter,
             radarFilter = filter.radarFilter,
-            searchQuery = filter.searchQuery,
             totalTickersCount = snap.tickers.size,
             filteredTickers = filteredTickers,
             filteredScannerResults = filteredScanner,

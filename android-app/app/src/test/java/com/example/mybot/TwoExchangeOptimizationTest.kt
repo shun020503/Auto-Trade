@@ -18,6 +18,7 @@ import com.example.mybot.core.storage.BotStateStore
 import com.example.mybot.core.storage.CredentialVault
 import com.example.mybot.core.storage.PersistedBotState
 import com.example.mybot.feature.exchange.data.BinanceExchangeStrategy
+import com.example.mybot.feature.exchange.data.ExnessExchangeStrategy
 import com.example.mybot.feature.exchange.data.Mt5ExchangeStrategy
 import com.example.mybot.feature.exchange.domain.DefaultExchangeStrategyRegistry
 import kotlinx.coroutines.CoroutineDispatcher
@@ -68,13 +69,21 @@ class TwoExchangeOptimizationTest {
     }
 
     @Test
-    fun tradingPlatform_containsOnlyBinanceAndMt5() {
+    fun tradingPlatform_containsExactlyThreeCorePlatforms_binanceExnessAndMt5() {
         val entries = TradingPlatform.entries
-        assertEquals("TradingPlatform must have exactly 2 exchanges", 2, entries.size)
-        assertEquals(listOf(TradingPlatform.BINANCE, TradingPlatform.MT5), entries)
+        assertEquals("TradingPlatform must have exactly 3 platforms (BINANCE, EXNESS, MT5)", 3, entries.size)
+        assertEquals(listOf(TradingPlatform.BINANCE, TradingPlatform.EXNESS, TradingPlatform.MT5), entries)
         assertFalse(TradingPlatform.BINANCE.isMt5)
+        assertFalse(TradingPlatform.BINANCE.isExness)
+        assertFalse(TradingPlatform.BINANCE.isLotBased)
+        assertTrue(TradingPlatform.EXNESS.isExness)
+        assertFalse(TradingPlatform.EXNESS.isMt5)
+        assertTrue(TradingPlatform.EXNESS.isLotBased)
         assertTrue(TradingPlatform.MT5.isMt5)
+        assertFalse(TradingPlatform.MT5.isExness)
+        assertTrue(TradingPlatform.MT5.isLotBased)
         assertFalse(TradingPlatform.BINANCE.needsPassphrase)
+        assertFalse(TradingPlatform.EXNESS.needsPassphrase)
         assertFalse(TradingPlatform.MT5.needsPassphrase)
     }
 
@@ -90,6 +99,8 @@ class TwoExchangeOptimizationTest {
         }
         assertEquals(TradingPlatform.BINANCE, TradingPlatform.fromId("BINANCE"))
         assertEquals(TradingPlatform.BINANCE, TradingPlatform.fromId(" binance "))
+        assertEquals(TradingPlatform.EXNESS, TradingPlatform.fromId("EXNESS"))
+        assertEquals(TradingPlatform.EXNESS, TradingPlatform.fromId("  exness  "))
         assertEquals(TradingPlatform.MT5, TradingPlatform.fromId("MT5"))
         assertEquals(TradingPlatform.MT5, TradingPlatform.fromId("  mt5  "))
 
@@ -159,8 +170,8 @@ class TwoExchangeOptimizationTest {
     }
 
     @Test
-    fun appContainer_registersOnlyBinanceAndMt5Strategies() {
-        val tempDir = Files.createTempDirectory("mybot_container_2ex_test").toFile()
+    fun appContainer_registersOnlyBinanceExnessAndMt5Strategies() {
+        val tempDir = Files.createTempDirectory("mybot_container_3ex_test").toFile()
         val offlineClient = buildOfflineClient()
         val container = AppContainer(
             appContext = null,
@@ -172,24 +183,27 @@ class TwoExchangeOptimizationTest {
         try {
             val registry = container.exchangeStrategyRegistry
             val registeredPlatforms = registry.allPlatforms()
-            assertEquals("AppContainer must register exactly 2 exchange strategies", 2, registeredPlatforms.size)
-            assertEquals(listOf(TradingPlatform.BINANCE, TradingPlatform.MT5), registeredPlatforms)
+            assertEquals("AppContainer must register exactly 3 exchange strategies", 3, registeredPlatforms.size)
+            assertEquals(listOf(TradingPlatform.BINANCE, TradingPlatform.EXNESS, TradingPlatform.MT5), registeredPlatforms)
 
             val binance = registry.get(TradingPlatform.BINANCE)
+            val exness = registry.get(TradingPlatform.EXNESS)
             val mt5 = registry.get(TradingPlatform.MT5)
             assertTrue("BINANCE strategy must be BinanceExchangeStrategy", binance is BinanceExchangeStrategy)
+            assertTrue("EXNESS strategy must be ExnessExchangeStrategy", exness is ExnessExchangeStrategy)
             assertTrue("MT5 strategy must be Mt5ExchangeStrategy", mt5 is Mt5ExchangeStrategy)
             assertEquals(TradingPlatform.BINANCE, binance.platform)
+            assertEquals(TradingPlatform.EXNESS, exness.platform)
             assertEquals(TradingPlatform.MT5, mt5.platform)
 
-            // Verify backing strategyMap contains strictly 2 entries (no hidden strategies)
+            // Verify backing strategyMap contains strictly 3 entries (no hidden/archived strategies)
             val defaultReg = registry as DefaultExchangeStrategyRegistry
             val mapField = DefaultExchangeStrategyRegistry::class.java.getDeclaredField("strategyMap")
             mapField.isAccessible = true
             @Suppress("UNCHECKED_CAST")
             val internalMap = mapField.get(defaultReg) as Map<TradingPlatform, Any>
-            assertEquals(2, internalMap.size)
-            assertEquals(setOf(TradingPlatform.BINANCE, TradingPlatform.MT5), internalMap.keys)
+            assertEquals(3, internalMap.size)
+            assertEquals(setOf(TradingPlatform.BINANCE, TradingPlatform.EXNESS, TradingPlatform.MT5), internalMap.keys)
         } finally {
             container.shutdown()
             offlineClient.dispatcher.executorService.shutdownNow()
@@ -198,59 +212,68 @@ class TwoExchangeOptimizationTest {
     }
 
     @Test
-    fun credentialVault_encryptsSavesLoadsMetaApiFields_andHandlesLegacyJsonWithoutCrashing() {
+    fun credentialVault_encryptsSavesLoadsExnessDirectApiAndMt5BridgeFields_andHandlesLegacyJsonWithoutCrashing() {
         val logger = DefaultAppLogger(isDebugBuild = true)
         val vault = CredentialVault.inMemory(logger)
 
-        val rawToken = "metaapi_live_secret_token_998877"
-        val rawAccountId = "e2f4a6b8-1122-3344-5566-778899aabbcc"
-        val creds = PlatformCredentials(
-            mt5ApiToken = "  \"$rawToken\u200B\"  ",
-            mt5AccountId = "  $rawAccountId  ",
-            mt5Region = "  NEW-YORK  "
+        val rawApiKey = "exn_live_api_key_998877"
+        val rawHexSeed = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"
+        val rawAccountId = "102938475"
+        val exnessCreds = PlatformCredentials(
+            apiKey = "  \"$rawApiKey\u200B\"  ",
+            apiSecret = "  $rawHexSeed  ",
+            exnessAccountId = "  $rawAccountId  ",
+            exnessBaseUrl = "  https://api.exness.com  ",
+            exnessWsBaseUrl = "  wss://ws.api.exness.com  "
         )
 
-        vault.saveCredentials(TradingPlatform.MT5, AccountEnv.MAINNET, creds)
+        vault.saveCredentials(TradingPlatform.EXNESS, AccountEnv.MAINNET, exnessCreds)
 
-        // Verify stored ciphertext is genuinely encrypted (no plaintext token or accountId)
+        // Verify stored ciphertext is genuinely encrypted (no plaintext key, secret, or accountId)
         val memField = CredentialVault::class.java.getDeclaredField("memoryStore")
         memField.isAccessible = true
         @Suppress("UNCHECKED_CAST")
         val memStore = memField.get(vault) as ConcurrentHashMap<String, String>
-        val encryptedBlob = memStore["cred_MT5_MAINNET"]
+        val encryptedBlob = memStore["cred_EXNESS_MAINNET"]
         assertTrue("Encrypted blob must exist in vault", !encryptedBlob.isNullOrBlank())
-        assertFalse("Ciphertext must NEVER contain plaintext mt5ApiToken", encryptedBlob!!.contains(rawToken))
-        assertFalse("Ciphertext must NEVER contain plaintext mt5AccountId", encryptedBlob.contains(rawAccountId))
+        assertFalse("Ciphertext must NEVER contain plaintext apiKey", encryptedBlob!!.contains(rawApiKey))
+        assertFalse("Ciphertext must NEVER contain plaintext apiSecret", encryptedBlob.contains(rawHexSeed))
+        assertFalse("Ciphertext must NEVER contain plaintext exnessAccountId", encryptedBlob.contains(rawAccountId))
 
-        // Verify clean round-trip load + sanitization + lowercased region
-        val loaded = vault.loadCredentials(TradingPlatform.MT5, AccountEnv.MAINNET)
-        assertEquals(rawToken, loaded.mt5ApiToken)
-        assertEquals(rawAccountId, loaded.mt5AccountId)
-        assertEquals("new-york", loaded.mt5Region)
-        assertTrue(vault.isConfigured(TradingPlatform.MT5, AccountEnv.MAINNET))
+        // Verify clean round-trip load + sanitization
+        val loaded = vault.loadCredentials(TradingPlatform.EXNESS, AccountEnv.MAINNET)
+        assertEquals(rawApiKey, loaded.apiKey)
+        assertEquals(rawHexSeed, loaded.apiSecret)
+        assertEquals(rawAccountId, loaded.exnessAccountId)
+        assertEquals("https://api.exness.com", loaded.exnessBaseUrl)
+        assertEquals("wss://ws.api.exness.com", loaded.exnessWsBaseUrl)
+        assertTrue(vault.isConfigured(TradingPlatform.EXNESS, AccountEnv.MAINNET))
 
-        // Verify partial MetaApi credentials are NOT considered configured
-        assertFalse(vault.isConfigured(TradingPlatform.MT5, PlatformCredentials(mt5ApiToken = rawToken)))
-        assertFalse(vault.isConfigured(TradingPlatform.MT5, PlatformCredentials(mt5AccountId = rawAccountId)))
+        // Verify partial Exness credentials are NOT considered configured
+        assertFalse(vault.isConfigured(TradingPlatform.EXNESS, PlatformCredentials(apiKey = rawApiKey, apiSecret = rawHexSeed)))
+        assertFalse(vault.isConfigured(TradingPlatform.EXNESS, PlatformCredentials(exnessAccountId = rawAccountId)))
 
-        // Verify blank region defaults safely to "london"
+        // Verify blank exnessBaseUrl defaults safely to DEFAULT_EXNESS_API_URL
         vault.saveCredentials(
-            TradingPlatform.MT5,
+            TradingPlatform.EXNESS,
             AccountEnv.TESTNET,
-            PlatformCredentials(mt5ApiToken = "tok_demo_1234", mt5AccountId = "acc_demo_5678", mt5Region = "   ")
+            PlatformCredentials(apiKey = rawApiKey, apiSecret = rawHexSeed, exnessAccountId = "99887766", exnessBaseUrl = "   ")
         )
-        assertEquals("london", vault.loadCredentials(TradingPlatform.MT5, AccountEnv.TESTNET).mt5Region)
+        assertEquals(
+            PlatformCredentials.DEFAULT_EXNESS_API_URL,
+            vault.loadCredentials(TradingPlatform.EXNESS, AccountEnv.TESTNET).exnessBaseUrl
+        )
 
-        // Verify auth snapshot masks accountId and never leaks raw token
-        val snapshot = vault.getAuthSnapshot(TradingPlatform.MT5, AccountEnv.MAINNET)
-        val mt5MainInfo = snapshot.envMap[TradingPlatform.MT5 to AccountEnv.MAINNET]!!
-        assertTrue(mt5MainInfo.configured)
-        assertEquals("MetaApi Cloud Direct (Keystore AES-256)", mt5MainInfo.sourceLabel)
-        assertTrue(mt5MainInfo.maskedKey.endsWith("@new-york"))
-        assertFalse(mt5MainInfo.maskedKey.contains(rawToken))
-        assertFalse(mt5MainInfo.maskedKey.contains(rawAccountId))
+        // Verify auth snapshot masks key/accountId and never leaks raw secret
+        val snapshot = vault.getAuthSnapshot(TradingPlatform.EXNESS, AccountEnv.MAINNET)
+        val exnessMainInfo = snapshot.envMap[TradingPlatform.EXNESS to AccountEnv.MAINNET]!!
+        assertTrue(exnessMainInfo.configured)
+        assertTrue("Source label must identify Exness Direct Ed25519", exnessMainInfo.sourceLabel.contains("Exness Direct Ed25519"))
+        assertFalse(exnessMainInfo.maskedKey.contains(rawApiKey))
+        assertFalse(exnessMainInfo.maskedKey.contains(rawHexSeed))
+        assertFalse(exnessMainInfo.maskedKey.contains(rawAccountId))
 
-        // Verify legacy encrypted JSON missing mt5ApiToken, mt5AccountId, mt5Region loads without crashing
+        // Verify legacy encrypted JSON (containing old v5.8 MetaApi fields & missing v5.9 Exness fields) loads without crashing
         val legacyJson = JSONObject().apply {
             put("apiKey", "")
             put("apiSecret", "")
@@ -259,6 +282,9 @@ class TwoExchangeOptimizationTest {
             put("mt5Password", "legacyMt5Pass")
             put("mt5Server", "Exness-MT5Trial7")
             put("mt5BridgeUrl", "")
+            put("mt5ApiToken", "legacy_removed_token")
+            put("mt5AccountId", "legacy_removed_acc")
+            put("mt5Region", "london")
         }.toString()
 
         val encryptMethod = CredentialVault::class.java.getDeclaredMethod("encrypt", ByteArray::class.java)
@@ -270,69 +296,81 @@ class TwoExchangeOptimizationTest {
         assertEquals("77889900", loadedLegacy.mt5Login)
         assertEquals("legacyMt5Pass", loadedLegacy.mt5Password)
         assertEquals("Exness-MT5Trial7", loadedLegacy.mt5Server)
-        assertEquals("", loadedLegacy.mt5ApiToken)
-        assertEquals("", loadedLegacy.mt5AccountId)
-        assertEquals("london", loadedLegacy.mt5Region)
+        assertEquals("", loadedLegacy.exnessAccountId)
+        assertEquals(PlatformCredentials.DEFAULT_EXNESS_API_URL, loadedLegacy.exnessBaseUrl)
+        assertEquals("", loadedLegacy.exnessWsBaseUrl)
         assertEquals("m", loadedLegacy.exnessSymbolSuffix)
     }
 
     @Test
-    fun accountScopeKey_mt5_producesDistinctDeterministicHashes_andNeverLeaksRawToken() {
-        val emptyScope = AccountScopeKey.resolveAccountId(
+    fun accountScopeKey_exnessAndMt5_produceDistinctDeterministicHashes_andNeverLeakSecrets() {
+        val emptyMt5Scope = AccountScopeKey.resolveAccountId(
             TradingPlatform.MT5,
             AccountEnv.MAINNET,
             PlatformCredentials()
         )
-        assertEquals(AccountScopeKey.DEFAULT_ACCOUNT_ID, emptyScope)
+        val emptyExnessScope = AccountScopeKey.resolveAccountId(
+            TradingPlatform.EXNESS,
+            AccountEnv.MAINNET,
+            PlatformCredentials()
+        )
+        assertEquals(AccountScopeKey.DEFAULT_ACCOUNT_ID, emptyMt5Scope)
+        assertEquals(AccountScopeKey.DEFAULT_ACCOUNT_ID, emptyExnessScope)
 
-        val tokenA = "SUPER_SECRET_METAAPI_TOKEN_ALPHA_123456"
-        val tokenB = "SUPER_SECRET_METAAPI_TOKEN_BETA_987654"
-        val accA = "meta-account-uuid-aaaa-1111"
-        val accB = "meta-account-uuid-bbbb-2222"
+        val keyA = "SUPER_SECRET_EXNESS_KEY_ALPHA_123456"
+        val keyB = "SUPER_SECRET_EXNESS_KEY_BETA_987654"
+        val accA = "100200300"
+        val accB = "900800700"
 
-        val scopeA1 = AccountScopeKey.resolveAccountId(
-            TradingPlatform.MT5,
+        val scopeExA1 = AccountScopeKey.resolveAccountId(
+            TradingPlatform.EXNESS,
             AccountEnv.MAINNET,
-            PlatformCredentials(mt5AccountId = accA, mt5ApiToken = tokenA)
+            PlatformCredentials(apiKey = keyA, exnessAccountId = accA)
         )
-        val scopeA1Repeat = AccountScopeKey.resolveAccountId(
-            TradingPlatform.MT5,
+        val scopeExA1Repeat = AccountScopeKey.resolveAccountId(
+            TradingPlatform.EXNESS,
             AccountEnv.MAINNET,
-            PlatformCredentials(mt5AccountId = "  ${accA.uppercase()}  ", mt5ApiToken = "  $tokenA  ")
+            PlatformCredentials(apiKey = "  $keyA  ", exnessAccountId = "  $accA  ")
         )
-        val scopeDiffAcc = AccountScopeKey.resolveAccountId(
-            TradingPlatform.MT5,
+        val scopeExDiffAcc = AccountScopeKey.resolveAccountId(
+            TradingPlatform.EXNESS,
             AccountEnv.MAINNET,
-            PlatformCredentials(mt5AccountId = accB, mt5ApiToken = tokenA)
+            PlatformCredentials(apiKey = keyA, exnessAccountId = accB)
         )
-        val scopeDiffToken = AccountScopeKey.resolveAccountId(
-            TradingPlatform.MT5,
+        val scopeExDiffKey = AccountScopeKey.resolveAccountId(
+            TradingPlatform.EXNESS,
             AccountEnv.MAINNET,
-            PlatformCredentials(mt5AccountId = accA, mt5ApiToken = tokenB)
+            PlatformCredentials(apiKey = keyB, exnessAccountId = accA)
         )
-        val scopeTestnet = AccountScopeKey.resolveAccountId(
-            TradingPlatform.MT5,
+        val scopeExTestnet = AccountScopeKey.resolveAccountId(
+            TradingPlatform.EXNESS,
             AccountEnv.TESTNET,
-            PlatformCredentials(mt5AccountId = accA, mt5ApiToken = tokenA)
+            PlatformCredentials(apiKey = keyA, exnessAccountId = accA)
+        )
+        val scopeMt5Bridge = AccountScopeKey.resolveAccountId(
+            TradingPlatform.MT5,
+            AccountEnv.MAINNET,
+            PlatformCredentials(mt5Login = accA, mt5Server = "Exness-MT5Real7", mt5BridgeUrl = "http://127.0.0.1:8787")
         )
 
         // Deterministic
-        assertEquals("Identical credentials must hash deterministically", scopeA1, scopeA1Repeat)
+        assertEquals("Identical credentials must hash deterministically", scopeExA1, scopeExA1Repeat)
 
-        // Distinct across accountId, token, and env
-        assertNotEquals("Different mt5AccountId must yield distinct scope hash", scopeA1, scopeDiffAcc)
-        assertNotEquals("Different mt5ApiToken must yield distinct scope hash", scopeA1, scopeDiffToken)
-        assertNotEquals("Different AccountEnv must yield distinct scope hash", scopeA1, scopeTestnet)
-        assertNotEquals(scopeDiffAcc, scopeDiffToken)
+        // Distinct across accountId, apiKey, env, and platform (EXNESS vs MT5)
+        assertNotEquals("Different exnessAccountId must yield distinct scope hash", scopeExA1, scopeExDiffAcc)
+        assertNotEquals("Different apiKey must yield distinct scope hash", scopeExA1, scopeExDiffKey)
+        assertNotEquals("Different AccountEnv must yield distinct scope hash", scopeExA1, scopeExTestnet)
+        assertNotEquals("EXNESS vs MT5 scopes must remain strictly isolated", scopeExA1, scopeMt5Bridge)
+        assertNotEquals(scopeExDiffAcc, scopeExDiffKey)
 
-        // Format strictly acc_<12 lowercase hex> and NEVER leaks raw token or accountId text
+        // Format strictly acc_<12 lowercase hex> and NEVER leaks raw key or accountId text
         val hashRegex = Regex("^acc_[0-9a-f]{12}$")
-        val allScopes = listOf(scopeA1, scopeDiffAcc, scopeDiffToken, scopeTestnet)
+        val allScopes = listOf(scopeExA1, scopeExDiffAcc, scopeExDiffKey, scopeExTestnet, scopeMt5Bridge)
         for (scope in allScopes) {
             assertTrue("Scope ID must match ^acc_[0-9a-f]{12}$ but was: $scope", hashRegex.matches(scope))
-            assertFalse(scope.contains(tokenA, ignoreCase = true))
-            assertFalse(scope.contains(tokenB, ignoreCase = true))
-            assertFalse(scope.contains("METAAPI", ignoreCase = true))
+            assertFalse(scope.contains(keyA, ignoreCase = true))
+            assertFalse(scope.contains(keyB, ignoreCase = true))
+            assertFalse(scope.contains("EXNESS", ignoreCase = true))
             assertFalse(scope.contains("SUPER_SECRET", ignoreCase = true))
             assertFalse(scope.contains(accA, ignoreCase = true))
             assertFalse(scope.contains(accB, ignoreCase = true))

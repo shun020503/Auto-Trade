@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import androidx.fragment.app.DialogFragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -17,26 +18,25 @@ import com.example.mybot.R
 import com.example.mybot.appContainer
 import com.example.mybot.core.common.PriceFormatter
 import com.example.mybot.core.common.createSafeExceptionHandler
-import com.example.mybot.core.config.FeatureFlagKey
 import com.example.mybot.core.contracts.Candle
-import com.example.mybot.core.contracts.ChartRenderMode
 import com.example.mybot.core.contracts.ExnessQuoteSnapshot
 import com.example.mybot.core.contracts.LivePriceState
 import com.example.mybot.core.contracts.PositionItem
 import com.example.mybot.core.contracts.TradeRecommendation
+import com.example.mybot.core.contracts.TradingPlatform
 import com.example.mybot.core.contracts.TradingSessionState
 import com.example.mybot.core.ui.ChartStructureOverlayBuilder
 import com.example.mybot.core.ui.TradingViewLightweightHtml
 import com.example.mybot.core.ui.UiExtensions
 import com.example.mybot.databinding.DialogFullscreenChartBinding
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
- * Fullscreen Dual-Mode TradingView Chart Dialog (`🤖 TV Cấu Trúc` ↔ `🌐 TV Web`) with lazy
- * RAM-safe [WebView] instantiation, synced structure/pullback overlays, and zero-RAM fallback.
+ * Instant Fullscreen Offline TradingView Lightweight Charts™ v4.2.1 Dialog supporting
+ * all 3 platforms (Binance, Exness Direct API & MT5 Bridge) with synced ICT/EMA/Supertrend/SL/TP
+ * overlays, live Bid/Ask badge, and 150ms incremental tick streaming.
  */
 class FullscreenChartDialog : DialogFragment() {
 
@@ -47,8 +47,6 @@ class FullscreenChartDialog : DialogFragment() {
         val recommendation: TradeRecommendation?,
         val positions: List<PositionItem>,
         val change24h: Double,
-        val tvAllowed: Boolean,
-        val chartMode: ChartRenderMode,
         val exnessQuote: ExnessQuoteSnapshot? = null,
         val isExnessLiveFeed: Boolean = false
     )
@@ -65,26 +63,16 @@ class FullscreenChartDialog : DialogFragment() {
     private val binding get() = _binding!!
 
     private var lazyWebView: WebView? = null
-    private var loadedMode: ChartRenderMode? = null
+    private var botHtmlLoaded: Boolean = false
     private var botHtmlReady: Boolean = false
-    private var lastTvKey: String = ""
     private var lastStructureFullKey: String = ""
     private var lastStructureTickKey: String = ""
 
-    private val modeFlow = MutableStateFlow(ChartRenderMode.BOT_STRUCTURE)
     private var latestSnapshot: FullscreenSnapshot? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setStyle(STYLE_NORMAL, R.style.QuantFullscreenDialog)
-        val initialRaw = savedInstanceState?.getString(ARG_CHART_MODE)
-            ?: arguments?.getString(ARG_CHART_MODE)
-        modeFlow.value = ChartRenderMode.fromId(initialRaw)
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putString(ARG_CHART_MODE, modeFlow.value.id)
     }
 
     override fun onCreateView(
@@ -103,24 +91,6 @@ class FullscreenChartDialog : DialogFragment() {
         val exceptionHandler = createSafeExceptionHandler(container.logger, "TRADE", "FULLSCREEN")
 
         binding.btnFsClose.setOnClickListener { dismiss() }
-        binding.btnFsEnableTv.setOnClickListener {
-            container.featureFlags.setFlag(FeatureFlagKey.TRADINGVIEW_WEBVIEW_ENABLED, true)
-        }
-        binding.btnFsChartModeToggle.setOnClickListener {
-            if (latestSnapshot?.session?.platform?.isMt5 == true) {
-                UiExtensions.showQuantSnackbar(
-                    binding.root,
-                    "⚡ MetaTrader 5 sử dụng biểu đồ nến trực tiếp từ Exness MT5 API (không dùng TradingView).",
-                    false
-                )
-                return@setOnClickListener
-            }
-            modeFlow.value = if (modeFlow.value == ChartRenderMode.BOT_STRUCTURE) {
-                ChartRenderMode.TV_WEB
-            } else {
-                ChartRenderMode.BOT_STRUCTURE
-            }
-        }
 
         val tfMap = mapOf(
             "5m" to binding.chipFs5m,
@@ -157,19 +127,19 @@ class FullscreenChartDialog : DialogFragment() {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 combine(
                     marketFlow,
-                    container.portfolioRepository.positions,
-                    container.featureFlags.config,
-                    modeFlow
-                ) { m, positions, flags, mode ->
-                    val isMt5 = m.session.platform.isMt5
-                    val effectiveMode = if (isMt5) ChartRenderMode.BOT_STRUCTURE else mode
-                    val isExnessLive = if (isMt5) {
-                        container.resolveTradeChartSymbolUseCase.isExnessLiveFeedActive()
+                    container.portfolioRepository.positions
+                ) { m, positions ->
+                    val isLotBased = m.session.platform.isLotBased
+                    val isExnessLive = if (isLotBased) {
+                        container.resolveTradeChartSymbolUseCase.isExnessLiveFeedActive(m.session.platform)
                     } else {
                         false
                     }
-                    val exnessQuote = if (isMt5) {
-                        container.resolveTradeChartSymbolUseCase.getExnessQuoteSnapshot(m.session.activeSymbol)
+                    val exnessQuote = if (isLotBased) {
+                        container.resolveTradeChartSymbolUseCase.getExnessQuoteSnapshot(
+                            m.session.activeSymbol,
+                            m.session.platform
+                        )
                     } else {
                         null
                     }
@@ -180,8 +150,6 @@ class FullscreenChartDialog : DialogFragment() {
                         recommendation = m.recommendation,
                         positions = positions,
                         change24h = m.change24h,
-                        tvAllowed = flags.isEnabled(FeatureFlagKey.TRADINGVIEW_WEBVIEW_ENABLED),
-                        chartMode = effectiveMode,
                         exnessQuote = exnessQuote,
                         isExnessLiveFeed = isExnessLive
                     )
@@ -203,91 +171,44 @@ class FullscreenChartDialog : DialogFragment() {
         tfMap.forEach { (tf, chip) ->
             UiExtensions.applySelectablePill(chip, sess.timeframe.equals(tf, ignoreCase = true))
         }
-        if (sess.platform.isMt5) {
-            UiExtensions.applyExnessChartPill(binding.btnFsChartModeToggle, snap.isExnessLiveFeed)
-        } else {
-            UiExtensions.applyChartModePill(binding.btnFsChartModeToggle, snap.chartMode)
-        }
 
-        renderTradingView(snap, price)
+        renderLightweightChart(snap, price)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun renderTradingView(snap: FullscreenSnapshot, price: Double) {
-        val isMt5 = snap.session.platform.isMt5
-        val effectiveMode = if (isMt5) ChartRenderMode.BOT_STRUCTURE else snap.chartMode
-        val exnessQuote = if (isMt5) snap.exnessQuote else null
-        val tvSymbol = requireContext().appContainer.resolveTradeChartSymbolUseCase
-            .toTradingViewSymbol(
-                symbol = snap.session.activeSymbol,
-                platform = snap.session.platform,
-                marketMode = snap.session.marketMode
-            )
-        if (isMt5) {
-            val tfUpper = snap.session.timeframe.uppercase(Locale.US)
-            binding.tvFsChartSourceBadge.text = when {
-                snap.isExnessLiveFeed && exnessQuote != null &&
-                    exnessQuote.bid > 0.0 && exnessQuote.ask > 0.0 ->
-                    "⚡ Exness MT5 • ${snap.session.activeSymbol} $tfUpper • Bid ${PriceFormatter.formatSmartPrice(exnessQuote.bid)} / Ask ${PriceFormatter.formatSmartPrice(exnessQuote.ask)}"
-                snap.isExnessLiveFeed ->
-                    "⚡ Exness MT5 • ${snap.session.activeSymbol} $tfUpper"
-                exnessQuote != null && exnessQuote.bid > 0.0 && exnessQuote.ask > 0.0 ->
-                    "📡 Spot BBO • ${snap.session.activeSymbol} $tfUpper • Bid ${PriceFormatter.formatSmartPrice(exnessQuote.bid)} / Ask ${PriceFormatter.formatSmartPrice(exnessQuote.ask)}"
-                else ->
-                    "⚡ MT5 Realtime • ${snap.session.activeSymbol} $tfUpper"
-            }
+    private fun renderLightweightChart(snap: FullscreenSnapshot, price: Double) {
+        val ctx = requireContext()
+        val platform = snap.session.platform
+        val exnessQuote = if (platform.isLotBased) snap.exnessQuote else null
+        val hasBidAsk = exnessQuote != null && exnessQuote.bid > 0.0 && exnessQuote.ask > 0.0
+        val bidAskPart = if (hasBidAsk) {
+            "Bid ${PriceFormatter.formatSmartPrice(exnessQuote!!.bid)} / Ask ${PriceFormatter.formatSmartPrice(exnessQuote.ask)}"
         } else {
-            binding.tvFsChartSourceBadge.text = "📊 $tvSymbol"
+            "${snap.session.activeSymbol} ${snap.session.timeframe.uppercase(Locale.US)}"
         }
 
-        if (!snap.tvAllowed) {
-            binding.fsTradingViewContainer.visibility = View.GONE
-            binding.layoutFsRamSaverChart.visibility = View.VISIBLE
-            binding.tvFsRamSaverTitle.text = if (isMt5) {
-                "⚡ Chế Độ Tiết Kiệm RAM (Biểu Đồ Exness MT5 Tạm Tắt)"
+        binding.tvFsChartSourceBadge.text = when (platform) {
+            TradingPlatform.BINANCE -> "⚡ Binance WS • Lightweight Chart"
+            TradingPlatform.EXNESS -> if (snap.isExnessLiveFeed) {
+                "⚡ Exness Direct WS • $bidAskPart"
             } else {
-                "⚡ Chế Độ Tiết Kiệm RAM (TradingView Tạm Tắt)"
+                "📡 Exness Demo • Spot BBO $bidAskPart"
             }
-            binding.btnFsEnableTv.text = if (isMt5) {
-                "⚡ Bật Lại Biểu Đồ Exness MT5"
+            TradingPlatform.MT5 -> if (snap.isExnessLiveFeed) {
+                "⚡ MT5 Bridge WS (150ms) • $bidAskPart"
             } else {
-                "📈 Bật Lại Biểu Đồ TradingView"
+                "📡 MT5 Demo • Spot BBO $bidAskPart"
             }
-            destroyLazyWebView()
-
-            val lastCandle = snap.candles.lastOrNull()
-            val rec = snap.recommendation
-            val e21 = rec?.ema21?.takeIf { it > 0.0 } ?: lastCandle?.ema21?.takeIf { it.isFinite() } ?: 0.0
-            val e50 = rec?.ema50?.takeIf { it > 0.0 } ?: lastCandle?.ema50?.takeIf { it.isFinite() } ?: 0.0
-            val e200 = rec?.ema200?.takeIf { it > 0.0 } ?: lastCandle?.ema200?.takeIf { it.isFinite() } ?: 0.0
-            val activePos = snap.positions.firstOrNull {
-                it.symbol.equals(snap.session.activeSymbol, ignoreCase = true)
-            }
-            val levelsLine = when {
-                activePos != null -> {
-                    val slTag = if (activePos.trailingActivated) "Trail SL" else "SL"
-                    "Vị thế ${activePos.side.id}: Entry ${PriceFormatter.formatSmartPrice(activePos.entryPrice)} • " +
-                        "$slTag ${PriceFormatter.formatSmartPrice(activePos.stopLoss)} • " +
-                        "TP ${PriceFormatter.formatSmartPrice(activePos.takeProfit)}"
-                }
-                rec != null -> {
-                    "Bot ${rec.recommendedSide.id}: Entry ${PriceFormatter.formatSmartPrice(rec.recommendedEntry)} • " +
-                        "SL ${PriceFormatter.formatSmartPrice(rec.stopLoss)} • " +
-                        "TP2 ${PriceFormatter.formatSmartPrice(rec.tp2Price)}"
-                }
-                else -> "Đang tải tín hiệu 8 Lớp & ICT..."
-            }
-            binding.tvFsRamSaverSummary.text =
-                "Giá: ${PriceFormatter.formatSmartPrice(price)}\n" +
-                    "E21: ${PriceFormatter.formatSmartPrice(e21)} • E50: ${PriceFormatter.formatSmartPrice(e50)} • E200: ${PriceFormatter.formatSmartPrice(e200)}\n" +
-                    levelsLine
-            return
+        }
+        if (platform == TradingPlatform.BINANCE || snap.isExnessLiveFeed) {
+            binding.tvFsChartSourceBadge.setBackgroundResource(R.drawable.bg_pill_bull)
+            binding.tvFsChartSourceBadge.setTextColor(ContextCompat.getColor(ctx, R.color.bull_green))
+        } else {
+            binding.tvFsChartSourceBadge.setBackgroundResource(R.drawable.bg_pill_info)
+            binding.tvFsChartSourceBadge.setTextColor(ContextCompat.getColor(ctx, R.color.info_blue))
         }
 
-        binding.layoutFsRamSaverChart.visibility = View.GONE
-        binding.fsTradingViewContainer.visibility = View.VISIBLE
-
-        val web = lazyWebView ?: WebView(requireContext()).apply {
+        val web = lazyWebView ?: WebView(ctx).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -298,7 +219,7 @@ class FullscreenChartDialog : DialogFragment() {
             settings.allowContentAccess = false
             settings.cacheMode = WebSettings.LOAD_NO_CACHE
             webViewClient = UiExtensions.createSafeTradingViewWebViewClient(
-                onPageReady = { url -> onWebViewPageReady(url) }
+                onPageReady = { onWebViewPageReady() }
             )
             setBackgroundColor(0xFF0B0E11.toInt())
             binding.fsTradingViewContainer.removeAllViews()
@@ -306,67 +227,45 @@ class FullscreenChartDialog : DialogFragment() {
             lazyWebView = this
         }
 
-        if (effectiveMode == ChartRenderMode.BOT_STRUCTURE) {
-            lastTvKey = ""
-            if (loadedMode != ChartRenderMode.BOT_STRUCTURE) {
-                loadedMode = ChartRenderMode.BOT_STRUCTURE
-                botHtmlReady = false
-                lastStructureFullKey = ""
-                lastStructureTickKey = ""
-                val activePos = snap.positions.firstOrNull {
-                    it.symbol.equals(snap.session.activeSymbol, ignoreCase = true)
-                }
-                val initialJson = ChartStructureOverlayBuilder.buildPayloadJson(
-                    symbol = snap.session.activeSymbol,
-                    timeframe = snap.session.timeframe,
-                    candles = snap.candles,
-                    livePrice = price,
-                    recommendation = snap.recommendation,
-                    activePosition = activePos,
-                    exnessQuote = exnessQuote
-                )
-                val html = TradingViewLightweightHtml.buildHtml(requireContext(), initialJson)
-                web.loadDataWithBaseURL(
-                    TradingViewLightweightHtml.BASE_URL,
-                    html,
-                    "text/html",
-                    "UTF-8",
-                    null
-                )
-            } else if (botHtmlReady) {
-                pushBotStructureToWebView(web, snap, price)
-            }
-        } else {
-            // Binance platform (Spot & Futures)
+        if (!botHtmlLoaded) {
+            botHtmlLoaded = true
             botHtmlReady = false
             lastStructureFullKey = ""
             lastStructureTickKey = ""
-            val tvKey = "TV_WEB|$tvSymbol|${snap.session.timeframe}"
-            if (loadedMode != ChartRenderMode.TV_WEB || tvKey != lastTvKey) {
-                loadedMode = ChartRenderMode.TV_WEB
-                lastTvKey = tvKey
-                val html = UiExtensions.buildTradingViewEmbedHtml(
-                    tvSymbol = tvSymbol,
-                    timeframe = snap.session.timeframe,
-                    showSideToolbar = true
-                )
-                web.loadDataWithBaseURL("https://s3.tradingview.com", html, "text/html", "UTF-8", null)
+            val activePos = snap.positions.firstOrNull {
+                it.symbol.equals(snap.session.activeSymbol, ignoreCase = true)
             }
+            val initialJson = ChartStructureOverlayBuilder.buildPayloadJson(
+                symbol = snap.session.activeSymbol,
+                timeframe = snap.session.timeframe,
+                candles = snap.candles,
+                livePrice = price,
+                recommendation = snap.recommendation,
+                activePosition = activePos,
+                exnessQuote = exnessQuote
+            )
+            val html = TradingViewLightweightHtml.buildHtml(ctx, initialJson)
+            web.loadDataWithBaseURL(
+                TradingViewLightweightHtml.BASE_URL,
+                html,
+                "text/html",
+                "UTF-8",
+                null
+            )
+        } else if (botHtmlReady) {
+            pushBotStructureToWebView(web, snap, price)
         }
     }
 
-    private fun onWebViewPageReady(url: String?) {
+    private fun onWebViewPageReady() {
         val web = lazyWebView ?: return
         val snap = latestSnapshot ?: return
-        if (_binding == null || !snap.tvAllowed) return
-        if (loadedMode == ChartRenderMode.BOT_STRUCTURE) {
-            if (url != null && url.contains("tradingview.com", ignoreCase = true)) return
-            botHtmlReady = true
-            lastStructureFullKey = ""
-            lastStructureTickKey = ""
-            val price = if (snap.live.price > 0.0) snap.live.price else (snap.recommendation?.currentPrice ?: 0.0)
-            pushBotStructureToWebView(web, snap, price)
-        }
+        if (_binding == null) return
+        botHtmlReady = true
+        lastStructureFullKey = ""
+        lastStructureTickKey = ""
+        val price = if (snap.live.price > 0.0) snap.live.price else (snap.recommendation?.currentPrice ?: 0.0)
+        pushBotStructureToWebView(web, snap, price)
     }
 
     private fun pushBotStructureToWebView(web: WebView, snap: FullscreenSnapshot, price: Double) {
@@ -377,7 +276,7 @@ class FullscreenChartDialog : DialogFragment() {
         }
         val rec = snap.recommendation
         val lastCandle = snap.candles.lastOrNull()
-        val exnessQuote = if (snap.session.platform.isMt5) snap.exnessQuote else null
+        val exnessQuote = if (snap.session.platform.isLotBased) snap.exnessQuote else null
 
         val recKey = if (rec == null) {
             "none"
@@ -437,9 +336,8 @@ class FullscreenChartDialog : DialogFragment() {
     private fun destroyLazyWebView() {
         val web = lazyWebView
         lazyWebView = null
-        loadedMode = null
+        botHtmlLoaded = false
         botHtmlReady = false
-        lastTvKey = ""
         lastStructureFullKey = ""
         lastStructureTickKey = ""
         if (web == null) return
@@ -466,15 +364,7 @@ class FullscreenChartDialog : DialogFragment() {
     override fun onDismiss(dialog: DialogInterface) {
         destroyLazyWebView()
         if (isAdded) {
-            val resultMode = if (latestSnapshot?.session?.platform?.isMt5 == true) {
-                ChartRenderMode.BOT_STRUCTURE
-            } else {
-                modeFlow.value
-            }
-            val result = Bundle().apply {
-                putString(EXTRA_CHART_MODE, resultMode.id)
-            }
-            parentFragmentManager.setFragmentResult(RESULT_DISMISSED, result)
+            parentFragmentManager.setFragmentResult(RESULT_DISMISSED, Bundle.EMPTY)
         }
         super.onDismiss(dialog)
     }
@@ -488,14 +378,7 @@ class FullscreenChartDialog : DialogFragment() {
     companion object {
         const val TAG = "FullscreenChartDialog"
         const val RESULT_DISMISSED = "fullscreen_chart_dismissed"
-        const val EXTRA_CHART_MODE = "extra_chart_mode"
-        private const val ARG_CHART_MODE = "arg_chart_mode"
 
-        fun newInstance(chartMode: ChartRenderMode = ChartRenderMode.BOT_STRUCTURE): FullscreenChartDialog =
-            FullscreenChartDialog().apply {
-                arguments = Bundle().apply {
-                    putString(ARG_CHART_MODE, chartMode.id)
-                }
-            }
+        fun newInstance(): FullscreenChartDialog = FullscreenChartDialog()
     }
 }

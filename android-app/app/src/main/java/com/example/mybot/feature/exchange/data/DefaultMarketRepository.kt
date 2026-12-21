@@ -3,6 +3,7 @@ package com.example.mybot.feature.exchange.data
 import com.example.mybot.core.common.AppError
 import com.example.mybot.core.common.AppResult
 import com.example.mybot.core.common.DispatcherProvider
+import com.example.mybot.core.common.ExnessApiSigner
 import com.example.mybot.core.common.createSafeExceptionHandler
 import com.example.mybot.core.common.getOrNull
 import com.example.mybot.core.contracts.AccountEnv
@@ -27,7 +28,9 @@ import com.example.mybot.core.contracts.TradingSessionState
 import com.example.mybot.core.contracts.WalletAsset
 import com.example.mybot.core.logging.AppLogger
 import com.example.mybot.core.network.BinanceWebSocketManager
+import com.example.mybot.core.network.ExnessWebSocketManager
 import com.example.mybot.core.network.MiniTickerTick
+import com.example.mybot.core.network.Mt5BridgeWebSocketManager
 import com.example.mybot.core.storage.BotStateStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -194,6 +197,12 @@ class DefaultMarketRepository(
     private var lastWsActiveAggTradeMs: Long = 0L
 
     @Volatile
+    private var lastExnessWsTickMs: Long = 0L
+
+    @Volatile
+    private var lastMt5BridgeWsTickMs: Long = 0L
+
+    @Volatile
     private var lastTickerBatchPushMs: Long = 0L
 
     @Volatile
@@ -258,12 +267,30 @@ class DefaultMarketRepository(
             val sess = _session.value
             if (sess.platform == TradingPlatform.BINANCE) {
                 _livePrice.update { it.copy(wsConnected = connected, wsStatusText = statusText) }
-            } else if (sess.platform.isMt5 && shouldAcceptMt5BinanceWsForSymbol(sess.activeSymbol)) {
-                val badge = if (connected) "BINANCE WS" else resolveMt5LiveStatusLabel(sess.activeSymbol)
+            } else if (sess.platform.isLotBased && shouldAcceptLotBinanceWsForSymbol(sess.platform, sess.activeSymbol)) {
+                val badge = if (connected) "BINANCE WS" else resolveLotPlatformStatusLabel(sess.platform, sess.activeSymbol)
                 _livePrice.update { it.copy(wsConnected = connected || it.price > 0.0, wsStatusText = badge) }
             }
         },
         onMiniTickersBatch = { batch -> handleWsMiniTickers(batch) }
+    )
+
+    private val exnessWsManager = ExnessWebSocketManager(
+        client = httpClient,
+        dispatchers = dispatchers,
+        logger = logger,
+        scope = scope,
+        onTick = { symbol, bid, ask, tsMs -> onExnessWsTick(symbol, bid, ask, tsMs) },
+        onStatusChanged = { connected, statusText -> onExnessWsStatusChanged(connected, statusText) }
+    )
+
+    private val mt5BridgeWsManager = Mt5BridgeWebSocketManager(
+        client = httpClient,
+        dispatchers = dispatchers,
+        logger = logger,
+        scope = scope,
+        onTick = { symbol, bid, ask, timeMs -> onMt5BridgeWsTick(symbol, bid, ask, timeMs) },
+        onStatusChanged = { connected, statusText -> onMt5BridgeWsStatusChanged(connected, statusText) }
     )
 
     init {
@@ -275,12 +302,21 @@ class DefaultMarketRepository(
         val platform = meta.platform
         var env = meta.env
 
-        // Smooth MT5 auto-fallback to DEMO on cold start if MAINNET has neither Bridge URL nor MetaApi Cloud
+        // Smooth MT5 auto-fallback to DEMO on cold start if MAINNET has no PC/VPS Bridge configured
         if (platform.isMt5 && !env.isTestnet) {
             val mt5Creds = settingsRepository.loadCredentials(TradingPlatform.MT5, AccountEnv.MAINNET)
-            val hasDirectTransport = mt5Creds.mt5BridgeUrl.isNotBlank() ||
-                (mt5Creds.mt5ApiToken.isNotBlank() && mt5Creds.mt5AccountId.isNotBlank())
-            if (!hasDirectTransport) {
+            if (mt5Creds.mt5BridgeUrl.isBlank()) {
+                env = AccountEnv.TESTNET
+                stateStore.saveSessionMeta(platform, env)
+            }
+        }
+
+        // Smooth EXNESS auto-fallback to DEMO on cold start if MAINNET has no valid API credentials
+        if (platform.isExness && !env.isTestnet) {
+            val exCreds = settingsRepository.loadCredentials(TradingPlatform.EXNESS, AccountEnv.MAINNET)
+            val hasExCreds = exCreds.exnessAccountId.isNotBlank() &&
+                ExnessApiSigner.detectAuthMode(exCreds.apiKey, exCreds.apiSecret) != null
+            if (!hasExCreds) {
                 env = AccountEnv.TESTNET
                 stateStore.saveSessionMeta(platform, env)
             }
@@ -306,10 +342,9 @@ class DefaultMarketRepository(
             price = 0.0,
             direction = 0,
             wsConnected = false,
-            wsStatusText = if (platform == TradingPlatform.BINANCE) {
-                "ĐANG KẾT NỐI WS..."
-            } else {
-                resolveMt5LiveStatusLabel(activeSym)
+            wsStatusText = when (platform) {
+                TradingPlatform.BINANCE -> "ĐANG KẾT NỐI WS..."
+                TradingPlatform.EXNESS, TradingPlatform.MT5 -> resolveLotPlatformStatusLabel(platform, activeSym)
             },
             lastSyncTime = "--:--:--"
         )
@@ -340,7 +375,7 @@ class DefaultMarketRepository(
                 } catch (t: Throwable) {
                     logger.w(FEATURE, "TICK", "Lỗi chu kỳ cập nhật giá nhanh", throwable = t)
                 }
-                val pollIntervalMs = if (_session.value.platform.isMt5) {
+                val pollIntervalMs = if (_session.value.platform.isLotBased) {
                     MT5_FAST_POLL_INTERVAL_MS
                 } else {
                     FAST_POLL_INTERVAL_MS
@@ -398,6 +433,8 @@ class DefaultMarketRepository(
         scanJob?.cancel()
         scanJob = null
         wsManager.disconnect()
+        exnessWsManager.disconnect()
+        mt5BridgeWsManager.disconnect()
     }
 
     override fun forceReconnectRealtimeStreams() {
@@ -413,8 +450,24 @@ class DefaultMarketRepository(
         reconnectStreamForCurrentState()
     }
 
+    /**
+     * Reconnects active realtime WebSocket streams if (and only if) realtime loops are already running,
+     * ensuring credential/transport updates take effect immediately without starting loops in offline tests.
+     */
+    fun reconnectRealtimeStreamsIfRunning() {
+        if (loopsRunning.get()) {
+            reconnectStreamForCurrentState()
+        }
+    }
+
     override fun getLastRealtimeTickMs(): Long =
-        maxOf(lastAnyTickMs, maxOf(lastWsTickMs, lastTickerRefreshMs))
+        maxOf(
+            lastAnyTickMs,
+            maxOf(
+                lastWsTickMs,
+                maxOf(lastExnessWsTickMs, maxOf(lastMt5BridgeWsTickMs, lastTickerRefreshMs))
+            )
+        )
 
     override suspend fun refreshNow(forceOhlcv: Boolean): AppResult<Unit> = withContext(dispatchers.io) {
         val activeRes = refreshActiveMarket(forceOhlcv = forceOhlcv)
@@ -438,16 +491,31 @@ class DefaultMarketRepository(
         var resolvedEnv = desiredEnv
         var fallbackNotice: String? = null
 
-        // Smooth MT5 MAINNET -> MT5 DEMO fallback if neither PC Bridge nor MetaApi Cloud is configured/reachable
+        // Smooth MT5 MAINNET -> MT5 DEMO fallback if PC/VPS Bridge is not configured or unreachable
         if (platform.isMt5 && !resolvedEnv.isTestnet) {
             val mt5Creds = settingsRepository.loadCredentials(TradingPlatform.MT5, AccountEnv.MAINNET)
-            val hasDirectTransport = mt5Creds.mt5BridgeUrl.isNotBlank() ||
-                (mt5Creds.mt5ApiToken.isNotBlank() && mt5Creds.mt5AccountId.isNotBlank())
-            if (!hasDirectTransport) {
+            if (mt5Creds.mt5BridgeUrl.isBlank()) {
                 resolvedEnv = AccountEnv.TESTNET
-                fallbackNotice = "Android không chạy terminal64.exe (IPC -10003). Hãy cấu hình MetaApi Cloud hoặc PC Bridge, hoặc dùng MT5 DEMO (\$10,000 USD)!"
+                fallbackNotice = "Android không chạy terminal64.exe (IPC -10003). Hãy cấu hình MT5 PC/VPS Bridge, chuyển sang EXNESS Direct API, hoặc dùng MT5 DEMO (\$10,000 USD)!"
             } else {
                 val verifyRes = strategyRegistry.get(TradingPlatform.MT5).verifyCredentials(AccountEnv.MAINNET, mt5Creds)
+                if (verifyRes is AppResult.Failure) {
+                    resolvedEnv = AccountEnv.TESTNET
+                    fallbackNotice = verifyRes.error.userMessage
+                }
+            }
+        }
+
+        // Smooth EXNESS MAINNET -> EXNESS DEMO fallback if API Key/Secret/AccountId is not configured or rejected
+        if (platform.isExness && !resolvedEnv.isTestnet) {
+            val exCreds = settingsRepository.loadCredentials(TradingPlatform.EXNESS, AccountEnv.MAINNET)
+            val hasExCreds = exCreds.exnessAccountId.isNotBlank() &&
+                ExnessApiSigner.detectAuthMode(exCreds.apiKey, exCreds.apiSecret) != null
+            if (!hasExCreds) {
+                resolvedEnv = AccountEnv.TESTNET
+                fallbackNotice = "Chưa cấu hình Exness Direct API (Account ID + Ed25519 Private Key hoặc Bearer Token). Tạm dùng EXNESS DEMO (\$10,000 USD)!"
+            } else {
+                val verifyRes = strategyRegistry.get(TradingPlatform.EXNESS).verifyCredentials(AccountEnv.MAINNET, exCreds)
                 if (verifyRes is AppResult.Failure) {
                     resolvedEnv = AccountEnv.TESTNET
                     fallbackNotice = verifyRes.error.userMessage
@@ -483,7 +551,8 @@ class DefaultMarketRepository(
             wsConnected = false,
             wsStatusText = when (platform) {
                 TradingPlatform.BINANCE -> "ĐANG KẾT NỐI WS..."
-                TradingPlatform.MT5 -> resolveMt5LiveStatusLabel(activeSym)
+                TradingPlatform.EXNESS -> resolveLotPlatformStatusLabel(TradingPlatform.EXNESS, activeSym)
+                TradingPlatform.MT5 -> resolveLotPlatformStatusLabel(TradingPlatform.MT5, activeSym)
             },
             lastSyncTime = "--:--:--"
         )
@@ -519,7 +588,7 @@ class DefaultMarketRepository(
             return AppResult.Success("Đang ở môi trường ${targetEnv.labelFor(current.platform)}")
         }
         sessionGeneration.incrementAndGet()
-        if (!current.platform.isMt5 && !targetEnv.isTestnet) {
+        if (current.platform == TradingPlatform.BINANCE && !targetEnv.isTestnet) {
             val creds = settingsRepository.loadCredentials(current.platform, AccountEnv.MAINNET)
             if (creds.apiKey.isBlank() || creds.apiSecret.isBlank()) {
                 logger.w(
@@ -583,7 +652,20 @@ class DefaultMarketRepository(
 
         persistMarketSettings(updated)
         if (symbolOrTfChanged) {
-            reconnectStreamForCurrentState()
+            val symbolOnlyChanged = !scanContextChanged && newSymbol != current.activeSymbol
+            val switchedInPlace = when {
+                symbolOnlyChanged && updated.platform.isMt5 && mt5BridgeWsManager.isConnected() -> {
+                    val suffix = mt5StrategyOrNull()?.getConfiguredExnessSuffix().orEmpty()
+                    mt5BridgeWsManager.switchSymbol(newSymbol, suffix)
+                }
+                symbolOnlyChanged && updated.platform.isExness && exnessWsManager.isConnected() -> {
+                    exnessWsManager.updateInstruments(collectExnessWsInstruments(newSymbol))
+                }
+                else -> false
+            }
+            if (!switchedInPlace) {
+                reconnectStreamForCurrentState()
+            }
         }
 
         val res = refreshActiveMarket(forceOhlcv = symbolOrTfChanged)
@@ -854,9 +936,23 @@ class DefaultMarketRepository(
     internal fun shouldPollActiveRest(nowMs: Long = System.currentTimeMillis()): Boolean =
         !isBinanceWsHealthy(nowMs)
 
-    private fun isMt5CryptoWsHealthy(sess: TradingSessionState, nowMs: Long = System.currentTimeMillis()): Boolean {
+    private fun isExnessDirectWsHealthy(sess: TradingSessionState, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (!sess.platform.isExness) return false
+        if (!exnessWsManager.isConnected()) return false
+        val last = lastExnessWsTickMs
+        return last > 0L && (nowMs - last) <= WS_STALE_FALLBACK_MS
+    }
+
+    private fun isMt5BridgeWsHealthy(sess: TradingSessionState, nowMs: Long = System.currentTimeMillis()): Boolean {
         if (!sess.platform.isMt5) return false
-        if (!shouldAcceptMt5BinanceWsForSymbol(sess.activeSymbol)) return false
+        if (!mt5BridgeWsManager.isConnected()) return false
+        val last = lastMt5BridgeWsTickMs
+        return last > 0L && (nowMs - last) <= WS_STALE_FALLBACK_MS
+    }
+
+    private fun isLotCryptoWsHealthy(sess: TradingSessionState, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (!sess.platform.isLotBased) return false
+        if (!shouldAcceptLotBinanceWsForSymbol(sess.platform, sess.activeSymbol)) return false
         val last = lastWsActiveAggTradeMs
         return last > 0L && (nowMs - last) <= WS_STALE_FALLBACK_MS
     }
@@ -867,20 +963,27 @@ class DefaultMarketRepository(
         val strategy = strategyRegistry.get(sess.platform)
         val now = System.currentTimeMillis()
         val wsHealthy = isBinanceWsHealthy(now)
-        val mt5WsHealthy = isMt5CryptoWsHealthy(sess, now)
+        val exnessWsHealthy = isExnessDirectWsHealthy(sess, now)
+        val mt5BridgeWsHealthy = isMt5BridgeWsHealthy(sess, now)
+        val lotCryptoWsHealthy = isLotCryptoWsHealthy(sess, now)
 
-        if (!wsHealthy && !mt5WsHealthy) {
+        if (!wsHealthy && !exnessWsHealthy && !mt5BridgeWsHealthy && !lotCryptoWsHealthy) {
             val fetched = strategy.fetchCurrentPrice(sess.activeSymbol, sess.marketMode).getOrNull()
             if (sessionGeneration.get() != gen) return
             if (fetched != null && fetched.isFinite() && fetched > 0.0) {
                 applyLivePriceUpdate(sess.activeSymbol, fetched, fromWebSocket = false)
             }
-            if (sess.platform.isMt5 &&
+            if (sess.platform.isLotBased &&
                 sess.activeSymbol.equals("XAU/USD", ignoreCase = true) &&
                 loopsRunning.get()
             ) {
+                val hasDedicatedDirectTransport = when (sess.platform) {
+                    TradingPlatform.MT5 -> mt5StrategyOrNull()?.hasActiveDirectTransport() == true
+                    TradingPlatform.EXNESS -> exnessStrategyOrNull()?.getActiveWsConnectionInfo() != null
+                    TradingPlatform.BINANCE -> false
+                }
                 val mt5Strat = mt5StrategyOrNull()
-                val needPaxgWs = mt5Strat?.isExnessLiveFeedActive() != true &&
+                val needPaxgWs = !hasDedicatedDirectTransport &&
                     mt5Strat?.isGoldUsingPaxgFallback() == true
                 if (needPaxgWs != mt5PaxgWsActive) {
                     reconnectStreamForCurrentState()
@@ -903,7 +1006,7 @@ class DefaultMarketRepository(
             if (posSymbol.equals(sess.activeSymbol, ignoreCase = true) && posMode == sess.marketMode) continue
             val cachedLive = latestPrices[posSymbol]?.takeIf { it.isFinite() && it > 0.0 }
             val p = when {
-                wsHealthy && cachedLive != null -> cachedLive
+                (wsHealthy || exnessWsHealthy) && cachedLive != null -> cachedLive
                 else -> {
                     val fetched = strategy.fetchCurrentPrice(posSymbol, posMode).getOrNull()
                         ?.takeIf { it.isFinite() && it > 0.0 }
@@ -1051,7 +1154,11 @@ class DefaultMarketRepository(
 
         val enriched = analysisEngine.enrichCandles(fetchedCandles)
         val wsPrice = latestPrices[sess.activeSymbol]
-        val resolvedPrice = if (wsPrice != null && wsPrice > 0.0 && (isBinanceWsHealthy() || isMt5CryptoWsHealthy(sess))) {
+        val hasFreshWsPrice = isBinanceWsHealthy() ||
+            isExnessDirectWsHealthy(sess) ||
+            isMt5BridgeWsHealthy(sess) ||
+            isLotCryptoWsHealthy(sess)
+        val resolvedPrice = if (wsPrice != null && wsPrice > 0.0 && hasFreshWsPrice) {
             wsPrice
         } else {
             enriched.last().close
@@ -1127,7 +1234,8 @@ class DefaultMarketRepository(
                 wsConnected = if (sess.platform == TradingPlatform.BINANCE) cur.wsConnected else true,
                 wsStatusText = when (sess.platform) {
                     TradingPlatform.BINANCE -> cur.wsStatusText
-                    TradingPlatform.MT5 -> resolveMt5LiveStatusLabel(sess.activeSymbol)
+                    TradingPlatform.EXNESS -> resolveLotPlatformStatusLabel(TradingPlatform.EXNESS, sess.activeSymbol)
+                    TradingPlatform.MT5 -> resolveLotPlatformStatusLabel(TradingPlatform.MT5, sess.activeSymbol)
                 },
                 lastSyncTime = formatClock(syncNowMs)
             )
@@ -1344,15 +1452,15 @@ class DefaultMarketRepository(
             if (held.isNotEmpty()) return held.take(maxCoins.coerceIn(1, 40))
         }
 
-        if (platform.isMt5) {
-            val allMt5 = strategyRegistry.get(TradingPlatform.MT5).getAvailableSymbols()
+        if (platform.isLotBased) {
+            val allLotSymbols = strategyRegistry.get(platform).getAvailableSymbols()
             if (allowedSymbols.isNotEmpty()) {
                 return allowedSymbols
-                    .map { analysisEngine.normalizeSymbol(it, TradingPlatform.MT5) }
+                    .map { analysisEngine.normalizeSymbol(it, platform) }
                     .distinct()
                     .take(maxCoins.coerceIn(1, 40))
             }
-            return allMt5
+            return allLotSymbols
         }
 
         val cap = maxCoins.coerceIn(1, 40)
@@ -1449,14 +1557,14 @@ class DefaultMarketRepository(
 
     private fun handleWsPriceTick(symbol: String, price: Double) {
         val sess = _session.value
-        if (sess.platform == TradingPlatform.MT5) {
-            if (!shouldAcceptMt5BinanceWsForSymbol(symbol)) return
+        if (sess.platform.isLotBased) {
+            if (!shouldAcceptLotBinanceWsForSymbol(sess.platform, symbol)) return
             if (!symbol.equals(sess.activeSymbol, ignoreCase = true)) return
             val now = System.currentTimeMillis()
             lastWsTickMs = now
             lastAnyTickMs = now
             lastWsActiveAggTradeMs = now
-            applyLivePriceUpdate(symbol, price, fromWebSocket = true)
+            applyLivePriceUpdate(symbol, price, fromWebSocket = true, wsStatusOverride = "BINANCE WS")
             return
         }
         if (sess.platform != TradingPlatform.BINANCE) return
@@ -1471,8 +1579,8 @@ class DefaultMarketRepository(
     private fun handleWsMiniTickers(batch: Map<String, MiniTickerTick>) {
         if (batch.isEmpty()) return
         val sess = _session.value
-        if (sess.platform == TradingPlatform.MT5) {
-            handleMt5WsMiniTickers(sess, batch)
+        if (sess.platform.isLotBased) {
+            handleLotWsMiniTickers(sess, batch)
             return
         }
         if (sess.platform != TradingPlatform.BINANCE) return
@@ -1553,16 +1661,19 @@ class DefaultMarketRepository(
         }
     }
 
-    private fun handleMt5WsMiniTickers(sess: TradingSessionState, batch: Map<String, MiniTickerTick>) {
-        val mt5Strat = mt5StrategyOrNull()
-        if (mt5Strat?.isExnessLiveFeedActive() == true) {
-            return
+    private fun handleLotWsMiniTickers(sess: TradingSessionState, batch: Map<String, MiniTickerTick>) {
+        val hasDedicatedFeed = when (sess.platform) {
+            TradingPlatform.MT5 -> mt5StrategyOrNull()?.isExnessLiveFeedActive() == true
+            TradingPlatform.EXNESS -> exnessStrategyOrNull()?.getActiveWsConnectionInfo() != null
+            TradingPlatform.BINANCE -> false
         }
+        if (hasDedicatedFeed) return
+        val mt5Strat = mt5StrategyOrNull()
         val mapped = HashMap<String, MiniTickerTick>(8)
-        for ((binSym, mt5Sym) in BINANCE_TO_MT5_CRYPTO) {
+        for ((binSym, lotSym) in BINANCE_TO_MT5_CRYPTO) {
             val tick = batch[binSym] ?: continue
             if (tick.price.isFinite() && tick.price > 0.0) {
-                mapped[mt5Sym] = tick.copy(symbol = mt5Sym)
+                mapped[lotSym] = tick.copy(symbol = lotSym)
             }
         }
         if (mt5Strat?.isGoldUsingPaxgFallback() == true) {
@@ -1575,14 +1686,17 @@ class DefaultMarketRepository(
         val now = System.currentTimeMillis()
         lastWsTickMs = now
         lastAnyTickMs = now
-        for ((mt5Sym, tick) in mapped) {
-            if (!mt5Sym.equals(sess.activeSymbol, ignoreCase = true) || (now - lastWsActiveAggTradeMs) > 800L) {
-                latestPrices[mt5Sym] = tick.price
+        for ((lotSym, tick) in mapped) {
+            if (!lotSym.equals(sess.activeSymbol, ignoreCase = true) || (now - lastWsActiveAggTradeMs) > 800L) {
+                latestPrices[lotSym] = tick.price
             }
         }
         val activeTick = mapped[sess.activeSymbol.uppercase(Locale.US)]
-        if (activeTick != null && (now - lastWsActiveAggTradeMs) > 800L && shouldAcceptMt5BinanceWsForSymbol(sess.activeSymbol)) {
-            applyLivePriceUpdate(sess.activeSymbol, activeTick.price, fromWebSocket = true)
+        if (activeTick != null &&
+            (now - lastWsActiveAggTradeMs) > 800L &&
+            shouldAcceptLotBinanceWsForSymbol(sess.platform, sess.activeSymbol)
+        ) {
+            applyLivePriceUpdate(sess.activeSymbol, activeTick.price, fromWebSocket = true, wsStatusOverride = "BINANCE WS")
         }
         if (now - lastTickerBatchPushMs >= WS_TICKER_BATCH_THROTTLE_MS) {
             val current = _tickers.value
@@ -1613,7 +1727,98 @@ class DefaultMarketRepository(
         }
         if (now - lastPositionsPushMs >= WS_POSITIONS_PUSH_THROTTLE_MS) {
             lastPositionsPushMs = now
-            onFastTickPrices?.invoke(buildTrackedPricesSnapshot(expectedPlatform = TradingPlatform.MT5))
+            onFastTickPrices?.invoke(buildTrackedPricesSnapshot(expectedPlatform = sess.platform))
+        }
+    }
+
+    private fun onExnessWsTick(canonicalSymbol: String, bid: Double, ask: Double, timestampMs: Long) {
+        exnessStrategyOrNull()?.updateLiveQuoteFromWs(canonicalSymbol, bid, ask, timestampMs)
+        val sess = _session.value
+        if (!sess.platform.isExness) return
+        val mid = (bid + ask) * 0.5
+        if (!mid.isFinite() || mid <= 0.0) return
+
+        val now = System.currentTimeMillis()
+        lastExnessWsTickMs = now
+        lastAnyTickMs = now
+        latestPrices[canonicalSymbol] = mid
+
+        if (canonicalSymbol.equals(sess.activeSymbol, ignoreCase = true)) {
+            applyLivePriceUpdate(
+                symbol = sess.activeSymbol,
+                price = mid,
+                fromWebSocket = true,
+                wsStatusOverride = "EXNESS DIRECT WS"
+            )
+        } else {
+            patchSingleTickerRowThrottled(canonicalSymbol, mid, now)
+            if (now - lastPositionsPushMs >= WS_POSITIONS_PUSH_THROTTLE_MS) {
+                lastPositionsPushMs = now
+                onFastTickPrices?.invoke(buildTrackedPricesSnapshot(expectedPlatform = TradingPlatform.EXNESS))
+            }
+        }
+    }
+
+    private fun onExnessWsStatusChanged(connected: Boolean, statusText: String) {
+        exnessStrategyOrNull()?.setExnessWsConnected(connected)
+        val sess = _session.value
+        if (!sess.platform.isExness) return
+        val label = if (connected) statusText else resolveLotPlatformStatusLabel(TradingPlatform.EXNESS, sess.activeSymbol)
+        _livePrice.update { it.copy(wsConnected = connected || it.price > 0.0, wsStatusText = label) }
+    }
+
+    private fun onMt5BridgeWsTick(symbol: String, bid: Double, ask: Double, timeMs: Long) {
+        val canonical = analysisEngine.normalizeSymbol(symbol, TradingPlatform.MT5)
+        if (canonical.isBlank()) return
+        mt5StrategyOrNull()?.updateLiveQuoteFromBridgeWs(canonical, bid, ask, timeMs)
+        val sess = _session.value
+        if (!sess.platform.isMt5) return
+        val mid = (bid + ask) * 0.5
+        if (!mid.isFinite() || mid <= 0.0) return
+
+        val now = System.currentTimeMillis()
+        lastMt5BridgeWsTickMs = now
+        lastAnyTickMs = now
+        latestPrices[canonical] = mid
+
+        if (canonical.equals(sess.activeSymbol, ignoreCase = true)) {
+            applyLivePriceUpdate(
+                symbol = sess.activeSymbol,
+                price = mid,
+                fromWebSocket = true,
+                wsStatusOverride = Mt5BridgeWebSocketManager.DEFAULT_CONNECTED_STATUS
+            )
+        } else {
+            patchSingleTickerRowThrottled(canonical, mid, now)
+            if (now - lastPositionsPushMs >= WS_POSITIONS_PUSH_THROTTLE_MS) {
+                lastPositionsPushMs = now
+                onFastTickPrices?.invoke(buildTrackedPricesSnapshot(expectedPlatform = TradingPlatform.MT5))
+            }
+        }
+    }
+
+    private fun onMt5BridgeWsStatusChanged(connected: Boolean, statusText: String) {
+        mt5StrategyOrNull()?.setBridgeWsConnected(connected)
+        val sess = _session.value
+        if (!sess.platform.isMt5) return
+        val label = if (connected) statusText else resolveLotPlatformStatusLabel(TradingPlatform.MT5, sess.activeSymbol)
+        _livePrice.update { it.copy(wsConnected = connected || it.price > 0.0, wsStatusText = label) }
+    }
+
+    private fun patchSingleTickerRowThrottled(symbol: String, price: Double, now: Long) {
+        if (now - lastSingleTickerPatchMs < WS_SINGLE_TICKER_PATCH_THROTTLE_MS) return
+        val currentTickers = _tickers.value
+        val idx = currentTickers.indexOfFirst { it.symbol.equals(symbol, ignoreCase = true) }
+        if (idx >= 0 && currentTickers[idx].price != price) {
+            val old = currentTickers[idx]
+            val patched = currentTickers.toMutableList()
+            patched[idx] = old.copy(
+                price = price,
+                high24h = if (old.high24h > 0.0) maxOf(old.high24h, price) else price,
+                low24h = if (old.low24h > 0.0) minOf(old.low24h, price) else price
+            )
+            lastSingleTickerPatchMs = now
+            _tickers.value = patched
         }
     }
 
@@ -1626,7 +1831,7 @@ class DefaultMarketRepository(
         val sess = _session.value
         val acceptedPlatform = when (sess.platform) {
             TradingPlatform.BINANCE -> true
-            TradingPlatform.MT5 -> shouldAcceptMt5BinanceWsForSymbol(symbol)
+            TradingPlatform.EXNESS, TradingPlatform.MT5 -> shouldAcceptLotBinanceWsForSymbol(sess.platform, symbol)
         }
         if (!acceptedPlatform) return
         if (!symbol.equals(sess.activeSymbol, ignoreCase = true)) return
@@ -1677,7 +1882,12 @@ class DefaultMarketRepository(
         }
     }
 
-    private fun applyLivePriceUpdate(symbol: String, price: Double, fromWebSocket: Boolean) {
+    private fun applyLivePriceUpdate(
+        symbol: String,
+        price: Double,
+        fromWebSocket: Boolean,
+        wsStatusOverride: String? = null
+    ) {
         latestPrices[symbol] = price
         val now = System.currentTimeMillis()
         lastAnyTickMs = now
@@ -1697,9 +1907,9 @@ class DefaultMarketRepository(
                 price < prev -> -1
                 else -> cur.direction
             }
-            val nextWsConnected = if (sess.platform.isMt5) true else cur.wsConnected
-            val nextWsStatus = if (sess.platform.isMt5) {
-                if (fromWebSocket) "BINANCE WS" else resolveMt5LiveStatusLabel(symbol)
+            val nextWsConnected = if (sess.platform.isLotBased) true else cur.wsConnected
+            val nextWsStatus = if (sess.platform.isLotBased) {
+                wsStatusOverride ?: resolveLotPlatformStatusLabel(sess.platform, symbol)
             } else {
                 cur.wsStatusText
             }
@@ -1770,24 +1980,78 @@ class DefaultMarketRepository(
     private fun reconnectStreamForCurrentState() {
         lastWsTickMs = 0L
         lastWsActiveAggTradeMs = 0L
+        lastExnessWsTickMs = 0L
+        lastMt5BridgeWsTickMs = 0L
         mt5PaxgWsActive = false
         val sess = _session.value
-        if (sess.platform == TradingPlatform.BINANCE) {
-            wsManager.connect(sess.activeSymbol, sess.timeframe, sess.marketMode)
-            return
-        }
-        // MT5 realtime stream routing:
-        // - If Exness Bridge or MetaApi Cloud live feed is verified active, keep WS disconnected and poll 1s direct feed.
-        // - Otherwise stream MT5 Crypto CFDs (and Gold PAXG only during weekend/stale Swissquote fallback) via Binance Spot WS.
+
         if (!loopsRunning.get()) {
             wsManager.disconnect()
+            exnessWsManager.disconnect()
+            mt5BridgeWsManager.disconnect()
             return
         }
+
+        when (sess.platform) {
+            TradingPlatform.BINANCE -> {
+                exnessWsManager.disconnect()
+                mt5BridgeWsManager.disconnect()
+                wsManager.connect(sess.activeSymbol, sess.timeframe, sess.marketMode)
+            }
+            TradingPlatform.EXNESS -> {
+                mt5BridgeWsManager.disconnect()
+                val wsInfo = exnessStrategyOrNull()?.getActiveWsConnectionInfo()
+                if (wsInfo != null) {
+                    wsManager.disconnect()
+                    val instruments = collectExnessWsInstruments(sess.activeSymbol)
+                    exnessWsManager.connect(
+                        wsBaseUrl = wsInfo.wsBaseUrl,
+                        accountId = wsInfo.accountId,
+                        apiKey = wsInfo.apiKey,
+                        apiSecret = wsInfo.apiSecret,
+                        instruments = instruments,
+                        clockOffsetMs = wsInfo.clockOffsetMsProvider(),
+                        connectedStatusText = "EXNESS DIRECT WS"
+                    )
+                } else {
+                    exnessWsManager.disconnect()
+                    connectLotBinanceFallbackWsIfNeeded(sess)
+                }
+            }
+            TradingPlatform.MT5 -> {
+                exnessWsManager.disconnect()
+                val mt5Strat = mt5StrategyOrNull()
+                val bridgeUrl = mt5Strat?.getConfiguredBridgeUrl().orEmpty()
+                if (bridgeUrl.isNotBlank()) {
+                    wsManager.disconnect()
+                    mt5BridgeWsManager.connect(
+                        bridgeBaseUrl = bridgeUrl,
+                        symbol = sess.activeSymbol,
+                        suffix = mt5Strat?.getConfiguredExnessSuffix().orEmpty(),
+                        intervalMs = Mt5BridgeWebSocketManager.DEFAULT_INTERVAL_MS,
+                        connectedStatusText = Mt5BridgeWebSocketManager.DEFAULT_CONNECTED_STATUS
+                    )
+                } else {
+                    mt5BridgeWsManager.disconnect()
+                    connectLotBinanceFallbackWsIfNeeded(sess)
+                }
+            }
+        }
+    }
+
+    private fun collectExnessWsInstruments(activeSymbol: String): List<String> {
+        val list = LinkedHashSet<String>(8)
+        if (activeSymbol.isNotBlank()) list.add(activeSymbol)
+        for (ref in openPositionSymbolsProvider()) {
+            if (ref.platform.isExness && ref.symbol.isNotBlank()) {
+                list.add(ref.symbol)
+            }
+        }
+        return list.take(12)
+    }
+
+    private fun connectLotBinanceFallbackWsIfNeeded(sess: TradingSessionState) {
         val mt5Strat = mt5StrategyOrNull()
-        if (mt5Strat?.isExnessLiveFeedActive() == true) {
-            wsManager.disconnect()
-            return
-        }
         val symUpper = sess.activeSymbol.trim().uppercase(Locale.US)
         val cryptoProxy = MT5_CRYPTO_TO_BINANCE[symUpper]
         when {
@@ -1817,22 +2081,34 @@ class DefaultMarketRepository(
     private fun mt5StrategyOrNull(): Mt5ExchangeStrategy? =
         strategyRegistry.get(TradingPlatform.MT5) as? Mt5ExchangeStrategy
 
-    private fun shouldAcceptMt5BinanceWsForSymbol(symbol: String): Boolean {
-        val mt5Strat = mt5StrategyOrNull()
-        if (mt5Strat?.isExnessLiveFeedActive() == true) {
-            return false
+    private fun exnessStrategyOrNull(): ExnessExchangeStrategy? =
+        try {
+            strategyRegistry.get(TradingPlatform.EXNESS) as? ExnessExchangeStrategy
+        } catch (_: IllegalStateException) {
+            null
         }
+
+    private fun shouldAcceptLotBinanceWsForSymbol(platform: TradingPlatform, symbol: String): Boolean {
+        val hasDedicatedFeed = when (platform) {
+            TradingPlatform.MT5 -> mt5StrategyOrNull()?.isExnessLiveFeedActive() == true
+            TradingPlatform.EXNESS -> exnessStrategyOrNull()?.getActiveWsConnectionInfo() != null
+            TradingPlatform.BINANCE -> false
+        }
+        if (hasDedicatedFeed) return false
         val upper = symbol.trim().uppercase(Locale.US)
         if (upper in MT5_CRYPTO_TO_BINANCE) return true
-        return upper == "XAU/USD" && mt5Strat?.isGoldUsingPaxgFallback() == true
+        return upper == "XAU/USD" && mt5StrategyOrNull()?.isGoldUsingPaxgFallback() == true
     }
 
-    private fun resolveMt5LiveStatusLabel(symbol: String): String {
+    private fun resolveLotPlatformStatusLabel(platform: TradingPlatform, symbol: String): String {
+        if (platform.isExness) {
+            exnessStrategyOrNull()?.let { return it.resolveLiveFeedBadge(symbol) }
+        }
         val mt5Strat = mt5StrategyOrNull()
         if (mt5Strat != null) {
             return mt5Strat.resolveLiveFeedBadge(symbol)
         }
-        return if (strategyRegistry.get(TradingPlatform.MT5).isExnessLiveFeedActive()) {
+        return if (strategyRegistry.get(platform).isExnessLiveFeedActive()) {
             "EXNESS LIVE"
         } else {
             "SPOT BBO LIVE"

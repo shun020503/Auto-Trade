@@ -13,7 +13,6 @@ data class MarketsUiState(
     val currentTab: Int = 0, // 0 = Markets, 1 = Radar Scanner
     val marketFilter: Int = 0, // 0 = Popular, 1 = All, 2 = Gainers, 3 = Losers
     val radarFilter: Int = 0, // 0 = All, 1 = Grade A+/A, 2 = LONG, 3 = SHORT
-    val searchQuery: String = "",
     val totalTickersCount: Int = 0,
     val filteredTickers: List<MarketPairTicker> = emptyList(),
     val filteredScannerResults: List<TradeRecommendation> = emptyList(),

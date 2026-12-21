@@ -149,6 +149,10 @@ object TradePlanBuilder {
         "/JPY", "/CAD", "/CHF", "/CNH", "/SGD", "/HKD", "/MXN", "/ZAR", "/NOK", "/SEK"
     )
 
+    private val CRYPTO_CFD_BASES = setOf(
+        "BTC", "ETH", "SOL", "BNB", "XRP", "DOGE", "ADA", "LTC", "AVAX", "DOT"
+    )
+
     private data class StopLossResult(
         val stopLoss: Double,
         val slPct: Double,
@@ -479,7 +483,8 @@ object TradePlanBuilder {
             upperSym.endsWith("/BUSD") ||
             upperSym.endsWith("/FDUSD")
         val isKnownMt5 = !isCryptoQuote && Mt5SymbolMapper.isKnownMt5Symbol(upperSym)
-        val isMt5CryptoCfd = isKnownMt5 && Mt5SymbolMapper.getContractSpec(upperSym).assetClass == "CRYPTO_CFD"
+        val isMt5CryptoCfd = (isKnownMt5 && Mt5SymbolMapper.getContractSpec(upperSym).assetClass == "CRYPTO_CFD") ||
+            (upperSym.endsWith("/USD") && upperSym.substringBefore("/") in CRYPTO_CFD_BASES)
         val isFxOrMetal = !isCryptoQuote && !isMt5CryptoCfd && (isLotUnit || isKnownMt5)
         val noiseFloorPct = if (isFxOrMetal) MIN_SL_NOISE_FLOOR_FX_GOLD_PCT else MIN_SL_NOISE_FLOOR_CRYPTO_PCT
         val spreadNoiseFloor = max(MIN_SL_ATR_FLOOR * effAtr, marketEntry * noiseFloorPct)

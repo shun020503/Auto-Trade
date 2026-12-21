@@ -17,17 +17,6 @@ object MarketCapRanker {
         "LTC", "BCH", "SUI", "TON", "UNI", "NEAR", "AAVE"
     )
 
-    val MT5_TIER1_SYMBOLS: Set<String> = linkedSetOf(
-        "XAU", "EUR", "GBP", "JPY",
-        "XAU/USD", "EUR/USD", "GBP/USD", "USD/JPY"
-    )
-
-    val MT5_TIER2_SYMBOLS: Set<String> = linkedSetOf(
-        "US30", "NAS100", "SPX500", "WTI", "XAG", "AUD", "CAD", "CHF", "NZD",
-        "WTI/USD", "XAG/USD", "AUD/USD", "USD/CAD", "USD/CHF", "NZD/USD",
-        "EUR/JPY", "GBP/JPY"
-    )
-
     private val TIER1_MEGA_CAP_BASES: Set<String> = CRYPTO_MEGA_CAP_COINS + setOf(
         "XAU", "EUR", "GBP", "JPY"
     )

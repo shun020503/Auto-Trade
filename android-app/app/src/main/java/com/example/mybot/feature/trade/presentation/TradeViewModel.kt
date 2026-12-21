@@ -4,8 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.mybot.core.common.AppResult
 import com.example.mybot.core.common.createSafeExceptionHandler
-import com.example.mybot.core.config.FeatureFlagKey
-import com.example.mybot.core.config.FeatureFlags
 import com.example.mybot.core.contracts.AccountSummary
 import com.example.mybot.core.contracts.AppNavCommand
 import com.example.mybot.core.contracts.AppNavigationBus
@@ -13,7 +11,6 @@ import com.example.mybot.core.contracts.AutoBotRepository
 import com.example.mybot.core.contracts.AutoBotStatus
 import com.example.mybot.core.contracts.BackgroundSessionSummary
 import com.example.mybot.core.contracts.Candle
-import com.example.mybot.core.contracts.ChartRenderMode
 import com.example.mybot.core.contracts.LivePriceState
 import com.example.mybot.core.contracts.MarketMode
 import com.example.mybot.core.contracts.MarketPairTicker
@@ -45,7 +42,6 @@ class TradeViewModel(
     private val marketRepository: MarketRepository,
     private val portfolioRepository: PortfolioRepository,
     private val autoBotRepository: AutoBotRepository,
-    private val featureFlags: FeatureFlags,
     private val navigationBus: AppNavigationBus,
     private val selectTradingSettingsUseCase: SelectTradingSettingsUseCase,
     private val placeManualOrderUseCase: PlaceManualOrderUseCase,
@@ -71,7 +67,6 @@ class TradeViewModel(
 
     private data class LocalTradeControls(
         val selectedTpTier: Int = 2,
-        val chartMode: ChartRenderMode = ChartRenderMode.BOT_STRUCTURE,
         val selectedSide: TradeSide? = null,
         val isApplyingBotPlan: Boolean = false
     )
@@ -116,9 +111,8 @@ class TradeViewModel(
     val uiState: StateFlow<TradeUiState> = combine(
         marketCoreFlow,
         portfolioCoreFlow,
-        featureFlags.config,
         controls
-    ) { m, p, flags, ctrl ->
+    ) { m, p, ctrl ->
         val positions = p.positions
         val account = p.account
         val budget = p.autoStatus.config.resolveCapitalBudget(
@@ -138,20 +132,17 @@ class TradeViewModel(
             rec != null && rec.currentPrice > 0.0 -> rec.currentPrice
             else -> 0.0
         }
-        val isMt5 = m.session.platform.isMt5
-        val effectiveChartMode = if (isMt5) ChartRenderMode.BOT_STRUCTURE else ctrl.chartMode
-        val isExnessLive = if (isMt5) resolveTradeChartSymbolUseCase.isExnessLiveFeedActive() else false
-        val exnessQuote = if (isMt5) {
-            resolveTradeChartSymbolUseCase.getExnessQuoteSnapshot(m.session.activeSymbol)
+        val isLotBased = m.session.platform.isLotBased
+        val isExnessLive = if (isLotBased) {
+            resolveTradeChartSymbolUseCase.isExnessLiveFeedActive(m.session.platform)
+        } else {
+            false
+        }
+        val exnessQuote = if (isLotBased) {
+            resolveTradeChartSymbolUseCase.getExnessQuoteSnapshot(m.session.activeSymbol, m.session.platform)
         } else {
             null
         }
-        val tvAllowed = flags.isEnabled(FeatureFlagKey.TRADINGVIEW_WEBVIEW_ENABLED)
-        val tvSym = resolveTradeChartSymbolUseCase.toTradingViewSymbol(
-            symbol = m.session.activeSymbol,
-            platform = m.session.platform,
-            marketMode = m.session.marketMode
-        )
         val limits = resolveTradeChartSymbolUseCase.getMarketLimits(
             symbol = m.session.activeSymbol,
             refPrice = price,
@@ -186,9 +177,6 @@ class TradeViewModel(
             account = account,
             selectedTpTier = ctrl.selectedTpTier,
             marketLimits = limits,
-            tradingViewAllowed = tvAllowed,
-            tradingViewSymbol = tvSym,
-            chartMode = effectiveChartMode,
             exnessQuote = exnessQuote,
             isExnessLiveFeed = isExnessLive,
             allocatedCapitalUsd = budget.allocatedCapUsd,
@@ -376,7 +364,7 @@ class TradeViewModel(
             refPrice = refPrice,
             mode = effectiveMode
         )
-        val isLotUnit = rec.isLotUnit || limits.isLotUnit || session.platform.isMt5
+        val isLotUnit = rec.isLotUnit || limits.isLotUnit || session.platform.isLotBased
         val safeMinAmount = limits.minAmount.takeIf { it.isFinite() && it > 0.0 }
             ?: if (isLotUnit) 0.01 else 0.001
         val resolvedAmount = if (rec.suggestedAmount.isFinite() && rec.suggestedAmount > 0.0) {
@@ -589,49 +577,6 @@ class TradeViewModel(
                     }
                 }
             }
-            TradeUiEvent.EnableTradingViewChart -> {
-                featureFlags.setFlag(FeatureFlagKey.TRADINGVIEW_WEBVIEW_ENABLED, true)
-                val msg = if (marketRepository.session.value.platform.isMt5) {
-                    "⚡ Đã bật lại biểu đồ Exness MT5 trực tiếp."
-                } else {
-                    "📈 Đã bật lại biểu đồ TradingView trực tiếp."
-                }
-                _effects.trySend(TradeUiEffect.ShowMessage(msg, false))
-            }
-            TradeUiEvent.ToggleChartMode -> {
-                if (marketRepository.session.value.platform.isMt5) {
-                    _effects.trySend(
-                        TradeUiEffect.ShowMessage(
-                            "⚡ MetaTrader 5 sử dụng biểu đồ nến trực tiếp từ Exness MT5 API (không dùng TradingView).",
-                            false
-                        )
-                    )
-                    return
-                }
-                val next = if (controls.value.chartMode == ChartRenderMode.BOT_STRUCTURE) {
-                    ChartRenderMode.TV_WEB
-                } else {
-                    ChartRenderMode.BOT_STRUCTURE
-                }
-                controls.value = controls.value.copy(chartMode = next)
-            }
-            is TradeUiEvent.SetChartMode -> {
-                if (marketRepository.session.value.platform.isMt5 && event.mode == ChartRenderMode.TV_WEB) {
-                    _effects.trySend(
-                        TradeUiEffect.ShowMessage(
-                            "⚡ MetaTrader 5 sử dụng biểu đồ nến trực tiếp từ Exness MT5 API (không dùng TradingView).",
-                            false
-                        )
-                    )
-                    if (controls.value.chartMode != ChartRenderMode.BOT_STRUCTURE) {
-                        controls.value = controls.value.copy(chartMode = ChartRenderMode.BOT_STRUCTURE)
-                    }
-                    return
-                }
-                if (controls.value.chartMode != event.mode) {
-                    controls.value = controls.value.copy(chartMode = event.mode)
-                }
-            }
             is TradeUiEvent.SelectTpTier -> {
                 val tier = event.tier.coerceIn(1, 3)
                 controls.value = controls.value.copy(selectedTpTier = tier)
@@ -716,8 +661,8 @@ class TradeViewModel(
             TradeUiEvent.OpenWalletFull -> {
                 navigationBus.emit(AppNavCommand.OpenWallet)
             }
-            TradeUiEvent.OpenMt5Settings -> {
-                navigationBus.emit(AppNavCommand.OpenSettings(focusPlatform = TradingPlatform.MT5))
+            is TradeUiEvent.OpenPlatformSettings -> {
+                navigationBus.emit(AppNavCommand.OpenSettings(focusPlatform = event.platform))
             }
         }
     }

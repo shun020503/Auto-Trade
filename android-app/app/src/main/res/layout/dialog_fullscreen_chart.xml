@@ -49,32 +49,17 @@
             android:id="@+id/tvFsChartSourceBadge"
             android:layout_width="wrap_content"
             android:layout_height="28dp"
-            android:layout_marginEnd="6dp"
-            android:background="@drawable/bg_pill_info"
+            android:layout_marginEnd="4dp"
+            android:background="@drawable/bg_pill_bull"
             android:ellipsize="end"
             android:gravity="center"
             android:maxLines="1"
+            android:maxWidth="210dp"
             android:paddingStart="8dp"
             android:paddingEnd="8dp"
-            android:text="📊 BINANCE:BTCUSDT.P"
-            android:textColor="@color/info_blue"
+            android:text="⚡ Binance WS • Lightweight Chart"
+            android:textColor="@color/bull_green"
             android:textSize="10sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/btnFsChartModeToggle"
-            android:layout_width="wrap_content"
-            android:layout_height="28dp"
-            android:layout_marginEnd="4dp"
-            android:background="@drawable/bg_pill_gold"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:paddingStart="9dp"
-            android:paddingEnd="9dp"
-            android:text="🤖 TV Cấu Trúc"
-            android:textColor="@color/binance_gold"
-            android:textSize="10.5sp"
             android:textStyle="bold" />
 
         <ImageButton
@@ -96,7 +81,6 @@
         android:scrollbars="none">
 
         <LinearLayout
-            android:id="@+id/layoutFsTimeframes"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
@@ -209,63 +193,12 @@
         android:layout_height="1dp"
         android:background="@color/border_subtle" />
 
-    <!-- Fullscreen Chart Viewport (Lazy TradingView WebView + RAM Saver Fallback) -->
+    <!-- Fullscreen Chart Viewport (Instant Offline TradingView Lightweight Charts v4.2.1) -->
     <FrameLayout
+        android:id="@+id/fsTradingViewContainer"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1">
-
-        <FrameLayout
-            android:id="@+id/fsTradingViewContainer"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:background="@color/bg_root"
-            android:visibility="visible" />
-
-        <LinearLayout
-            android:id="@+id/layoutFsRamSaverChart"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:background="@color/bg_root"
-            android:gravity="center"
-            android:orientation="vertical"
-            android:padding="24dp"
-            android:visibility="gone"
-            tools:visibility="gone">
-
-            <TextView
-                android:id="@+id/tvFsRamSaverTitle"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="⚡ Chế Độ Tiết Kiệm RAM (TradingView Tạm Tắt)"
-                android:textColor="@color/binance_gold"
-                android:textSize="14sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/tvFsRamSaverSummary"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:fontFamily="monospace"
-                android:gravity="center"
-                android:lineSpacingExtra="4dp"
-                android:textColor="@color/text_primary"
-                android:textSize="12sp"
-                tools:text="Giá: 89,420.50\nE21: 88,620 • E50: 87,410 • E200: 84,900\nEntry: 89,200 • SL: 88,050 • TP2: 91,520" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnFsEnableTv"
-                style="@style/QuantBtnGold"
-                android:layout_width="wrap_content"
-                android:layout_height="40dp"
-                android:layout_marginTop="16dp"
-                android:minHeight="40dp"
-                android:paddingStart="18dp"
-                android:paddingEnd="18dp"
-                android:text="📈 Bật Lại Biểu Đồ TradingView"
-                android:textSize="12sp" />
-        </LinearLayout>
-    </FrameLayout>
+        android:layout_weight="1"
+        android:background="@color/bg_root" />
 
 </LinearLayout>

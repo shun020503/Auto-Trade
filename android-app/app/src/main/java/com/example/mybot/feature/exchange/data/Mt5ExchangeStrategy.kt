@@ -35,36 +35,23 @@ import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-data class MetaApiAccountInfo(
-    val broker: String = "",
-    val server: String = "",
-    val login: String = "",
-    val currency: String = "USD",
-    val balance: Double = 0.0,
-    val equity: Double = 0.0,
-    val margin: Double = 0.0,
-    val freeMargin: Double = 0.0,
-    val leverage: Int = 100
-)
-
 /**
  * MetaTrader 5 [ExchangeStrategy] for Gold (XAU/USD), Silver, WTI Oil, Forex Majors/Crosses,
- * US Indices, and Crypto CFDs.
+ * US Indices, and Crypto CFDs (Hướng A — Self-hosted PC/VPS MT5 Bridge + Institutional Spot BBO).
  *
  * Priority Cascade for Realtime Quotes & Candles:
- * 1. Exness PC/VPS Bridge (`mt5BridgeUrl`) — true 0ms Exness `terminal64.exe` ticks, candles & execution.
- * 2. MetaApi Cloud Direct REST (`mt5ApiToken` + `mt5AccountId`) — direct cloud access to Exness MT5 Real without a PC.
- * 3. MT5 Crypto (`BTC/USD`, `ETH/USD`, `SOL/USD`, `BNB/USD`, `XRP/USD`, `DOGE/USD`) — live Binance Spot feed + WS.
- * 4. Swissquote Institutional Spot BBO (`XAU/USD`, `XAG/USD`, all FX pairs) — 1s Bid/Ask/Mid live spot ticks,
+ * 1. Exness PC/VPS Bridge (`mt5BridgeUrl`) — 150ms WebSocket tick streaming (`/ws/mt5/ticks`) +
+ *    direct REST candles & order execution via Windows `terminal64.exe`.
+ * 2. MT5 Crypto CFDs (`BTC/USD`, `ETH/USD`, `SOL/USD`, `BNB/USD`, `XRP/USD`, `DOGE/USD`) — live Binance Spot feed + WS.
+ * 3. Swissquote Institutional Spot BBO (`XAU/USD`, `XAG/USD`, all FX pairs) — 1s Bid/Ask/Mid live spot ticks,
  *    with automatic weekend/stale (> 10 min) Gold fallback to Binance `PAXG/USDT`.
- * 5. Yahoo Finance — historical OHLCV backbone with 429 cooldown backoff, always patched on the tail candle
+ * 4. Yahoo Finance — historical OHLCV backbone with 429 cooldown backoff, always patched on the tail candle
  *    with the latest live quote so chart close == live ticker price 100%.
  *
  * Strictly rejects unrecognized / leaked cross-platform symbols (e.g., `CYS/USDT`, `BTW/USDT`) with
@@ -89,7 +76,7 @@ class Mt5ExchangeStrategy(
         private set
 
     @Volatile
-    var cloudApiConnected: Boolean = false
+    var bridgeWsConnected: Boolean = false
         private set
 
     @Volatile
@@ -100,24 +87,6 @@ class Mt5ExchangeStrategy(
 
     @Volatile
     private var activeExnessSuffix: String = "m"
-
-    @Volatile
-    private var activeMetaApiToken: String = ""
-
-    @Volatile
-    private var activeMetaApiAccountId: String = ""
-
-    @Volatile
-    private var activeMetaApiRegion: String = "london"
-
-    @Volatile
-    private var lastCloudAccountId: String = ""
-
-    @Volatile
-    private var lastCloudToken: String = ""
-
-    @Volatile
-    private var lastCloudRegion: String = "london"
 
     @Volatile
     private var exnessLiveFeedFlag: Boolean = false
@@ -139,7 +108,6 @@ class Mt5ExchangeStrategy(
     private val cachedHighs = ConcurrentHashMap<String, Double>()
     private val cachedLows = ConcurrentHashMap<String, Double>()
     private val bridgeTickerCacheMs = ConcurrentHashMap<String, Long>()
-    private val metaApiPriceCacheMs = ConcurrentHashMap<String, Long>()
     private val swissquoteCacheMs = ConcurrentHashMap<String, Long>()
     private val cachedExnessQuotes = ConcurrentHashMap<String, ExnessQuoteSnapshot>()
 
@@ -147,7 +115,7 @@ class Mt5ExchangeStrategy(
         private const val FEATURE = "EXCHANGE"
         private const val LAYER = "MT5"
         private const val BRIDGE_TICKER_CACHE_TTL_MS = 1_500L
-        private const val METAAPI_PRICE_CACHE_TTL_MS = 700L
+        private const val BRIDGE_WS_QUOTE_TTL_MS = 6_000L
         private const val SWISSQUOTE_CACHE_TTL_MS = 700L
         private const val SWISSQUOTE_STALE_MARKET_MS = 10L * 60L * 1000L
         private const val YAHOO_429_COOLDOWN_MS = 60_000L
@@ -261,78 +229,78 @@ class Mt5ExchangeStrategy(
             "US30" to "US30"
         )
 
-        private val METAAPI_ACCOUNT_ID_REGEX = Regex("^[A-Za-z0-9_-]{4,64}$")
         private val EXNESS_SUFFIX_INVALID_CHARS = Regex("[^A-Za-z0-9._#+-]")
     }
 
     override fun configureLiveFeedBridge(bridgeUrl: String, exnessSuffix: String) {
-        configureLiveFeedBridge(
-            bridgeUrl = bridgeUrl,
-            exnessSuffix = exnessSuffix,
-            apiToken = activeMetaApiToken,
-            accountId = activeMetaApiAccountId,
-            region = activeMetaApiRegion
-        )
-    }
-
-    fun configureLiveFeedBridge(
-        bridgeUrl: String,
-        exnessSuffix: String,
-        apiToken: String = "",
-        accountId: String = "",
-        region: String = "london"
-    ) {
         val normalized = normalizeBridgeUrl(bridgeUrl)
         val cleanSuffix = sanitizeExnessSuffix(exnessSuffix)
-        val cleanToken = apiToken.trim()
-        val rawAccountId = accountId.trim()
-        val cleanAccountId = if (isValidMetaApiAccountId(rawAccountId)) rawAccountId else ""
-        val cleanRegion = sanitizeMetaApiRegion(region)
 
         val bridgeTargetChanged = normalized != activeBridgeUrl
         val suffixChanged = cleanSuffix != activeExnessSuffix
-        val cloudTargetChanged = cleanToken != activeMetaApiToken ||
-            cleanAccountId != activeMetaApiAccountId ||
-            cleanRegion != activeMetaApiRegion
 
         activeBridgeUrl = normalized
         activeExnessSuffix = cleanSuffix
-        activeMetaApiToken = cleanToken
-        activeMetaApiAccountId = cleanAccountId
-        activeMetaApiRegion = cleanRegion
 
         if (bridgeTargetChanged || suffixChanged) {
             bridgeTickerCacheMs.clear()
             cachedExnessQuotes.clear()
         }
-        if (cloudTargetChanged || suffixChanged) {
-            metaApiPriceCacheMs.clear()
-            cachedExnessQuotes.clear()
-        }
         if (bridgeTargetChanged || normalized.isBlank()) {
             bridgeConnected = false
+            bridgeWsConnected = false
             lastBridgeUrl = ""
-        }
-        if (cloudTargetChanged || cleanToken.isBlank() || cleanAccountId.isBlank()) {
-            cloudApiConnected = false
-            lastCloudAccountId = ""
-            lastCloudToken = ""
-            lastCloudRegion = cleanRegion
-        }
-        if (!bridgeConnected && !cloudApiConnected) {
             exnessLiveFeedFlag = false
         }
     }
 
-    override fun isExnessLiveFeedActive(): Boolean =
-        exnessLiveFeedFlag && (
-            (bridgeConnected && activeBridgeUrl.isNotBlank()) ||
-                (cloudApiConnected && activeMetaApiToken.isNotBlank() && activeMetaApiAccountId.isNotBlank())
-            )
+    fun getConfiguredBridgeUrl(): String = activeBridgeUrl
 
-    fun hasActiveDirectTransport(): Boolean =
-        activeBridgeUrl.isNotBlank() ||
-            (activeMetaApiToken.isNotBlank() && activeMetaApiAccountId.isNotBlank())
+    fun getConfiguredExnessSuffix(): String = activeExnessSuffix
+
+    /**
+     * Ingests a live 150ms Bid/Ask tick pushed from [com.example.mybot.core.network.Mt5BridgeWebSocketManager].
+     */
+    fun updateLiveQuoteFromBridgeWs(symbol: String, bid: Double, ask: Double, timestampMs: Long) {
+        if (!bid.isFinite() || !ask.isFinite() || bid <= 0.0 || ask <= 0.0) return
+        val canonical = analysisEngine.normalizeSymbol(symbol, TradingPlatform.MT5)
+        if (canonical.isBlank()) return
+        val nowMs = System.currentTimeMillis()
+        val safeTs = if (timestampMs > 0L) timestampMs else nowMs
+        val mid = (bid + ask) * 0.5
+        if (!mid.isFinite() || mid <= 0.0) return
+
+        bridgeConnected = true
+        bridgeWsConnected = true
+        exnessLiveFeedFlag = true
+        if (activeBridgeUrl.isNotBlank()) {
+            lastBridgeUrl = activeBridgeUrl
+        }
+        bridgeTickerCacheMs[canonical] = nowMs
+        cachedExnessQuotes[canonical] = ExnessQuoteSnapshot(
+            symbol = canonical,
+            bid = bid,
+            ask = ask,
+            spread = max(0.0, ask - bid),
+            timestampMs = safeTs,
+            isLiveExness = true
+        )
+        recordLivePrice(canonical, mid)
+    }
+
+    fun setBridgeWsConnected(connected: Boolean) {
+        bridgeWsConnected = connected && activeBridgeUrl.isNotBlank()
+        if (bridgeWsConnected) {
+            bridgeConnected = true
+            lastBridgeUrl = activeBridgeUrl
+            exnessLiveFeedFlag = true
+        }
+    }
+
+    override fun isExnessLiveFeedActive(): Boolean =
+        activeBridgeUrl.isNotBlank() && (bridgeWsConnected || (exnessLiveFeedFlag && bridgeConnected))
+
+    fun hasActiveDirectTransport(): Boolean = activeBridgeUrl.isNotBlank()
 
     fun isGoldUsingPaxgFallback(): Boolean = goldUsingPaxgFallbackFlag
 
@@ -344,9 +312,8 @@ class Mt5ExchangeStrategy(
             ""
         }
         return when {
+            bridgeWsConnected && activeBridgeUrl.isNotBlank() -> "EXNESS WS (150ms)"
             exnessLiveFeedFlag && bridgeConnected && activeBridgeUrl.isNotBlank() -> "EXNESS LIVE"
-            exnessLiveFeedFlag && cloudApiConnected &&
-                activeMetaApiToken.isNotBlank() && activeMetaApiAccountId.isNotBlank() -> "METAAPI LIVE"
             canonical in BINANCE_CRYPTO_MAP -> "BINANCE WS"
             canonical == "XAU/USD" && goldUsingPaxgFallbackFlag -> "BINANCE WS"
             (nowMs - lastSwissquoteFreshMs) <= 30_000L -> "SPOT BBO LIVE"
@@ -376,9 +343,6 @@ class Mt5ExchangeStrategy(
             analysisEngine.mt5DefaultSymbols.any { it.equals(canonical, ignoreCase = true) }
     }
 
-    fun isValidMetaApiAccountId(rawAccountId: String): Boolean =
-        METAAPI_ACCOUNT_ID_REGEX.matches(rawAccountId.trim())
-
     fun sanitizeExnessSuffix(rawSuffix: String): String {
         var clean = rawSuffix.trim().replace(EXNESS_SUFFIX_INVALID_CHARS, "")
         while (clean.contains("..")) {
@@ -386,23 +350,6 @@ class Mt5ExchangeStrategy(
         }
         return clean.take(8)
     }
-
-    fun sanitizeMetaApiRegion(rawRegion: String): String {
-        val clean = rawRegion.trim().lowercase(Locale.US)
-        if (clean.isEmpty()) return "london"
-        val validChars = clean.all { it in 'a'..'z' || it in '0'..'9' || it == '-' }
-        return if (validChars && clean.length in 2..32 && !clean.startsWith("-") && !clean.endsWith("-")) {
-            clean
-        } else {
-            "london"
-        }
-    }
-
-    fun metaApiClientBaseUrl(region: String): String =
-        "https://mt-client-api-v1.${sanitizeMetaApiRegion(region)}.agiliumtrade.ai"
-
-    fun metaApiMarketDataBaseUrl(region: String): String =
-        "https://mt-market-data-client-api-v1.${sanitizeMetaApiRegion(region)}.agiliumtrade.ai"
 
     fun resolveBrokerSymbol(canonical: String, exnessSuffix: String): String {
         val norm = analysisEngine.normalizeSymbol(canonical, TradingPlatform.MT5)
@@ -413,17 +360,6 @@ class Mt5ExchangeStrategy(
         } else {
             base
         }
-    }
-
-    fun mapMetaApiTimeframe(timeframe: String): String = when (timeframe.trim().lowercase(Locale.US)) {
-        "1m" -> "1m"
-        "5m" -> "5m"
-        "15m" -> "15m"
-        "30m" -> "30m"
-        "1h", "60m" -> "1h"
-        "4h" -> "4h"
-        "1d" -> "1d"
-        else -> "1h"
     }
 
     fun isSwissquoteTimestampFresh(timestampMs: Long, nowMs: Long = System.currentTimeMillis()): Boolean {
@@ -512,182 +448,6 @@ class Mt5ExchangeStrategy(
         }
     }
 
-    fun parseMetaApiAccountInfo(body: String): MetaApiAccountInfo? {
-        val trimmed = body.trim()
-        if (!trimmed.startsWith("{")) return null
-        return try {
-            val obj = JSONObject(trimmed)
-            val balance = optFiniteField(obj, "balance", "equity") ?: return null
-            val equity = optFiniteField(obj, "equity", "balance") ?: balance
-            val margin = optFiniteField(obj, "margin", "usedMargin")?.coerceAtLeast(0.0) ?: 0.0
-            val freeMargin = optFiniteField(obj, "freeMargin", "marginFree")?.coerceAtLeast(0.0)
-                ?: (equity - margin).coerceAtLeast(0.0)
-            val leverage = obj.optInt("leverage", 100).coerceIn(1, 2000)
-            MetaApiAccountInfo(
-                broker = obj.optString("broker", "").trim(),
-                server = obj.optString("server", "").trim(),
-                login = obj.optString("login", "").trim(),
-                currency = obj.optString("currency", "USD").trim().ifBlank { "USD" },
-                balance = balance,
-                equity = equity,
-                margin = margin,
-                freeMargin = freeMargin,
-                leverage = leverage
-            )
-        } catch (t: Throwable) {
-            logger.d(FEATURE, LAYER, "Failed parsing MetaApi account-information JSON", context = mapOf("err" to t.message))
-            null
-        }
-    }
-
-    fun parseMetaApiCurrentPrice(
-        body: String,
-        symbol: String,
-        nowMs: Long = System.currentTimeMillis()
-    ): ExnessQuoteSnapshot? {
-        val trimmed = body.trim()
-        if (!trimmed.startsWith("{")) return null
-        val canonical = analysisEngine.normalizeSymbol(symbol, TradingPlatform.MT5)
-        if (canonical.isBlank()) return null
-        return try {
-            val obj = JSONObject(trimmed)
-            val bid = optFiniteField(obj, "bid", "price")
-            val ask = optFiniteField(obj, "ask", "mark")
-            val safeBid = bid?.takeIf { it > 0.0 } ?: ask?.takeIf { it > 0.0 } ?: return null
-            val safeAsk = ask?.takeIf { it > 0.0 } ?: safeBid
-            val parsedTs = parseIsoOrEpochMs(obj.opt("time"))
-                ?: parseIsoOrEpochMs(obj.opt("brokerTime"))
-                ?: nowMs
-            ExnessQuoteSnapshot(
-                symbol = canonical,
-                bid = safeBid,
-                ask = safeAsk,
-                spread = max(0.0, safeAsk - safeBid),
-                timestampMs = parsedTs,
-                isLiveExness = true
-            )
-        } catch (t: Throwable) {
-            logger.d(FEATURE, LAYER, "Failed parsing MetaApi current-price JSON", context = mapOf("symbol" to canonical, "err" to t.message))
-            null
-        }
-    }
-
-    fun parseMetaApiCandles(body: String): List<Candle> {
-        val trimmed = body.trim()
-        if (trimmed.isEmpty()) return emptyList()
-        return try {
-            val arr: JSONArray = when {
-                trimmed.startsWith("[") -> JSONArray(trimmed)
-                trimmed.startsWith("{") -> {
-                    val obj = JSONObject(trimmed)
-                    obj.optJSONArray("candles") ?: obj.optJSONArray("data") ?: return emptyList()
-                }
-                else -> return emptyList()
-            }
-            val out = ArrayList<Candle>(arr.length())
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                val tsMs = parseIsoOrEpochMs(o.opt("time"))
-                    ?: parseIsoOrEpochMs(o.opt("brokerTime"))
-                    ?: continue
-                val open = optFiniteField(o, "open", "o") ?: continue
-                val high = optFiniteField(o, "high", "h") ?: continue
-                val low = optFiniteField(o, "low", "l") ?: continue
-                val close = optFiniteField(o, "close", "c") ?: continue
-                if (open <= 0.0 || high <= 0.0 || low <= 0.0 || close <= 0.0) continue
-                val vol = (optFiniteField(o, "tickVolume", "volume")
-                    ?: optFiniteField(o, "realVolume", "v")
-                    ?: 100.0).coerceAtLeast(0.0)
-                out.add(
-                    Candle(
-                        timestampMs = tsMs,
-                        open = open,
-                        high = max(high, max(open, close)),
-                        low = min(low, min(open, close)),
-                        close = close,
-                        volume = if (vol > 0.0) vol else 100.0
-                    )
-                )
-            }
-            out.sortedBy { it.timestampMs }
-        } catch (t: Throwable) {
-            logger.d(FEATURE, LAYER, "Failed parsing MetaApi candles JSON", context = mapOf("err" to t.message))
-            emptyList()
-        }
-    }
-
-    fun parseMetaApiPositions(body: String, nowMs: Long = System.currentTimeMillis()): List<PositionItem> {
-        val trimmed = body.trim()
-        if (!trimmed.startsWith("[")) return emptyList()
-        return try {
-            val arr = JSONArray(trimmed)
-            val out = ArrayList<PositionItem>(arr.length())
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                val rawSym = o.optString("symbol", "").trim()
-                val canonical = analysisEngine.normalizeSymbol(rawSym, TradingPlatform.MT5)
-                val volume = optFiniteField(o, "volume", "amount") ?: 0.0
-                val openPrice = optFiniteField(o, "openPrice", "entryPrice") ?: 0.0
-                if (canonical.isBlank() || volume <= 0.0 || openPrice <= 0.0) continue
-                val currentPrice = optFiniteField(o, "currentPrice", "markPrice")
-                    ?.takeIf { it > 0.0 } ?: openPrice
-                val typeStr = o.optString("type", "POSITION_TYPE_BUY").uppercase(Locale.US)
-                val side = if (typeStr.contains("SELL") || typeStr == "SHORT") TradeSide.SHORT else TradeSide.LONG
-                val sl = optFiniteField(o, "stopLoss", "sl")?.takeIf { it > 0.0 } ?: 0.0
-                val tp = optFiniteField(o, "takeProfit", "tp")?.takeIf { it > 0.0 } ?: 0.0
-                val posId = o.optString("id", o.optString("ticket", "$i")).trim().ifBlank { "$i" }
-                val econ = analysisEngine.resolveUnitEconomics(canonical, currentPrice, TradingPlatform.MT5, usdJpyRate)
-                val lev = o.optInt("leverage", 100).coerceIn(1, 500)
-                val notional = volume * econ.marginPerUnit
-
-                val rawBrokerTime = o.optString("brokerTime", "").trim()
-                val convertedFromBroker = if (rawBrokerTime.isNotBlank()) {
-                    analysisEngine.convertMt5OpenTimeToVn(rawBrokerTime)
-                } else {
-                    null
-                }
-                val parsedIsoMs = parseIsoOrEpochMs(o.opt("time"))
-                val resolvedOpenTsMs = parsedIsoMs ?: convertedFromBroker?.utcEpochMs ?: nowMs
-                val resolvedEntryTime = convertedFromBroker?.vnShortText
-                    ?: analysisEngine.formatVietnamTime(resolvedOpenTsMs, "dd/MM HH:mm:ss")
-                        .ifBlank { SimpleDateFormat("dd/MM HH:mm:ss", Locale.US).format(Date(resolvedOpenTsMs)) }
-
-                out.add(
-                    PositionItem(
-                        id = "metaapi_$posId",
-                        symbol = canonical,
-                        side = side,
-                        marketMode = MarketMode.FUTURES,
-                        leverage = lev,
-                        amount = volume,
-                        entryPrice = openPrice,
-                        markPrice = currentPrice,
-                        liqPrice = 0.0,
-                        stopLoss = sl,
-                        initialStopLoss = sl,
-                        tp1Price = 0.0,
-                        takeProfit = tp,
-                        tp3Price = 0.0,
-                        marginUsed = notional / lev,
-                        notionalValue = notional,
-                        contractSize = econ.contractSize,
-                        valuePerPoint = econ.valuePerPoint,
-                        quoteCurrency = "USD",
-                        isLotUnit = true,
-                        entryOrderId = "METAAPI_CLOUD",
-                        entryTime = resolvedEntryTime,
-                        entryTimestampMs = resolvedOpenTsMs,
-                        syncedFromExchange = true
-                    )
-                )
-            }
-            out
-        } catch (t: Throwable) {
-            logger.w(FEATURE, LAYER, "Failed parsing MetaApi positions JSON", throwable = t)
-            emptyList()
-        }
-    }
-
     override suspend fun fetchCandles(
         symbol: String,
         timeframe: String,
@@ -701,7 +461,7 @@ class Mt5ExchangeStrategy(
         }
         val targetLimit = limit.coerceIn(40, 300)
 
-        // PRIORITY 1: Real Exness MT5 PC/VPS Bridge live candles
+        // PRIORITY 1: Real Exness MT5 PC/VPS Bridge live candles (tail-patched with 150ms Bridge WS tick if streaming)
         val bridgeUrl = activeBridgeUrl
         if (bridgeUrl.isNotBlank()) {
             val exnessCandles = fetchExnessBridgeCandles(
@@ -715,51 +475,21 @@ class Mt5ExchangeStrategy(
                 bridgeConnected = true
                 lastBridgeUrl = bridgeUrl
                 exnessLiveFeedFlag = true
-                updatePriceCacheFromCandles(canonical, exnessCandles)
-                return@withContext AppResult.Success(exnessCandles)
-            }
-            if (!cloudApiConnected) exnessLiveFeedFlag = false
-        }
-
-        // PRIORITY 2: MetaApi Cloud Direct REST historical candles (patched with live MetaApi tick)
-        val cloudToken = activeMetaApiToken
-        val cloudAccountId = activeMetaApiAccountId
-        if (cloudToken.isNotBlank() && isValidMetaApiAccountId(cloudAccountId)) {
-            val metaCandles = fetchMetaApiCandles(
-                token = cloudToken,
-                accountId = cloudAccountId,
-                region = activeMetaApiRegion,
-                canonical = canonical,
-                timeframe = timeframe,
-                limit = targetLimit,
-                exnessSuffix = activeExnessSuffix
-            )
-            if (metaCandles.size >= 20) {
-                cloudApiConnected = true
-                lastCloudAccountId = cloudAccountId
-                lastCloudToken = cloudToken
-                lastCloudRegion = activeMetaApiRegion
-                exnessLiveFeedFlag = true
-                val liveSnap = fetchMetaApiCurrentPrice(
-                    token = cloudToken,
-                    accountId = cloudAccountId,
-                    region = activeMetaApiRegion,
-                    canonical = canonical,
-                    exnessSuffix = activeExnessSuffix
-                )
-                val merged = if (liveSnap != null) {
-                    val mid = (liveSnap.bid + liveSnap.ask) / 2.0
-                    cachedExnessQuotes[canonical] = liveSnap
-                    patchCandlesWithLivePrice(metaCandles, mid, timeframe)
+                val wsMid = if (bridgeWsConnected) {
+                    cachedExnessQuotes[canonical]
+                        ?.takeIf { it.isLiveExness && it.bid > 0.0 && it.ask > 0.0 }
+                        ?.let { (it.bid + it.ask) * 0.5 }
                 } else {
-                    metaCandles
+                    null
                 }
+                val merged = patchCandlesWithLivePrice(exnessCandles, wsMid, timeframe)
                 updatePriceCacheFromCandles(canonical, merged)
                 return@withContext AppResult.Success(merged)
             }
+            if (!bridgeWsConnected) exnessLiveFeedFlag = false
         }
 
-        // PRIORITY 3: MT5 Crypto CFDs -> real-time Binance Spot klines
+        // PRIORITY 2: MT5 Crypto CFDs -> real-time Binance Spot klines
         val cryptoProxy = BINANCE_CRYPTO_MAP[canonical]
         if (cryptoProxy != null) {
             val proxyCandles = binanceFeed.fetchCandles(
@@ -775,7 +505,7 @@ class Mt5ExchangeStrategy(
             }
         }
 
-        // PRIORITY 4: Live Spot Tick (Swissquote Institutional BBO or Gold PAXG fallback) + Historical Backbone
+        // PRIORITY 3: Live Spot Tick (Swissquote Institutional BBO or Gold PAXG fallback) + Historical Backbone
         val liveSpotTick = fetchLiveSpotTickForCandlePatch(canonical)
 
         // For Gold (XAU/USD): PAXG/USDT gives 24/7 spot-aligned klines without Yahoo 429 stalls; fallback to Yahoo GC=F
@@ -793,7 +523,7 @@ class Mt5ExchangeStrategy(
             }
         }
 
-        // PRIORITY 5: Yahoo Finance historical candle backbone (with 429 cooldown backoff) + live tick tail patch
+        // PRIORITY 4: Yahoo Finance historical candle backbone (with 429 cooldown backoff) + live tick tail patch
         val yahooTicker = YAHOO_TICKER_MAP[canonical]
         if (yahooTicker != null) {
             val yfCandles = fetchYahooCandles(canonical, yahooTicker, timeframe, targetLimit)
@@ -865,8 +595,20 @@ class Mt5ExchangeStrategy(
 
             val nowMs = System.currentTimeMillis()
 
-            // PRIORITY 1: Real Exness MT5 PC/VPS Bridge live price (1.5s TTL cache to protect batch loops)
+            // PRIORITY 1A: Fresh 150ms Exness PC/VPS Bridge WebSocket tick
             val bridgeUrl = activeBridgeUrl
+            if (bridgeUrl.isNotBlank() && bridgeWsConnected) {
+                val wsSnap = cachedExnessQuotes[canonical]
+                val cachedAt = bridgeTickerCacheMs[canonical] ?: 0L
+                if (wsSnap != null && wsSnap.isLiveExness && (nowMs - cachedAt) < BRIDGE_WS_QUOTE_TTL_MS) {
+                    val mid = (wsSnap.bid + wsSnap.ask) * 0.5
+                    if (mid.isFinite() && mid > 0.0) {
+                        return@withContext AppResult.Success(mid)
+                    }
+                }
+            }
+
+            // PRIORITY 1B: Real Exness MT5 PC/VPS Bridge REST live price (1.5s TTL cache to protect batch loops)
             if (bridgeUrl.isNotBlank()) {
                 val cachedAt = bridgeTickerCacheMs[canonical] ?: 0L
                 val cachedBridgePx = cachedPrices[canonical]
@@ -888,48 +630,10 @@ class Mt5ExchangeStrategy(
                     recordLivePrice(canonical, liveBridgePx)
                     return@withContext AppResult.Success(liveBridgePx)
                 }
-                if (!cloudApiConnected) exnessLiveFeedFlag = false
+                if (!bridgeWsConnected) exnessLiveFeedFlag = false
             }
 
-            // PRIORITY 2: MetaApi Cloud Direct REST live Exness price (700ms TTL cache)
-            val cloudToken = activeMetaApiToken
-            val cloudAccountId = activeMetaApiAccountId
-            if (cloudToken.isNotBlank() && isValidMetaApiAccountId(cloudAccountId)) {
-                val cachedAt = metaApiPriceCacheMs[canonical] ?: 0L
-                val cachedCloudPx = cachedPrices[canonical]
-                if (exnessLiveFeedFlag &&
-                    cloudApiConnected &&
-                    cachedCloudPx != null &&
-                    cachedCloudPx.isFinite() &&
-                    cachedCloudPx > 0.0 &&
-                    (nowMs - cachedAt) < METAAPI_PRICE_CACHE_TTL_MS
-                ) {
-                    return@withContext AppResult.Success(cachedCloudPx)
-                }
-                val snap = fetchMetaApiCurrentPrice(
-                    token = cloudToken,
-                    accountId = cloudAccountId,
-                    region = activeMetaApiRegion,
-                    canonical = canonical,
-                    exnessSuffix = activeExnessSuffix
-                )
-                if (snap != null) {
-                    val mid = (snap.bid + snap.ask) / 2.0
-                    if (mid.isFinite() && mid > 0.0) {
-                        cloudApiConnected = true
-                        lastCloudAccountId = cloudAccountId
-                        lastCloudToken = cloudToken
-                        lastCloudRegion = activeMetaApiRegion
-                        exnessLiveFeedFlag = true
-                        metaApiPriceCacheMs[canonical] = nowMs
-                        cachedExnessQuotes[canonical] = snap
-                        recordLivePrice(canonical, mid)
-                        return@withContext AppResult.Success(mid)
-                    }
-                }
-            }
-
-            // PRIORITY 3: MT5 Crypto CFDs -> real-time Binance Spot price
+            // PRIORITY 2: MT5 Crypto CFDs -> real-time Binance Spot price
             val cryptoProxy = BINANCE_CRYPTO_MAP[canonical]
             if (cryptoProxy != null) {
                 val p = binanceFeed.fetchCurrentPrice(cryptoProxy, MarketMode.SPOT).getOrNull()
@@ -940,7 +644,7 @@ class Mt5ExchangeStrategy(
                 }
             }
 
-            // PRIORITY 4: Swissquote Institutional Spot BBO (XAU/USD, XAG/USD, Forex Majors & Crosses)
+            // PRIORITY 3: Swissquote Institutional Spot BBO (XAU/USD, XAG/USD, Forex Majors & Crosses)
             if (canonical in SWISSQUOTE_INSTRUMENTS) {
                 val sqSnap = fetchSwissquoteSpotQuote(canonical, nowMs)
                 if (sqSnap != null) {
@@ -965,7 +669,7 @@ class Mt5ExchangeStrategy(
                 }
             }
 
-            // PRIORITY 4B: Gold 24/7 Weekend/Closed-Market Fallback (PAXG/USDT via Binance)
+            // PRIORITY 3B: Gold 24/7 Weekend/Closed-Market Fallback (PAXG/USDT via Binance)
             if (canonical == "XAU/USD") {
                 val paxg = binanceFeed.fetchCurrentPrice(GOLD_BINANCE_PROXY, MarketMode.SPOT).getOrNull()
                 if (paxg != null && paxg.isFinite() && paxg > 0.0) {
@@ -976,7 +680,7 @@ class Mt5ExchangeStrategy(
                 }
             }
 
-            // PRIORITY 5: Yahoo Finance fallback (respecting 429 cooldown backoff)
+            // PRIORITY 4: Yahoo Finance fallback (respecting 429 cooldown backoff)
             val yahooTicker = YAHOO_TICKER_MAP[canonical]
             if (yahooTicker != null) {
                 val p = fetchYahooQuotePrice(canonical, yahooTicker)
@@ -998,186 +702,6 @@ class Mt5ExchangeStrategy(
             cachedPrices[canonical] = anchor
             AppResult.Success(anchor)
         }
-
-    suspend fun fetchExnessLiveQuote(
-        symbol: String,
-        creds: PlatformCredentials? = null
-    ): AppResult<ExnessQuoteSnapshot> = withContext(dispatchers.io) {
-        val rawTrimmed = symbol.trim()
-        val canonical = analysisEngine.normalizeSymbol(rawTrimmed, TradingPlatform.MT5)
-        if (rawTrimmed.isEmpty() || !isKnownMt5Symbol(rawTrimmed)) {
-            return@withContext AppResult.Failure(unknownSymbolError(symbol, canonical))
-        }
-
-        val effBridge = normalizeBridgeUrl(creds?.mt5BridgeUrl?.ifBlank { activeBridgeUrl } ?: activeBridgeUrl)
-        val effSuffix = sanitizeExnessSuffix(creds?.exnessSymbolSuffix?.ifBlank { activeExnessSuffix } ?: activeExnessSuffix)
-        val effToken = creds?.mt5ApiToken?.trim()?.ifBlank { activeMetaApiToken } ?: activeMetaApiToken
-        val effAccId = creds?.mt5AccountId?.trim()?.ifBlank { activeMetaApiAccountId } ?: activeMetaApiAccountId
-        val effRegion = sanitizeMetaApiRegion(creds?.mt5Region?.ifBlank { activeMetaApiRegion } ?: activeMetaApiRegion)
-
-        if (effBridge.isNotBlank()) {
-            val px = fetchExnessBridgePrice(effBridge, canonical, effSuffix)
-            val snap = cachedExnessQuotes[canonical]
-            if (px != null && snap != null) {
-                bridgeConnected = true
-                lastBridgeUrl = effBridge
-                exnessLiveFeedFlag = true
-                return@withContext AppResult.Success(snap)
-            }
-        }
-
-        if (effToken.isNotBlank() && isValidMetaApiAccountId(effAccId)) {
-            val snap = fetchMetaApiCurrentPrice(effToken, effAccId, effRegion, canonical, effSuffix)
-            if (snap != null) {
-                cloudApiConnected = true
-                lastCloudAccountId = effAccId
-                lastCloudToken = effToken
-                lastCloudRegion = effRegion
-                exnessLiveFeedFlag = true
-                cachedExnessQuotes[canonical] = snap
-                recordLivePrice(canonical, (snap.bid + snap.ask) / 2.0)
-                return@withContext AppResult.Success(snap)
-            }
-        }
-
-        if (canonical in SWISSQUOTE_INSTRUMENTS) {
-            val nowMs = System.currentTimeMillis()
-            val sq = fetchSwissquoteSpotQuote(canonical, nowMs)
-            if (sq != null) {
-                cachedExnessQuotes[canonical] = sq
-                return@withContext AppResult.Success(sq)
-            }
-        }
-
-        AppResult.Failure(
-            AppError.NetworkError(
-                errorCode = "MT5_QUOTE_UNAVAILABLE",
-                technicalMessage = "No live Bid/Ask quote available for $canonical",
-                userMessage = "Không lấy được báo giá Bid/Ask trực tuyến cho $canonical."
-            )
-        )
-    }
-
-    suspend fun fetchAccountInfo(creds: PlatformCredentials): AppResult<MetaApiAccountInfo> =
-        withContext(dispatchers.io) {
-            val token = creds.mt5ApiToken.trim()
-            val accountId = creds.mt5AccountId.trim()
-            val region = sanitizeMetaApiRegion(creds.mt5Region)
-            if (token.isBlank() || accountId.isBlank()) {
-                return@withContext AppResult.Failure(
-                    AppError.ValidationError(
-                        errorCode = "METAAPI_MISSING_CREDS",
-                        technicalMessage = "MetaApi Cloud requires both mt5ApiToken and mt5AccountId",
-                        userMessage = "Vui lòng nhập đầy đủ cả MetaApi Auth Token và MetaApi Account ID."
-                    )
-                )
-            }
-            if (!isValidMetaApiAccountId(accountId)) {
-                return@withContext AppResult.Failure(invalidMetaApiAccountIdError(accountId))
-            }
-            fetchMetaApiAccountInfoInternal(token, accountId, region)
-        }
-
-    suspend fun placeOrder(
-        creds: PlatformCredentials,
-        symbol: String,
-        side: TradeSide,
-        volume: Double,
-        stopLoss: Double = 0.0,
-        takeProfit: Double = 0.0
-    ): AppResult<String> = withContext(dispatchers.io) {
-        val rawTrimmed = symbol.trim()
-        val canonical = analysisEngine.normalizeSymbol(rawTrimmed, TradingPlatform.MT5)
-        if (rawTrimmed.isEmpty() || !isKnownMt5Symbol(rawTrimmed)) {
-            return@withContext AppResult.Failure(unknownSymbolError(symbol, canonical))
-        }
-        val token = creds.mt5ApiToken.trim()
-        val accountId = creds.mt5AccountId.trim()
-        val region = sanitizeMetaApiRegion(creds.mt5Region)
-        if (token.isBlank() || accountId.isBlank()) {
-            return@withContext AppResult.Failure(
-                AppError.AuthError(
-                    errorCode = "METAAPI_MISSING_CREDS",
-                    technicalMessage = "MetaApi Cloud credentials missing for placeOrder",
-                    userMessage = "Chưa cấu hình MetaApi Token và Account ID để đặt lệnh trực tiếp."
-                )
-            )
-        }
-        if (!isValidMetaApiAccountId(accountId)) {
-            return@withContext AppResult.Failure(invalidMetaApiAccountIdError(accountId))
-        }
-        val brokerSym = resolveBrokerSymbol(canonical, creds.exnessSymbolSuffix)
-        val actionType = if (side == TradeSide.LONG) "ORDER_TYPE_BUY" else "ORDER_TYPE_SELL"
-        val payload = JSONObject().apply {
-            put("actionType", actionType)
-            put("symbol", brokerSym)
-            put("volume", volume)
-            if (stopLoss.isFinite() && stopLoss > 0.0) put("stopLoss", stopLoss)
-            if (takeProfit.isFinite() && takeProfit > 0.0) put("takeProfit", takeProfit)
-        }
-        executeMetaApiTrade(token, accountId, region, payload, "MetaApi Cloud khớp $actionType $brokerSym ($volume Lot)")
-    }
-
-    suspend fun closePosition(
-        creds: PlatformCredentials,
-        positionId: String
-    ): AppResult<String> = withContext(dispatchers.io) {
-        val token = creds.mt5ApiToken.trim()
-        val accountId = creds.mt5AccountId.trim()
-        val region = sanitizeMetaApiRegion(creds.mt5Region)
-        val cleanPosId = positionId.trim().removePrefix("metaapi_")
-        if (token.isBlank() || accountId.isBlank() || cleanPosId.isBlank()) {
-            return@withContext AppResult.Failure(
-                AppError.ValidationError(
-                    errorCode = "METAAPI_CLOSE_INVALID",
-                    technicalMessage = "Missing MetaApi credentials or positionId for closePosition",
-                    userMessage = "Thiếu thông tin MetaApi hoặc mã vị thế cần đóng."
-                )
-            )
-        }
-        if (!isValidMetaApiAccountId(accountId)) {
-            return@withContext AppResult.Failure(invalidMetaApiAccountIdError(accountId))
-        }
-        val payload = JSONObject().apply {
-            put("actionType", "POSITION_CLOSE_ID")
-            put("positionId", cleanPosId)
-        }
-        executeMetaApiTrade(token, accountId, region, payload, "MetaApi Cloud đã đóng vị thế #$cleanPosId")
-    }
-
-    suspend fun updatePositionSlTp(
-        creds: PlatformCredentials,
-        positionId: String,
-        stopLoss: Double,
-        takeProfit: Double
-    ): AppResult<Unit> = withContext(dispatchers.io) {
-        val token = creds.mt5ApiToken.trim()
-        val accountId = creds.mt5AccountId.trim()
-        val region = sanitizeMetaApiRegion(creds.mt5Region)
-        val cleanPosId = positionId.trim().removePrefix("metaapi_")
-        if (token.isBlank() || accountId.isBlank() || cleanPosId.isBlank()) {
-            return@withContext AppResult.Failure(
-                AppError.ValidationError(
-                    errorCode = "METAAPI_MODIFY_INVALID",
-                    technicalMessage = "Missing MetaApi credentials or positionId for updatePositionSlTp",
-                    userMessage = "Thiếu thông tin MetaApi hoặc mã vị thế để sửa SL/TP."
-                )
-            )
-        }
-        if (!isValidMetaApiAccountId(accountId)) {
-            return@withContext AppResult.Failure(invalidMetaApiAccountIdError(accountId))
-        }
-        val payload = JSONObject().apply {
-            put("actionType", "POSITION_MODIFY")
-            put("positionId", cleanPosId)
-            if (stopLoss.isFinite() && stopLoss > 0.0) put("stopLoss", stopLoss)
-            if (takeProfit.isFinite() && takeProfit > 0.0) put("takeProfit", takeProfit)
-        }
-        when (val res = executeMetaApiTrade(token, accountId, region, payload, "OK")) {
-            is AppResult.Success -> AppResult.Success(Unit)
-            is AppResult.Failure -> res
-        }
-    }
 
     override fun getMarketLimits(
         symbol: String,
@@ -1216,27 +740,6 @@ class Mt5ExchangeStrategy(
                 }
             }
         }
-        if (creds.mt5ApiToken.isNotBlank() && creds.mt5AccountId.isNotBlank()) {
-            val accRes = fetchAccountInfo(creds)
-            if (accRes is AppResult.Success) {
-                val info = accRes.data
-                val bal = info.balance.coerceAtLeast(0.0)
-                val free = info.freeMargin.takeIf { it.isFinite() && it >= 0.0 } ?: bal
-                val locked = info.margin.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
-                val eq = info.equity.takeIf { it.isFinite() && it >= 0.0 } ?: bal
-                return@withContext AppResult.Success(
-                    bal to listOf(
-                        WalletAsset(
-                            asset = info.currency.ifBlank { "USD" },
-                            free = free,
-                            locked = locked,
-                            usdValue = eq,
-                            tradeSymbol = ""
-                        )
-                    )
-                )
-            }
-        }
         val safeBal = fallbackBalance.coerceAtLeast(0.0)
         AppResult.Success(
             safeBal to listOf(
@@ -1259,15 +762,6 @@ class Mt5ExchangeStrategy(
         if (bridgeUrl.isNotBlank() && bridgeConnected) {
             return@withContext fetchBridgeOpenPositions(bridgeUrl)
         }
-        val cloudToken = creds.mt5ApiToken.trim()
-        val cloudAccountId = creds.mt5AccountId.trim()
-        if (cloudToken.isNotBlank() && cloudAccountId.isNotBlank()) {
-            return@withContext fetchMetaApiOpenPositions(
-                token = cloudToken,
-                accountId = cloudAccountId,
-                region = sanitizeMetaApiRegion(creds.mt5Region)
-            )
-        }
         AppResult.Success(emptyList())
     }
 
@@ -1280,61 +774,21 @@ class Mt5ExchangeStrategy(
             return@withContext probeBridge(bridgeUrl)
         }
 
-        val cloudToken = creds.mt5ApiToken.trim()
-        val cloudAccountId = creds.mt5AccountId.trim()
-        if (cloudToken.isNotBlank() || cloudAccountId.isNotBlank()) {
-            if (cloudToken.isBlank() || cloudAccountId.isBlank()) {
-                return@withContext AppResult.Failure(
-                    AppError.ValidationError(
-                        errorCode = "METAAPI_INCOMPLETE_CREDS",
-                        technicalMessage = "Both MetaApi Auth Token and MetaApi Account ID are required",
-                        userMessage = "Vui lòng nhập đầy đủ cả MetaApi Cloud Auth Token và MetaApi Account ID."
-                    )
-                )
-            }
-            if (!isValidMetaApiAccountId(cloudAccountId)) {
-                return@withContext AppResult.Failure(invalidMetaApiAccountIdError(cloudAccountId))
-            }
-            val safeRegion = sanitizeMetaApiRegion(creds.mt5Region)
-            return@withContext when (val infoRes = fetchMetaApiAccountInfoInternal(cloudToken, cloudAccountId, safeRegion)) {
-                is AppResult.Success -> {
-                    val info = infoRes.data
-                    cloudApiConnected = true
-                    lastCloudAccountId = cloudAccountId
-                    lastCloudToken = cloudToken
-                    lastCloudRegion = safeRegion
-                    activeMetaApiToken = cloudToken
-                    activeMetaApiAccountId = cloudAccountId
-                    activeMetaApiRegion = safeRegion
-                    activeExnessSuffix = sanitizeExnessSuffix(creds.exnessSymbolSuffix)
-                    exnessLiveFeedFlag = true
-                    val serverLabel = info.server.ifBlank { info.broker.ifBlank { "MetaApi Cloud ($safeRegion)" } }
-                    val msg = "Kết nối MetaApi Cloud thành công ($serverLabel) • Equity: ${PriceFormatter.formatUsdt(info.equity)} ${info.currency}"
-                    AppResult.Success(msg to info.balance)
-                }
-                is AppResult.Failure -> {
-                    cloudApiConnected = false
-                    if (!bridgeConnected) exnessLiveFeedFlag = false
-                    infoRes
-                }
-            }
-        }
-
         if (env.isTestnet) {
             bridgeConnected = false
-            cloudApiConnected = false
+            bridgeWsConnected = false
             return@withContext AppResult.Success(
                 "MT5 Demo Engine (\$10,000 USD) đã sẵn sàng với dữ liệu Vàng (XAU/USD) & Forex trực tuyến (Swissquote Spot BBO + Binance WS)!" to 10000.0
             )
         }
 
         bridgeConnected = false
-        cloudApiConnected = false
+        bridgeWsConnected = false
         AppResult.Failure(
             AppError.AuthError(
                 errorCode = "MT5_IPC_-10003",
                 technicalMessage = "Android cannot run Windows terminal64.exe directly (IPC -10003)",
-                userMessage = "Android không chạy trực tiếp Windows terminal64.exe (IPC -10003). Có 2 cách kết nối thẳng tới Exness-MT5Real7 trên Android: (1) MetaApi Cloud Direct — nhập MetaApi Token + Account ID (không cần bật PC; lưu ý API Key từ Exness Personal Area là Partner/PA API không mở cổng đặt lệnh MT5 trực tiếp) HOẶC (2) nhập Exness PC/VPS Bridge URL. Bạn cũng có thể dùng ngay MT5 Demo Engine (\$10,000 USD).",
+                userMessage = "Android không chạy trực tiếp Windows terminal64.exe (IPC -10003). Hướng A: nhập Exness PC/VPS Bridge URL để stream tick 150ms & khớp lệnh MT5 thật. Hướng B (không cần PC): chuyển sang sàn EXNESS Direct Trading API. Bạn cũng có thể dùng ngay MT5 Demo Engine (\$10,000 USD).",
                 autoFallbackToDemo = true
             )
         )
@@ -1351,10 +805,12 @@ class Mt5ExchangeStrategy(
         livePrice: Double,
         isClose: Boolean
     ): AppResult<String> = withContext(dispatchers.io) {
-        val canonical = analysisEngine.normalizeSymbol(symbol, TradingPlatform.MT5)
+        val rawTrimmed = symbol.trim()
+        val canonical = analysisEngine.normalizeSymbol(rawTrimmed, TradingPlatform.MT5)
+        if (rawTrimmed.isEmpty() || !isKnownMt5Symbol(rawTrimmed)) {
+            return@withContext AppResult.Failure(unknownSymbolError(symbol, canonical))
+        }
         val bridgeUrl = normalizeBridgeUrl(creds.mt5BridgeUrl)
-        val cloudToken = creds.mt5ApiToken.trim()
-        val cloudAccountId = creds.mt5AccountId.trim()
 
         if (!env.isTestnet) {
             if (bridgeUrl.isNotBlank()) {
@@ -1367,18 +823,11 @@ class Mt5ExchangeStrategy(
                     exnessSuffix = creds.exnessSymbolSuffix
                 )
             }
-            if (cloudToken.isNotBlank() && cloudAccountId.isNotBlank()) {
-                return@withContext if (isClose) {
-                    closeMetaApiPositionBySymbolSide(creds, canonical, side)
-                } else {
-                    placeOrder(creds, canonical, side, amount)
-                }
-            }
             return@withContext AppResult.Failure(
                 AppError.BotExecutionError(
                     errorCode = "MT5_IPC_-10003",
-                    technicalMessage = "MT5 LIVE requires MetaApi Cloud Direct or active MT5 PC Bridge",
-                    userMessage = "MT5 LIVE yêu cầu MetaApi Cloud Direct (Token + Account ID) hoặc MT5 PC Bridge đang hoạt động (IPC -10003). Đề xuất chuyển về MT5 Demo (\$10k).",
+                    technicalMessage = "MT5 LIVE requires active MT5 PC/VPS Bridge",
+                    userMessage = "MT5 LIVE yêu cầu MT5 PC/VPS Bridge đang hoạt động (IPC -10003), hoặc chuyển sang sàn EXNESS Direct Trading API. Đề xuất chuyển về MT5 Demo (\$10k).",
                     autoFallbackToDemo = true
                 )
             )
@@ -1403,17 +852,6 @@ class Mt5ExchangeStrategy(
         if (bridgeUrl.isNotBlank()) {
             return@withContext sendBridgeModifySlTp(bridgeUrl, creds, canonical, side, stopLoss, takeProfit)
         }
-
-        val cloudToken = creds.mt5ApiToken.trim()
-        val cloudAccountId = creds.mt5AccountId.trim()
-        if (cloudToken.isNotBlank() && cloudAccountId.isNotBlank()) {
-            val openRes = fetchMetaApiOpenPositions(cloudToken, cloudAccountId, sanitizeMetaApiRegion(creds.mt5Region))
-            val matched = openRes.getOrNull().orEmpty().firstOrNull {
-                it.symbol.equals(canonical, ignoreCase = true) && it.side == side
-            } ?: return@withContext AppResult.Success(Unit)
-            return@withContext updatePositionSlTp(creds, matched.id, stopLoss, takeProfit)
-        }
-
         AppResult.Success(Unit)
     }
 
@@ -1424,17 +862,7 @@ class Mt5ExchangeStrategy(
 
     override fun isLiveAccountConnected(creds: PlatformCredentials): Boolean {
         val normalizedBridge = normalizeBridgeUrl(creds.mt5BridgeUrl)
-        val isBridgeLive = bridgeConnected && normalizedBridge.isNotBlank() && normalizedBridge == lastBridgeUrl
-        val cleanToken = creds.mt5ApiToken.trim()
-        val cleanAccountId = creds.mt5AccountId.trim()
-        val safeRegion = sanitizeMetaApiRegion(creds.mt5Region)
-        val isCloudLive = cloudApiConnected &&
-            cleanToken.isNotBlank() &&
-            cleanAccountId.isNotBlank() &&
-            cleanAccountId == lastCloudAccountId &&
-            cleanToken == lastCloudToken &&
-            safeRegion == lastCloudRegion
-        return isBridgeLive || isCloudLive
+        return bridgeConnected && normalizedBridge.isNotBlank() && normalizedBridge == lastBridgeUrl
     }
 
     override fun getDiagnostics(
@@ -1443,69 +871,47 @@ class Mt5ExchangeStrategy(
     ): Mt5Diagnostics {
         val bridgeUrl = normalizeBridgeUrl(creds.mt5BridgeUrl)
         val isBridgeLive = bridgeConnected && bridgeUrl.isNotBlank() && bridgeUrl == lastBridgeUrl
-        val cleanToken = creds.mt5ApiToken.trim()
-        val cleanAccountId = creds.mt5AccountId.trim()
-        val safeRegion = sanitizeMetaApiRegion(creds.mt5Region)
-        val isCloudLive = cloudApiConnected &&
-            cleanToken.isNotBlank() &&
-            cleanAccountId.isNotBlank() &&
-            cleanAccountId == lastCloudAccountId &&
-            cleanToken == lastCloudToken &&
-            safeRegion == lastCloudRegion
+        val isWsLive = isBridgeLive && bridgeWsConnected
         val exnessLive = isExnessLiveFeedActive()
         val suffix = sanitizeExnessSuffix(creds.exnessSymbolSuffix)
         val suffixDisplay = suffix.ifBlank { "Raw/Pro" }
 
         val feedLabel = when {
-            isBridgeLive && exnessLive -> "Exness MT5 Bridge (0ms Live)"
-            isCloudLive -> "MetaApi Cloud → Exness Real (Live)"
+            isWsLive -> "Exness MT5 Bridge WS (150ms Live)"
+            isBridgeLive && exnessLive -> "Exness MT5 Bridge (Live)"
             isBridgeLive -> "MT5 PC Bridge ($bridgeUrl)"
             else -> "Swissquote Spot BBO + Binance WS (Realtime)"
         }
 
-        return when {
-            isBridgeLive -> Mt5Diagnostics(
+        return if (isBridgeLive) {
+            Mt5Diagnostics(
                 demoEngineAvailable = true,
                 demoBalanceUsd = demoBalanceUsd,
                 bridgeConnected = true,
+                bridgeWsConnected = isWsLive,
                 bridgeUrl = bridgeUrl,
                 liveFeedSource = feedLabel,
                 errorCode = 0,
-                diagnosisVi = if (exnessLive) {
-                    "Đang dùng dữ liệu nến & giá Exness MT5 Live ($suffixDisplay) qua Bridge $bridgeUrl."
-                } else {
-                    "Đã kết nối MT5 PC Bridge thành công tại $bridgeUrl. Có thể định tuyến lệnh trực tiếp sang MetaTrader 5 trên Windows."
+                diagnosisVi = when {
+                    isWsLive -> "Đang stream tick 150ms trực tiếp từ Exness MT5 Bridge WebSocket ($suffixDisplay) tại $bridgeUrl."
+                    exnessLive -> "Đang dùng dữ liệu nến & giá Exness MT5 Live ($suffixDisplay) qua Bridge $bridgeUrl."
+                    else -> "Đã kết nối MT5 PC Bridge thành công tại $bridgeUrl. Có thể định tuyến lệnh trực tiếp sang MetaTrader 5 trên Windows."
                 },
                 exnessLiveFeedActive = exnessLive,
-                exnessSymbolSuffix = suffix,
-                hasCloudApiConnected = isCloudLive,
-                cloudRegion = safeRegion
+                exnessSymbolSuffix = suffix
             )
-            isCloudLive -> Mt5Diagnostics(
+        } else {
+            Mt5Diagnostics(
                 demoEngineAvailable = true,
                 demoBalanceUsd = demoBalanceUsd,
                 bridgeConnected = false,
-                bridgeUrl = bridgeUrl,
-                liveFeedSource = feedLabel,
-                errorCode = 0,
-                diagnosisVi = "Đã kết nối trực tiếp MetaApi Cloud (Region: $safeRegion, Suffix: $suffixDisplay) tới tài khoản Exness MT5 Real — đặt lệnh & đọc nến 24/7 không cần bật máy tính Windows.",
-                exnessLiveFeedActive = true,
-                exnessSymbolSuffix = suffix,
-                hasCloudApiConnected = true,
-                cloudRegion = safeRegion
-            )
-            else -> Mt5Diagnostics(
-                demoEngineAvailable = true,
-                demoBalanceUsd = demoBalanceUsd,
-                bridgeConnected = false,
+                bridgeWsConnected = false,
                 bridgeUrl = bridgeUrl,
                 liveFeedSource = feedLabel,
                 errorCode = -10003,
-                diagnosisVi = "Android không chạy trực tiếp tiến trình Windows terminal64.exe (IPC -10003). Để giao dịch Exness-MT5Real7 trên Android: (1) nhập MetaApi Cloud Token + Account ID (không cần PC; lưu ý API Key từ Exness Personal Area là Partner/PA API, không mở cổng MT5 trực tiếp), hoặc (2) kết nối Exness PC/VPS Bridge. MT5 Demo Engine (\$10,000 USD) đã sẵn sàng với giá Swissquote Spot BBO & Binance WS trực tuyến.",
+                diagnosisVi = "Android không chạy trực tiếp tiến trình Windows terminal64.exe (IPC -10003). Hướng A (MT5 Bridge): nhập Exness PC/VPS Bridge URL để stream tick 150ms & khớp lệnh MT5 thật. Hướng B (Không cần PC): chuyển sang sàn EXNESS (Direct Trading API) với API Key + Secret Key. MT5 Demo Engine (\$10,000 USD) đã sẵn sàng với giá Swissquote Spot BBO & Binance WS trực tuyến.",
                 exnessLiveFeedActive = false,
-                exnessSymbolSuffix = suffix,
-                hasCloudApiConnected = false,
-                cloudRegion = safeRegion
+                exnessSymbolSuffix = suffix
             )
         }
     }
@@ -1514,6 +920,7 @@ class Mt5ExchangeStrategy(
         val url = normalizeBridgeUrl(rawUrl)
         if (url.isBlank()) {
             bridgeConnected = false
+            bridgeWsConnected = false
             return@withContext AppResult.Failure(
                 AppError.AuthError(
                     errorCode = "MT5_BRIDGE_INVALID_URL",
@@ -1548,7 +955,8 @@ class Mt5ExchangeStrategy(
                     AppResult.Success("Kết nối MT5 PC Bridge thành công ($url)!" to bal)
                 } else {
                     bridgeConnected = false
-                    if (!cloudApiConnected) exnessLiveFeedFlag = false
+                    bridgeWsConnected = false
+                    exnessLiveFeedFlag = false
                     AppResult.Failure(
                         AppError.AuthError(
                             errorCode = "MT5_BRIDGE_HTTP_${resp.code}",
@@ -1561,7 +969,8 @@ class Mt5ExchangeStrategy(
             }
         } catch (t: Throwable) {
             bridgeConnected = false
-            if (!cloudApiConnected) exnessLiveFeedFlag = false
+            bridgeWsConnected = false
+            exnessLiveFeedFlag = false
             logger.w(FEATURE, LAYER, "MT5 Bridge health check failed", context = mapOf("url" to url), throwable = t)
             AppResult.Failure(
                 AppError.AuthError(
@@ -1672,284 +1081,6 @@ class Mt5ExchangeStrategy(
                 )
             )
         }
-    }
-
-    private fun fetchMetaApiAccountInfoInternal(
-        token: String,
-        accountId: String,
-        region: String
-    ): AppResult<MetaApiAccountInfo> {
-        if (!isValidMetaApiAccountId(accountId)) {
-            return AppResult.Failure(invalidMetaApiAccountIdError(accountId))
-        }
-        return try {
-            val encAccId = URLEncoder.encode(accountId, "UTF-8")
-            val url = "${metaApiClientBaseUrl(region)}/users/current/accounts/$encAccId/account-information"
-            val req = Request.Builder()
-                .url(url)
-                .header("Accept", "application/json")
-                .header("auth-token", token)
-                .build()
-            client.newCall(req).execute().use { resp ->
-                val text = resp.body?.string().orEmpty()
-                when {
-                    resp.isSuccessful -> {
-                        val parsed = parseMetaApiAccountInfo(text)
-                        if (parsed != null) {
-                            AppResult.Success(parsed)
-                        } else {
-                            AppResult.Failure(
-                                AppError.SerializationError(
-                                    errorCode = "METAAPI_BAD_ACCOUNT_JSON",
-                                    technicalMessage = "MetaApi account-information payload missing balance/equity",
-                                    userMessage = "MetaApi Cloud trả về dữ liệu tài khoản không hợp lệ."
-                                )
-                            )
-                        }
-                    }
-                    resp.code == 401 || resp.code == 403 -> AppResult.Failure(
-                        AppError.AuthError(
-                            errorCode = "METAAPI_AUTH_${resp.code}",
-                            technicalMessage = "MetaApi Cloud rejected auth-token with HTTP ${resp.code}",
-                            userMessage = "MetaApi Cloud từ chối xác thực (HTTP ${resp.code}). Kiểm tra lại MetaApi Token & Account ID (lưu ý: API Key từ Exness Personal Area là Partner/PA API, không dùng được cho MetaApi).",
-                            autoFallbackToDemo = true
-                        )
-                    )
-                    resp.code == 404 -> AppResult.Failure(
-                        AppError.AuthError(
-                            errorCode = "METAAPI_NOT_FOUND",
-                            technicalMessage = "MetaApi account not found in region $region (HTTP 404)",
-                            userMessage = "Không tìm thấy MetaApi Account ID tại vùng '$region' (HTTP 404). Kiểm tra lại Account ID và Region (london / singapore / new-york).",
-                            autoFallbackToDemo = true
-                        )
-                    )
-                    else -> AppResult.Failure(
-                        AppError.AuthError(
-                            errorCode = "METAAPI_HTTP_${resp.code}",
-                            technicalMessage = "MetaApi Cloud account-information returned HTTP ${resp.code}",
-                            userMessage = "MetaApi Cloud phản hồi HTTP ${resp.code}. Tạm thời chuyển về MT5 Demo Engine (\$10,000 USD).",
-                            autoFallbackToDemo = true
-                        )
-                    )
-                }
-            }
-        } catch (t: Throwable) {
-            logger.w(FEATURE, LAYER, "MetaApi Cloud account-information request failed", context = mapOf("region" to region), throwable = t)
-            AppResult.Failure(
-                AppError.AuthError(
-                    errorCode = "METAAPI_UNREACHABLE",
-                    technicalMessage = "MetaApi Cloud unreachable ($region): ${t.message}",
-                    userMessage = "Không thể kết nối MetaApi Cloud ($region): ${t.message ?: "Timeout"}. Sử dụng MT5 Demo Engine (\$10,000 USD).",
-                    cause = t,
-                    autoFallbackToDemo = true
-                )
-            )
-        }
-    }
-
-    private fun fetchMetaApiCurrentPrice(
-        token: String,
-        accountId: String,
-        region: String,
-        canonical: String,
-        exnessSuffix: String
-    ): ExnessQuoteSnapshot? {
-        if (!isValidMetaApiAccountId(accountId)) return null
-        val candidates = buildBrokerSymbolCandidates(canonical, exnessSuffix)
-        val encAccId = URLEncoder.encode(accountId, "UTF-8")
-        val baseUrl = metaApiClientBaseUrl(region)
-        for (brokerSym in candidates) {
-            try {
-                val encSym = URLEncoder.encode(brokerSym, "UTF-8")
-                val req = Request.Builder()
-                    .url("$baseUrl/users/current/accounts/$encAccId/symbols/$encSym/current-price")
-                    .header("Accept", "application/json")
-                    .header("auth-token", token)
-                    .build()
-                client.newCall(req).execute().use { resp ->
-                    if (resp.isSuccessful) {
-                        val body = resp.body?.string().orEmpty()
-                        val snap = parseMetaApiCurrentPrice(body, canonical)
-                        if (snap != null) return snap
-                    } else if (resp.code == 401 || resp.code == 403) {
-                        cloudApiConnected = false
-                        if (!bridgeConnected) exnessLiveFeedFlag = false
-                        logger.w(FEATURE, LAYER, "MetaApi Cloud current-price rejected HTTP ${resp.code}", context = mapOf("symbol" to canonical, "region" to region))
-                        return null
-                    } else if (resp.code != 404) {
-                        logger.d(FEATURE, LAYER, "MetaApi Cloud current-price HTTP ${resp.code}", context = mapOf("symbol" to brokerSym))
-                        return null
-                    }
-                }
-            } catch (t: Throwable) {
-                logger.d(FEATURE, LAYER, "MetaApi Cloud current-price error", context = mapOf("symbol" to canonical, "err" to t.message))
-                return null
-            }
-        }
-        return null
-    }
-
-    private fun fetchMetaApiCandles(
-        token: String,
-        accountId: String,
-        region: String,
-        canonical: String,
-        timeframe: String,
-        limit: Int,
-        exnessSuffix: String
-    ): List<Candle> {
-        if (!isValidMetaApiAccountId(accountId)) return emptyList()
-        val candidates = buildBrokerSymbolCandidates(canonical, exnessSuffix)
-        val encAccId = URLEncoder.encode(accountId, "UTF-8")
-        val metaTf = mapMetaApiTimeframe(timeframe)
-        val baseUrl = metaApiMarketDataBaseUrl(region)
-        for (brokerSym in candidates) {
-            try {
-                val encSym = URLEncoder.encode(brokerSym, "UTF-8")
-                val url = "$baseUrl/users/current/accounts/$encAccId/historical-market-data/symbols/$encSym/timeframes/$metaTf/candles?limit=$limit"
-                val req = Request.Builder()
-                    .url(url)
-                    .header("Accept", "application/json")
-                    .header("auth-token", token)
-                    .build()
-                client.newCall(req).execute().use { resp ->
-                    if (resp.isSuccessful) {
-                        val parsed = parseMetaApiCandles(resp.body?.string().orEmpty())
-                        if (parsed.isNotEmpty()) return parsed
-                    } else if (resp.code == 401 || resp.code == 403) {
-                        cloudApiConnected = false
-                        if (!bridgeConnected) exnessLiveFeedFlag = false
-                        logger.w(FEATURE, LAYER, "MetaApi Cloud candles rejected HTTP ${resp.code}", context = mapOf("symbol" to canonical, "region" to region))
-                        return emptyList()
-                    } else if (resp.code != 404) {
-                        logger.d(FEATURE, LAYER, "MetaApi Cloud candles HTTP ${resp.code}", context = mapOf("symbol" to brokerSym))
-                        return emptyList()
-                    }
-                }
-            } catch (t: Throwable) {
-                logger.d(FEATURE, LAYER, "MetaApi Cloud candles request failed", context = mapOf("symbol" to canonical, "err" to t.message))
-                return emptyList()
-            }
-        }
-        return emptyList()
-    }
-
-    private fun fetchMetaApiOpenPositions(
-        token: String,
-        accountId: String,
-        region: String
-    ): AppResult<List<PositionItem>> {
-        if (!isValidMetaApiAccountId(accountId)) return AppResult.Success(emptyList())
-        return try {
-            val encAccId = URLEncoder.encode(accountId, "UTF-8")
-            val req = Request.Builder()
-                .url("${metaApiClientBaseUrl(region)}/users/current/accounts/$encAccId/positions")
-                .header("Accept", "application/json")
-                .header("auth-token", token)
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    if (resp.code == 401 || resp.code == 403) {
-                        cloudApiConnected = false
-                        if (!bridgeConnected) exnessLiveFeedFlag = false
-                    }
-                    logger.d(FEATURE, LAYER, "MetaApi Cloud positions HTTP ${resp.code}", context = mapOf("region" to region))
-                    return AppResult.Success(emptyList())
-                }
-                cloudApiConnected = true
-                lastCloudAccountId = accountId
-                lastCloudToken = token
-                lastCloudRegion = region
-                exnessLiveFeedFlag = true
-                AppResult.Success(parseMetaApiPositions(resp.body?.string().orEmpty()))
-            }
-        } catch (t: Throwable) {
-            logger.w(FEATURE, LAYER, "Failed syncing MetaApi Cloud positions", context = mapOf("region" to region), throwable = t)
-            AppResult.Success(emptyList())
-        }
-    }
-
-    private suspend fun closeMetaApiPositionBySymbolSide(
-        creds: PlatformCredentials,
-        canonical: String,
-        side: TradeSide
-    ): AppResult<String> {
-        val token = creds.mt5ApiToken.trim()
-        val accountId = creds.mt5AccountId.trim()
-        val region = sanitizeMetaApiRegion(creds.mt5Region)
-        val openPositions = fetchMetaApiOpenPositions(token, accountId, region).getOrNull().orEmpty()
-        val matched = openPositions.firstOrNull {
-            it.symbol.equals(canonical, ignoreCase = true) && it.side == side
-        }
-        if (matched != null) {
-            return closePosition(creds, matched.id)
-        }
-        val brokerSym = resolveBrokerSymbol(canonical, creds.exnessSymbolSuffix)
-        val payload = JSONObject().apply {
-            put("actionType", "POSITIONS_CLOSE_SYMBOL")
-            put("symbol", brokerSym)
-        }
-        return executeMetaApiTrade(token, accountId, region, payload, "MetaApi Cloud đã đóng lệnh $canonical")
-    }
-
-    private fun executeMetaApiTrade(
-        token: String,
-        accountId: String,
-        region: String,
-        payload: JSONObject,
-        successMessage: String
-    ): AppResult<String> {
-        if (!isValidMetaApiAccountId(accountId)) {
-            return AppResult.Failure(invalidMetaApiAccountIdError(accountId))
-        }
-        return try {
-            val encAccId = URLEncoder.encode(accountId, "UTF-8")
-            val req = Request.Builder()
-                .url("${metaApiClientBaseUrl(region)}/users/current/accounts/$encAccId/trade")
-                .post(payload.toString().toRequestBody(JSON_MEDIA))
-                .header("Accept", "application/json")
-                .header("auth-token", token)
-                .build()
-            client.newCall(req).execute().use { resp ->
-                val text = resp.body?.string().orEmpty()
-                if (resp.isSuccessful) {
-                    cloudApiConnected = true
-                    lastCloudAccountId = accountId
-                    lastCloudToken = token
-                    lastCloudRegion = region
-                    exnessLiveFeedFlag = true
-                    AppResult.Success(successMessage)
-                } else {
-                    if (resp.code == 401 || resp.code == 403) {
-                        cloudApiConnected = false
-                        if (!bridgeConnected) exnessLiveFeedFlag = false
-                    }
-                    AppResult.Failure(
-                        AppError.BotExecutionError(
-                            errorCode = "METAAPI_TRADE_HTTP_${resp.code}",
-                            technicalMessage = "MetaApi trade rejected HTTP ${resp.code}: ${text.take(160)}",
-                            userMessage = "MetaApi Cloud từ chối lệnh (HTTP ${resp.code}): ${text.take(120)}"
-                        )
-                    )
-                }
-            }
-        } catch (t: Throwable) {
-            logger.e(FEATURE, LAYER, "MetaApi Cloud trade execution failed", context = mapOf("region" to region), throwable = t)
-            AppResult.Failure(
-                AppError.BotExecutionError(
-                    errorCode = "METAAPI_TRADE_NET_ERROR",
-                    technicalMessage = "MetaApi Cloud trade network error: ${t.message}",
-                    userMessage = "Mất kết nối MetaApi Cloud khi gửi lệnh: ${t.message ?: "Network error"}",
-                    cause = t
-                )
-            )
-        }
-    }
-
-    private fun buildBrokerSymbolCandidates(canonical: String, exnessSuffix: String): List<String> {
-        val primary = resolveBrokerSymbol(canonical, exnessSuffix)
-        val plain = canonical.replace("/", "")
-        return if (primary.equals(plain, ignoreCase = false)) listOf(primary) else listOf(primary, plain)
     }
 
     private fun fetchBridgeOpenPositions(bridgeUrl: String): AppResult<List<PositionItem>> {
@@ -2124,6 +1255,7 @@ class Mt5ExchangeStrategy(
             }
         } catch (t: Throwable) {
             bridgeConnected = false
+            bridgeWsConnected = false
             logger.e(FEATURE, LAYER, "Lost connection to MT5 Bridge during order execution", throwable = t)
             AppResult.Failure(
                 AppError.BotExecutionError(
@@ -2560,58 +1692,12 @@ class Mt5ExchangeStrategy(
         else -> 3 to "Forex Cross"
     }
 
-    private fun invalidMetaApiAccountIdError(rawAccountId: String): AppError.ValidationError =
-        AppError.ValidationError(
-            errorCode = "METAAPI_INVALID_ACCOUNT_ID",
-            technicalMessage = "Invalid MetaApi Account ID format: '${rawAccountId.take(32)}'",
-            userMessage = "MetaApi Account ID không hợp lệ (chỉ cho phép 4-64 ký tự chữ, số, '-' hoặc '_')."
-        )
-
     private fun unknownSymbolError(rawSymbol: String, canonical: String): AppError.ValidationError =
         AppError.ValidationError(
             errorCode = "MT5_UNKNOWN_SYMBOL",
             technicalMessage = "Unrecognized or non-MT5 symbol rejected: raw='$rawSymbol' canonical='$canonical'",
             userMessage = "Mã $rawSymbol không thuộc danh mục MetaTrader 5 (từ chối định giá giả)."
         )
-
-    private fun parseIsoOrEpochMs(raw: Any?): Long? {
-        if (raw == null || raw == JSONObject.NULL) return null
-        if (raw is Number) {
-            val v = raw.toLong()
-            if (v <= 0L) return null
-            return if (v < 10_000_000_000L) v * 1000L else v
-        }
-        val str = raw.toString().trim()
-        if (str.isEmpty()) return null
-        str.toLongOrNull()?.let { numeric ->
-            if (numeric > 0L) return if (numeric < 10_000_000_000L) numeric * 1000L else numeric
-        }
-        val normalizedIso = str
-            .replace("+00:00", "Z")
-            .replace(Regex("""\.(\d{3})\d+Z$"""), ".$1Z")
-        val utc = TimeZone.getTimeZone("UTC")
-        val patterns = listOf(
-            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
-            "yyyy-MM-dd'T'HH:mm:ss'Z'",
-            "yyyy-MM-dd HH:mm:ss.SSS",
-            "yyyy-MM-dd HH:mm:ss"
-        )
-        for (pattern in patterns) {
-            try {
-                val fmt = SimpleDateFormat(pattern, Locale.US).apply {
-                    timeZone = utc
-                    isLenient = false
-                }
-                val parsed = fmt.parse(normalizedIso)
-                if (parsed != null && parsed.time > 0L) return parsed.time
-            } catch (t: Throwable) {
-                if (pattern == patterns.last()) {
-                    logger.d(FEATURE, LAYER, "Unrecognized MT5 timestamp format", context = mapOf("raw" to str.take(32), "err" to t.message))
-                }
-            }
-        }
-        return null
-    }
 
     private fun normalizeBridgeUrl(raw: String): String {
         val trimmed = raw.trim().trimEnd('/')
@@ -2627,6 +1713,7 @@ class Mt5ExchangeStrategy(
 
     private fun timeframeToMs(tf: String): Long = when (tf.trim().lowercase(Locale.US)) {
         "1m" -> 60_000L
+        "3m" -> 3 * 60_000L
         "5m" -> 5 * 60_000L
         "15m" -> 15 * 60_000L
         "30m" -> 30 * 60_000L

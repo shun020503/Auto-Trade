@@ -32,6 +32,7 @@ import com.example.mybot.feature.autobot.domain.EntryFreshnessGuard
 import com.example.mybot.feature.exchange.data.BinanceExchangeStrategy
 import com.example.mybot.feature.exchange.data.DefaultMarketRepository
 import com.example.mybot.feature.exchange.data.DefaultPortfolioRepository
+import com.example.mybot.feature.exchange.data.ExnessExchangeStrategy
 import com.example.mybot.feature.exchange.data.Mt5ExchangeStrategy
 import com.example.mybot.feature.exchange.domain.DefaultExchangeStrategyRegistry
 import com.example.mybot.feature.settings.data.DefaultSettingsRepository
@@ -155,7 +156,7 @@ class WaveCConsolidatedDefectFixTest {
     }
 
     @Test
-    fun track1_mt5Security_rejectsPathTraversalAccountIdSanitizesSuffixAndBlocksUnknownBeforeBridge() = runBlocking {
+    fun track1_mt5AndExnessSecurity_rejectsPathTraversalAccountIdSanitizesSuffixAndBlocksUnknownBeforeBridge() = runBlocking {
         val networkHits = AtomicInteger(0)
         val client = offlineClient { chain ->
             networkHits.incrementAndGet()
@@ -166,85 +167,101 @@ class WaveCConsolidatedDefectFixTest {
         val analysis = DefaultAnalysisEngine()
         val binance = BinanceExchangeStrategy(client, dispatchers, logger, analysis)
         val mt5 = Mt5ExchangeStrategy(binance, client, dispatchers, logger, analysis)
+        val exness = ExnessExchangeStrategy(mt5, client, dispatchers, logger, analysis)
+        val validHexSeed = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"
 
-        // 1. Path traversal MetaApi accountId MUST be rejected with METAAPI_INVALID_ACCOUNT_ID and 0 HTTP calls
-        assertFalse(mt5.isValidMetaApiAccountId("../other-account"))
-        assertFalse(mt5.isValidMetaApiAccountId("acc/123?foo=bar"))
-        assertTrue(mt5.isValidMetaApiAccountId("e2f4a6b8-1122-3344-5566-778899aabbcc"))
-        val badVerify = mt5.verifyCredentials(
+        // 1. Path traversal Exness accountId MUST be rejected with EXNESS_INVALID_ACCOUNT_ID and 0 HTTP calls
+        val badVerify = exness.verifyCredentials(
             AccountEnv.MAINNET,
-            PlatformCredentials(mt5ApiToken = "tok_1234567890", mt5AccountId = "../admin", mt5Region = "london")
+            PlatformCredentials(apiKey = "exn_key_123456", apiSecret = validHexSeed, exnessAccountId = "../admin")
         )
         assertTrue(badVerify is AppResult.Failure)
-        assertEquals("METAAPI_INVALID_ACCOUNT_ID", badVerify.errorOrNull()?.errorCode)
+        assertEquals("EXNESS_INVALID_ACCOUNT_ID", badVerify.errorOrNull()?.errorCode)
         assertEquals(0, networkHits.get())
 
         // 2. Exness suffix sanitization strips path/query injection characters & traversal sequences
         assertEquals("mx1", mt5.sanitizeExnessSuffix("m/../?x=1"))
         assertEquals("XAUUSDm", mt5.resolveBrokerSymbol("XAU/USD", "m/?&"))
 
-        // 3. Unknown non-MT5 symbol (incl. slashless CYSUSDT) rejected BEFORE hitting configured Bridge or MetaApi
+        // 3. Unknown non-MT5 symbol (incl. slashless CYSUSDT) rejected BEFORE hitting configured Bridge or Exness API
         mt5.configureLiveFeedBridge(
             bridgeUrl = "http://bridge.local:8080",
-            exnessSuffix = "m",
-            apiToken = "tok_valid_12345",
-            accountId = "acc-valid-1234",
-            region = "london"
+            exnessSuffix = "m"
         )
         val priceRes = mt5.fetchCurrentPrice("CYSUSDT", MarketMode.FUTURES)
         val candleRes = mt5.fetchCandles("CYSUSDT", "4h", 60, MarketMode.FUTURES)
-        val orderRes = mt5.placeOrder(
-            creds = PlatformCredentials(mt5ApiToken = "tok_valid_12345", mt5AccountId = "acc-valid-1234"),
+        val orderRes = mt5.executeOrder(
+            env = AccountEnv.MAINNET,
+            creds = PlatformCredentials(mt5BridgeUrl = "http://bridge.local:8080"),
             symbol = "FAKECOIN",
             side = TradeSide.LONG,
-            volume = 0.01
+            amount = 0.01,
+            marketMode = MarketMode.FUTURES,
+            leverage = 100,
+            livePrice = 100.0,
+            isClose = false
         )
         assertEquals("MT5_UNKNOWN_SYMBOL", priceRes.errorOrNull()?.errorCode)
         assertEquals("MT5_UNKNOWN_SYMBOL", candleRes.errorOrNull()?.errorCode)
         assertEquals("MT5_UNKNOWN_SYMBOL", orderRes.errorOrNull()?.errorCode)
-        assertEquals("Unknown symbols must never hit Bridge or MetaApi over HTTP", 0, networkHits.get())
+        assertEquals("Unknown symbols must never hit MT5 Bridge over HTTP", 0, networkHits.get())
 
-        // 4. parseMetaApiCandles skips malformed bars with high <= 0 or low <= 0
+        // 4. ExnessExchangeStrategy.parseExnessCandlesResponse skips malformed bars with high <= 0 or low <= 0
         val badCandlesBody = """
             [
-              {"time":"2026-01-01T00:00:00Z","open":2650.0,"high":0.0,"low":2645.0,"close":2652.0,"tickVolume":10},
-              {"time":"2026-01-01T01:00:00Z","open":2650.0,"high":2655.0,"low":-5.0,"close":2652.0,"tickVolume":10},
-              {"time":"2026-01-01T02:00:00Z","open":2650.0,"high":2656.0,"low":2648.0,"close":2654.0,"tickVolume":12}
+              {"time":"2026-01-01T00:00:00Z","open":2650.0,"high":0.0,"low":2645.0,"close":2652.0,"volume":10},
+              {"time":"2026-01-01T01:00:00Z","open":2650.0,"high":2655.0,"low":-5.0,"close":2652.0,"volume":10},
+              {"time":"2026-01-01T02:00:00Z","open":2650.0,"high":2656.0,"low":2648.0,"close":2654.0,"volume":12}
             ]
         """.trimIndent()
-        val parsed = mt5.parseMetaApiCandles(badCandlesBody)
+        val parsed = exness.parseExnessCandlesResponse(badCandlesBody)
         assertEquals(1, parsed.size)
         assertEquals(2654.0, parsed.single().close, 1e-6)
     }
 
     @Test
-    fun track1_settingsRepo_neverPersistsRejectedMetaApiCredsOntoEmptyVault() = runBlocking {
+    fun track1_settingsRepo_neverPersistsRejectedExnessOrMt5BridgeCredsOntoEmptyVault() = runBlocking {
         val client = offlineClient { chain ->
-            jsonResponse(chain.request(), 401, """{"error":"Unauthorized"}""")
+            jsonResponse(chain.request(), 401, """{"code":1000,"error_message":"Unauthorized"}""")
         }
         val logger = DefaultAppLogger()
         val dispatchers = SingleDispatcher(Dispatchers.Unconfined)
         val analysis = DefaultAnalysisEngine()
         val binance = BinanceExchangeStrategy(client, dispatchers, logger, analysis)
         val mt5 = Mt5ExchangeStrategy(binance, client, dispatchers, logger, analysis)
-        val registry = DefaultExchangeStrategyRegistry(listOf(binance, mt5))
+        val exness = ExnessExchangeStrategy(mt5, client, dispatchers, logger, analysis)
+        val registry = DefaultExchangeStrategyRegistry(listOf(binance, exness, mt5))
         val vault = CredentialVault.inMemory(logger)
         val settingsRepo = DefaultSettingsRepository(vault, registry, dispatchers, logger)
+        val validHexSeed = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"
 
-        assertFalse(vault.isConfigured(TradingPlatform.MT5, AccountEnv.MAINNET))
-        val res = settingsRepo.saveAndActivateCredentials(
-            platform = TradingPlatform.MT5,
+        assertFalse(vault.isConfigured(TradingPlatform.EXNESS, AccountEnv.MAINNET))
+        val exnessRes = settingsRepo.saveAndActivateCredentials(
+            platform = TradingPlatform.EXNESS,
             env = AccountEnv.MAINNET,
             creds = PlatformCredentials(
-                mt5ApiToken = "bad_token_401",
-                mt5AccountId = "acc-valid-9999",
-                mt5Region = "singapore"
+                apiKey = "bad_exn_key_401",
+                apiSecret = validHexSeed,
+                exnessAccountId = "10203040"
             ),
             activate = false
         )
-        assertTrue(res is AppResult.Failure)
+        assertTrue(exnessRes is AppResult.Failure)
         assertFalse(
-            "Rejected MetaApi credentials must NEVER be persisted onto an empty vault",
+            "Rejected Exness Direct API credentials must NEVER be persisted onto an empty vault",
+            vault.isConfigured(TradingPlatform.EXNESS, AccountEnv.MAINNET)
+        )
+
+        assertFalse(vault.isConfigured(TradingPlatform.MT5, AccountEnv.MAINNET))
+        val mt5Res = settingsRepo.saveAndActivateCredentials(
+            platform = TradingPlatform.MT5,
+            env = AccountEnv.MAINNET,
+            creds = PlatformCredentials(mt5BridgeUrl = "http://127.0.0.1:8787"),
+            activate = false
+        )
+        assertTrue(mt5Res is AppResult.Failure)
+        assertFalse(
+            "Rejected MT5 Bridge credentials must NEVER be persisted onto an empty vault",
             vault.isConfigured(TradingPlatform.MT5, AccountEnv.MAINNET)
         )
     }
@@ -580,13 +597,13 @@ class WaveCConsolidatedDefectFixTest {
                 job.cancel()
             }
 
-            // Verify app version bump to v5.8.0 (versionCode = 59)
+            // Verify app version bump to v5.9.0 (versionCode = 60)
             val cwd = File(System.getProperty("user.dir") ?: ".")
             val gradleFile = listOf(File(cwd, "build.gradle.kts"), File(cwd, "app/build.gradle.kts"))
                 .first { it.exists() }
             val gradleText = gradleFile.readText()
-            assertTrue(gradleText.contains("versionCode = 59"))
-            assertTrue(gradleText.contains("""versionName = "5.8.0-apexquant""""))
+            assertTrue(gradleText.contains("versionCode = 60"))
+            assertTrue(gradleText.contains("""versionName = "5.9.0-apexquant""""))
         } finally {
             scope.cancel()
             Dispatchers.resetMain()

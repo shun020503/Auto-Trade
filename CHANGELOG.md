@@ -4,7 +4,20 @@ All notable releases are preserved chronologically via Git commits, annotated ta
 
 ## Releases
 
-### `v5.8.0` — MT5 Realtime Spot BBO & Binance WS Proxy, MetaApi Cloud Direct (Exness Real), Anti-`100.00` Spike Guard, 15s Breakeven Prompt, 2-Exchange Optimization, Fixed Apply-Bot-Plan, Quant Accuracy & In-App Updates *(Latest)*
+### `v5.9.0` — Parallel Direct Exness Trading API (Ed25519 + WS), 150ms MT5 Bridge WebSocket, Unified Offline Lightweight Charts & Deep Dead-Code Cleanup *(Latest)*
+- **Tag:** `v5.9.0`
+- **APK:** [`releases/apk/ApexQuant-v5.9-debug.apk`](releases/apk/ApexQuant-v5.9-debug.apk) (`versionCode = 60`)
+- **Source:** `android-app/` (**301/301 unit tests PASS**, **0 Lint errors**, **0 Kotlin warnings**) + `python-server/` (**12/12 unit tests PASS**)
+- **New Features (`feat:`):**
+  - **Parallel Direct Exness Trading Platform (`TradingPlatform.EXNESS` — Hướng B, Zero PC Needed):** Connects directly from Android to the official **Exness Public Trader API** (`https://api.exness.com` + dynamic `/v1/trading/access-point` discovery + WebSocket `exness-ws-protocol` `/ws/ticks` 100–500ms) using pure-Kotlin RFC-8032 **Ed25519** signing (`ExnessApiSigner`, bit-for-bit verified against RFC-8032 test vectors 1–3, auto clock-offset calibration on HTTP `Date` headers, PEM/Hex/Base64/Bearer support), instrument `point_digits` price formatting, live positions/wallet snapshot, market open/close, and SL/TP order sync — running cleanly alongside `BINANCE` and `MT5`.
+  - **150ms MT5 PC/VPS Bridge WebSocket (`GET /ws/mt5/ticks` & `GET /api/mt5/tick` — Hướng A):** Upgraded `python-server/` with a zero-dependency RFC-6455 WebSocket tick stream calling `mt5.symbol_info_tick()` every 150ms (with live symbol switching, idle deduplication, Ping/Pong, and `QUANT_SERVER_TOKEN` auth) paired with `Mt5BridgeWebSocketManager` on Android to stream live pip-by-pip ticks directly into Lightweight Charts alongside `/api/mt5/candles` (`mt5.copy_rates_from_pos()`).
+  - **Parallel 3-Platform Login & Onboarding UI:** Added dedicated **Exness API** tab (`API Key`, masked `Secret/Private Key` with toggle, `Account ID`, `Base URL`, `WS URL` encrypted in Android Keystore) beside **Binance** and **MT5 Bridge** across Drawer, Top Switcher, Settings, and Onboarding.
+- **Fixes & Refactoring (`refactor:`):**
+  - **Unified Offline TradingView Lightweight Charts v4.2.1 (Removed Public `TV_WEB` & RAM Saver):** Deleted the heavy public `s3.tradingview.com/tv.js` WebView widget (`ChartRenderMode`, `TV_WEB`, `TRADINGVIEW_WEBVIEW_ENABLED`, `ramSaverEnabled`, `switchRamSaver`, `btnChartModeToggle`, `UiExtensions.buildTradingViewEmbedHtml`) so all 3 platforms render instant, zero-lag offline Lightweight Charts with live WebSocket candle/wick updates.
+  - **Removed Redundant Third-Party MetaApi Cloud Plumbing:** Replaced dead MetaApi Cloud fields & code in `Mt5ExchangeStrategy`, `PlatformCredentials`, `CredentialVault`, `SettingsFragment`, and `FirstLaunchSetupFragment` with native Exness Direct API + MT5 150ms Bridge WS, and added `isKnownMt5Symbol` unknown-symbol protection to `Mt5ExchangeStrategy.executeOrder`.
+  - **Deep Dead-Code & Hygiene Sweep:** Deleted 11 verified dead/unused code & resource clusters (`RefreshAdvisorAnalysisUseCase`, `AdvisorUiEffect`, `TradeUiEvent.OpenMt5Settings`, `AppNavCommand.OpenAutoBot`, `MarketsUiState.searchQuery`, duplicate `formatPriceWithDigits`, unused `fetchExnessLiveQuote`, `MT5_TIER1/2_SYMBOLS`, 7 unused XML ViewBinding IDs, and archived exchange domains from `network_security_config.xml`) — verified **0 `UnusedResources`**, **0 `UnusedIds`**, **0 `NewApi`**, and **0 `MultiCryptoExchangeStrategy` DEX classes**.
+
+### `v5.8.0` — MT5 Realtime Spot BBO & Binance WS Proxy, MetaApi Cloud Direct (Exness Real), Anti-`100.00` Spike Guard, 15s Breakeven Prompt, 2-Exchange Optimization, Fixed Apply-Bot-Plan, Quant Accuracy & In-App Updates
 - **Tag:** `v5.8.0`
 - **APK:** [`releases/apk/ApexQuant-v5.8-debug.apk`](releases/apk/ApexQuant-v5.8-debug.apk) (`versionCode = 59`)
 - **Source:** `android-app/` (**289/289 unit tests PASS**, **0 Lint errors**, **0 Kotlin warnings**) + `python-server/` (7/7 unit tests PASS)

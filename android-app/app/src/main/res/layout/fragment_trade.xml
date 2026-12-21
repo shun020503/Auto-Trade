@@ -195,7 +195,7 @@
                     </LinearLayout>
                 </LinearLayout>
 
-                <!-- MT5 Quick Guide Banner (Visible only on MT5 platform) -->
+                <!-- Lot-Based Platform Quick Guide Banner (Visible on Exness & MT5) -->
                 <TextView
                     android:id="@+id/btnMt5QuickGuide"
                     android:layout_width="match_parent"
@@ -346,7 +346,7 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- 2. Unified Live TradingView Chart Card (with Zero-RAM Saver Fallback) -->
+        <!-- 2. Unified Offline TradingView Lightweight Charts v4.2.1 Card -->
         <com.google.android.material.card.MaterialCardView
             style="@style/QuantCard"
             android:layout_width="match_parent"
@@ -358,7 +358,7 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical">
 
-                <!-- Chart Toolbar: Live Source Badge + Mode Toggle + Fullscreen -->
+                <!-- Chart Toolbar: Live Source Badge + Fullscreen -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -376,32 +376,18 @@
                         android:layout_marginEnd="6dp"
                         android:layout_weight="1"
                         android:background="@drawable/bg_pill_info"
+                        android:clickable="true"
                         android:ellipsize="end"
+                        android:focusable="true"
                         android:gravity="center_vertical"
                         android:maxLines="1"
                         android:paddingStart="9dp"
                         android:paddingEnd="9dp"
-                        android:text="📊 BTC/USDT • Đồng bộ 100% Binance"
+                        android:text="⚡ Binance WS • Lightweight Chart"
                         android:textColor="@color/info_blue"
                         android:textSize="10sp"
                         android:textStyle="bold"
-                        tools:text="📊 BTC/USDT • Đồng bộ 100% Binance" />
-
-                    <TextView
-                        android:id="@+id/btnChartModeToggle"
-                        android:layout_width="wrap_content"
-                        android:layout_height="28dp"
-                        android:layout_marginEnd="5dp"
-                        android:background="@drawable/bg_pill_gold"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center"
-                        android:paddingStart="8dp"
-                        android:paddingEnd="8dp"
-                        android:text="🤖 TV Cấu Trúc"
-                        android:textColor="@color/binance_gold"
-                        android:textSize="10.5sp"
-                        android:textStyle="bold" />
+                        tools:text="⚡ Binance WS • Lightweight Chart" />
 
                     <TextView
                         android:id="@+id/btnChartFullscreen"
@@ -462,73 +448,12 @@
                         tools:text="● E200: 84,900" />
                 </LinearLayout>
 
-                <!-- 264dp Chart Viewport (Lazy TradingView WebView + Zero-RAM Saver Fallback) -->
+                <!-- 264dp Chart Viewport (Instant Offline TradingView Lightweight Charts v4.2.1) -->
                 <FrameLayout
+                    android:id="@+id/tradingViewContainer"
                     android:layout_width="match_parent"
-                    android:layout_height="264dp">
-
-                    <FrameLayout
-                        android:id="@+id/tradingViewContainer"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:background="@color/bg_root"
-                        android:visibility="visible" />
-
-                    <LinearLayout
-                        android:id="@+id/layoutRamSaverChart"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:background="@color/bg_root"
-                        android:gravity="center"
-                        android:orientation="vertical"
-                        android:padding="16dp"
-                        android:visibility="gone"
-                        tools:visibility="gone">
-
-                        <TextView
-                            android:id="@+id/tvRamSaverTitle"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="⚡ Chế Độ Tiết Kiệm RAM (TradingView Tạm Tắt)"
-                            android:textColor="@color/binance_gold"
-                            android:textSize="12.5sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/tvRamSaverPriceEma"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="10dp"
-                            android:fontFamily="monospace"
-                            android:gravity="center"
-                            android:textColor="@color/text_primary"
-                            android:textSize="11.5sp"
-                            tools:text="Giá: 89,420.50 • E21: 88,620 • E50: 87,410 • E200: 84,900" />
-
-                        <TextView
-                            android:id="@+id/tvRamSaverLevels"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp"
-                            android:fontFamily="monospace"
-                            android:gravity="center"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="11sp"
-                            tools:text="Bot Entry: 89,200 • SL: 88,050 • TP2: 91,520" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnEnableTvFromChart"
-                            style="@style/QuantBtnGold"
-                            android:layout_width="wrap_content"
-                            android:layout_height="38dp"
-                            android:layout_marginTop="14dp"
-                            android:minHeight="38dp"
-                            android:paddingStart="16dp"
-                            android:paddingEnd="16dp"
-                            android:text="📈 Bật Lại Biểu Đồ TradingView"
-                            android:textSize="11.5sp" />
-                    </LinearLayout>
-                </FrameLayout>
+                    android:layout_height="264dp"
+                    android:background="@color/bg_root" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -863,9 +788,8 @@
                     android:textSize="11.5sp"
                     tools:text="Khả dụng: 10,000.00 USDT" />
 
-                <!-- Inline Manual Order Timeframe Selector (Binance & MT5) -->
+                <!-- Inline Manual Order Timeframe Selector (Binance, Exness & MT5) -->
                 <TextView
-                    android:id="@+id/tvTicketTimeframeLabel"
                     style="@style/QuantInputLabel"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -1321,7 +1245,6 @@
 
         <!-- 5. Inline Active Open Positions Section (Live Binance / MT5 / Paper Positions) -->
         <com.google.android.material.card.MaterialCardView
-            android:id="@+id/cardInlinePositions"
             style="@style/QuantCard"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

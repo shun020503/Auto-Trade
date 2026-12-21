@@ -24,7 +24,6 @@ import com.example.mybot.R
 import com.example.mybot.appContainer
 import com.example.mybot.core.common.PriceFormatter
 import com.example.mybot.core.contracts.AccountEnv
-import com.example.mybot.core.contracts.ChartRenderMode
 import com.example.mybot.core.contracts.MarketMode
 import com.example.mybot.core.contracts.MultiTimeframeAnalysis
 import com.example.mybot.core.contracts.PositionItem
@@ -55,7 +54,6 @@ class TradeFragment : Fragment() {
                 marketRepository = c.marketRepository,
                 portfolioRepository = c.portfolioRepository,
                 autoBotRepository = c.autoBotRepository,
-                featureFlags = c.featureFlags,
                 navigationBus = c.navigationBus,
                 selectTradingSettingsUseCase = c.selectTradingSettingsUseCase,
                 placeManualOrderUseCase = c.placeManualOrderUseCase,
@@ -69,11 +67,10 @@ class TradeFragment : Fragment() {
     private var positionsAdapter: TradePositionsAdapter? = null
     private var backgroundSessionsDialog: AlertDialog? = null
 
-    // Lazy TradingView WebView instantiated only when TRADINGVIEW_WEBVIEW_ENABLED is true
+    // Lightweight offline TradingView Lightweight Charts v4.2.1 WebView (unified across all 3 platforms)
     private var lazyWebView: WebView? = null
-    private var loadedMode: ChartRenderMode? = null
+    private var botHtmlLoaded: Boolean = false
     private var botHtmlReady: Boolean = false
-    private var lastTvKey: String = ""
     private var lastStructureFullKey: String = ""
     private var lastStructureTickKey: String = ""
     private var fullscreenDialogOpen: Boolean = false
@@ -134,7 +131,8 @@ class TradeFragment : Fragment() {
                 .show()
         }
         binding.btnMt5QuickGuide.setOnClickListener {
-            viewModel.onEvent(TradeUiEvent.OpenMt5Settings)
+            val targetPlat = if (latestState.platform.isLotBased) latestState.platform else TradingPlatform.MT5
+            viewModel.onEvent(TradeUiEvent.OpenPlatformSettings(targetPlat))
         }
         binding.btnRefreshChart.setOnClickListener {
             viewModel.onEvent(TradeUiEvent.RefreshChart)
@@ -160,36 +158,16 @@ class TradeFragment : Fragment() {
         parentFragmentManager.setFragmentResultListener(
             FullscreenChartDialog.RESULT_DISMISSED,
             viewLifecycleOwner
-        ) { _, bundle ->
+        ) { _, _ ->
             fullscreenDialogOpen = false
-            val returnedMode = bundle.getString(FullscreenChartDialog.EXTRA_CHART_MODE)
-                ?.let { ChartRenderMode.fromId(it) }
-            if (returnedMode != null && !latestState.platform.isMt5) {
-                viewModel.onEvent(TradeUiEvent.SetChartMode(returnedMode))
-                latestState = latestState.copy(chartMode = returnedMode)
-            }
-            if (_binding != null && latestState.tradingViewAllowed) {
+            if (_binding != null) {
                 renderChartSection(latestState)
             }
         }
-        binding.btnChartModeToggle.setOnClickListener {
-            if (latestState.platform.isMt5) {
-                if (!latestState.isExnessLiveFeed) {
-                    viewModel.onEvent(TradeUiEvent.OpenMt5Settings)
-                } else {
-                    viewModel.onEvent(TradeUiEvent.ToggleChartMode)
-                }
-            } else {
-                viewModel.onEvent(TradeUiEvent.ToggleChartMode)
-            }
-        }
         binding.tvChartSourceBadge.setOnClickListener {
-            if (latestState.platform.isMt5 && !latestState.isExnessLiveFeed) {
-                viewModel.onEvent(TradeUiEvent.OpenMt5Settings)
+            if (latestState.platform.isLotBased && !latestState.isExnessLiveFeed) {
+                viewModel.onEvent(TradeUiEvent.OpenPlatformSettings(latestState.platform))
             }
-        }
-        binding.btnEnableTvFromChart.setOnClickListener {
-            viewModel.onEvent(TradeUiEvent.EnableTradingViewChart)
         }
         binding.btnChartFullscreen.setOnClickListener {
             if (fullscreenDialogOpen || parentFragmentManager.findFragmentByTag(FullscreenChartDialog.TAG) != null) {
@@ -197,8 +175,7 @@ class TradeFragment : Fragment() {
             }
             fullscreenDialogOpen = true
             destroyLazyWebView()
-            val modeToOpen = if (latestState.platform.isMt5) ChartRenderMode.BOT_STRUCTURE else latestState.chartMode
-            FullscreenChartDialog.newInstance(modeToOpen)
+            FullscreenChartDialog.newInstance()
                 .show(parentFragmentManager, FullscreenChartDialog.TAG)
         }
     }
@@ -527,7 +504,27 @@ class TradeFragment : Fragment() {
         } else {
             "Nguồn: ${state.platform.shortBadge}"
         }
-        binding.btnMt5QuickGuide.visibility = if (state.platform.isMt5) View.VISIBLE else View.GONE
+        when (state.platform) {
+            TradingPlatform.EXNESS -> {
+                binding.btnMt5QuickGuide.visibility = View.VISIBLE
+                binding.btnMt5QuickGuide.text = if (state.isExnessLiveFeed) {
+                    "⚡ Exness Direct API (Lot / USD) • Đang kết nối Live WS • Cài Đặt →"
+                } else {
+                    "⚡ Chế độ Exness API (Lot / USD) • Chạm mở Cài Đặt Exness Direct API →"
+                }
+            }
+            TradingPlatform.MT5 -> {
+                binding.btnMt5QuickGuide.visibility = View.VISIBLE
+                binding.btnMt5QuickGuide.text = if (state.isExnessLiveFeed) {
+                    "📈 MT5 Bridge WS 150ms (Lot / USD) • Đang kết nối Live • Cài Đặt →"
+                } else {
+                    "📈 Chế độ MT5 (Lot / USD) • Chạm mở Cài Đặt MT5 Demo / PC Bridge →"
+                }
+            }
+            TradingPlatform.BINANCE -> {
+                binding.btnMt5QuickGuide.visibility = View.GONE
+            }
+        }
 
         listOf(
             "1m" to binding.chipTf1m,
@@ -541,7 +538,7 @@ class TradeFragment : Fragment() {
             UiExtensions.applySelectablePill(chip, state.timeframe.equals(tf, ignoreCase = true))
         }
 
-        // 2. Dual-Mode Live TradingView Chart + EMA legend + RAM Saver Fallback
+        // 2. Unified Offline TradingView Lightweight Charts v4.2.1 + EMA legend
         renderChartSection(state)
 
         // 3. AI Plan Quick Strip
@@ -626,7 +623,7 @@ class TradeFragment : Fragment() {
             "⚡ Nạp Chuẩn Bot"
         }
 
-        // 4. Order Ticket (Clean label-above-input + inline timeframe selector across all 5 platforms)
+        // 4. Order Ticket (Clean label-above-input + inline timeframe selector across Binance, Exness & MT5)
         listOf(
             "1m" to binding.chipOrderTf1m,
             "5m" to binding.chipOrderTf5m,
@@ -639,7 +636,7 @@ class TradeFragment : Fragment() {
             UiExtensions.applySelectablePill(chip, state.timeframe.equals(tf, ignoreCase = true))
         }
         renderManualOrderTfSuggestionHint(state, rec)
-        val isLot = state.marketLimits.isLotUnit || state.platform.isMt5
+        val isLot = state.marketLimits.isLotUnit || state.platform.isLotBased
         val amountLabel = if (isLot) "Khối lượng (Lot)" else "Khối lượng (${state.platform.unitLabel})"
         if (binding.tvAmountLabel.text?.toString() != amountLabel) {
             binding.tvAmountLabel.text = amountLabel
@@ -699,99 +696,47 @@ class TradeFragment : Fragment() {
         binding.tvLegendEma50.text = "● E50: ${PriceFormatter.formatSmartPrice(e50)}"
         binding.tvLegendEma200.text = "● E200: ${PriceFormatter.formatSmartPrice(e200)}"
 
-        if (state.platform.isMt5) {
-            UiExtensions.applyExnessChartPill(binding.btnChartModeToggle, state.isExnessLiveFeed)
-        } else {
-            UiExtensions.applyChartModePill(binding.btnChartModeToggle, state.chartMode)
-        }
-        renderTradingViewChart(state, e21, e50, e200)
+        renderLightweightChart(state)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun renderTradingViewChart(
-        state: TradeUiState,
-        ema21: Double,
-        ema50: Double,
-        ema200: Double
-    ) {
-        val isMt5 = state.platform.isMt5
-        val effectiveMode = if (isMt5) ChartRenderMode.BOT_STRUCTURE else state.chartMode
-        val exnessQuote = if (isMt5) state.exnessQuote else null
-
-        if (isMt5) {
-            val tfUpper = state.timeframe.uppercase(Locale.US)
-            binding.tvChartSourceBadge.text = when {
-                state.isExnessLiveFeed && exnessQuote != null &&
-                    exnessQuote.bid > 0.0 && exnessQuote.ask > 0.0 ->
-                    "⚡ Exness MT5 • ${state.activeSymbol} $tfUpper • Bid ${PriceFormatter.formatSmartPrice(exnessQuote.bid)} / Ask ${PriceFormatter.formatSmartPrice(exnessQuote.ask)}"
-                state.isExnessLiveFeed ->
-                    "⚡ Exness MT5 • ${state.activeSymbol} $tfUpper"
-                exnessQuote != null && exnessQuote.bid > 0.0 && exnessQuote.ask > 0.0 ->
-                    "📡 Spot BBO • ${state.activeSymbol} $tfUpper • Bid ${PriceFormatter.formatSmartPrice(exnessQuote.bid)} / Ask ${PriceFormatter.formatSmartPrice(exnessQuote.ask)}"
-                else ->
-                    "⚡ Biểu Đồ Exness MT5 • ${state.activeSymbol} $tfUpper (Chạm kết nối Bridge)"
-            }
+    private fun renderLightweightChart(state: TradeUiState) {
+        val ctx = requireContext()
+        val exnessQuote = if (state.platform.isLotBased) state.exnessQuote else null
+        val hasBidAsk = exnessQuote != null && exnessQuote.bid > 0.0 && exnessQuote.ask > 0.0
+        val bidAskPart = if (hasBidAsk) {
+            "Bid ${PriceFormatter.formatSmartPrice(exnessQuote!!.bid)} / Ask ${PriceFormatter.formatSmartPrice(exnessQuote.ask)}"
         } else {
-            val syncSource = when (state.platform) {
-                TradingPlatform.BINANCE -> "Đồng bộ 100% Binance"
-                else -> "Đồng bộ ${state.platform.shortBadge}"
-            }
-            binding.tvChartSourceBadge.text = if (effectiveMode == ChartRenderMode.BOT_STRUCTURE) {
-                "📊 ${state.activeSymbol} • ${state.timeframe.uppercase(Locale.US)} ($syncSource)"
-            } else {
-                "📊 ${state.tradingViewSymbol} ($syncSource)"
-            }
+            "${state.activeSymbol} ${state.timeframe.uppercase(Locale.US)}"
         }
 
-        if (!state.tradingViewAllowed) {
-            binding.tradingViewContainer.visibility = View.GONE
-            binding.layoutRamSaverChart.visibility = View.VISIBLE
-            binding.tvRamSaverTitle.text = if (isMt5) {
-                "⚡ Chế Độ Tiết Kiệm RAM (Biểu Đồ Exness MT5 Tạm Tắt)"
+        binding.tvChartSourceBadge.text = when (state.platform) {
+            TradingPlatform.BINANCE -> "⚡ Binance WS • Lightweight Chart"
+            TradingPlatform.EXNESS -> if (state.isExnessLiveFeed) {
+                "⚡ Exness Direct WS • $bidAskPart"
             } else {
-                "⚡ Chế Độ Tiết Kiệm RAM (TradingView Tạm Tắt)"
+                "📡 Exness Demo • Spot BBO $bidAskPart"
             }
-            binding.btnEnableTvFromChart.text = if (isMt5) {
-                "⚡ Bật Lại Biểu Đồ Exness MT5"
+            TradingPlatform.MT5 -> if (state.isExnessLiveFeed) {
+                "⚡ MT5 Bridge WS (150ms) • $bidAskPart"
             } else {
-                "📈 Bật Lại Biểu Đồ TradingView"
+                "📡 MT5 Demo • Spot BBO $bidAskPart"
             }
-            destroyLazyWebView()
-
-            binding.tvRamSaverPriceEma.text =
-                "Giá: ${PriceFormatter.formatSmartPrice(state.livePrice)} • " +
-                    "E21: ${PriceFormatter.formatSmartPrice(ema21)} • " +
-                    "E50: ${PriceFormatter.formatSmartPrice(ema50)} • " +
-                    "E200: ${PriceFormatter.formatSmartPrice(ema200)}"
-
-            val activePos = state.positions.firstOrNull { it.symbol.equals(state.activeSymbol, ignoreCase = true) }
-            val rec = state.recommendation
-            binding.tvRamSaverLevels.text = when {
-                activePos != null -> {
-                    val slTag = if (activePos.trailingActivated) "Trail SL" else "SL"
-                    "Vị thế ${activePos.side.id}: Entry ${PriceFormatter.formatSmartPrice(activePos.entryPrice)} • " +
-                        "$slTag ${PriceFormatter.formatSmartPrice(activePos.stopLoss)} • " +
-                        "TP ${PriceFormatter.formatSmartPrice(activePos.takeProfit)}"
-                }
-                rec != null -> {
-                    "Bot ${rec.recommendedSide.id}: Entry ${PriceFormatter.formatSmartPrice(rec.recommendedEntry)} • " +
-                        "SL ${PriceFormatter.formatSmartPrice(rec.stopLoss)} • " +
-                        "TP2 ${PriceFormatter.formatSmartPrice(rec.tp2Price)}"
-                }
-                else -> "Đang tải kế hoạch giao dịch 8 Lớp & ICT cho ${state.activeSymbol}..."
-            }
-            return
         }
-
-        binding.layoutRamSaverChart.visibility = View.GONE
-        binding.tradingViewContainer.visibility = View.VISIBLE
+        if (state.platform == TradingPlatform.BINANCE || state.isExnessLiveFeed) {
+            binding.tvChartSourceBadge.setBackgroundResource(R.drawable.bg_pill_bull)
+            binding.tvChartSourceBadge.setTextColor(ContextCompat.getColor(ctx, R.color.bull_green))
+        } else {
+            binding.tvChartSourceBadge.setBackgroundResource(R.drawable.bg_pill_info)
+            binding.tvChartSourceBadge.setTextColor(ContextCompat.getColor(ctx, R.color.info_blue))
+        }
 
         if (fullscreenDialogOpen) {
             destroyLazyWebView()
             return
         }
 
-        val web = lazyWebView ?: WebView(requireContext()).apply {
+        val web = lazyWebView ?: WebView(ctx).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -802,7 +747,7 @@ class TradeFragment : Fragment() {
             settings.allowContentAccess = false
             settings.cacheMode = WebSettings.LOAD_NO_CACHE
             webViewClient = UiExtensions.createSafeTradingViewWebViewClient(
-                onPageReady = { url -> onWebViewPageReady(url) }
+                onPageReady = { onWebViewPageReady() }
             )
             setBackgroundColor(0xFF0B0E11.toInt())
             binding.tradingViewContainer.removeAllViews()
@@ -810,65 +755,43 @@ class TradeFragment : Fragment() {
             lazyWebView = this
         }
 
-        if (effectiveMode == ChartRenderMode.BOT_STRUCTURE) {
-            lastTvKey = ""
-            if (loadedMode != ChartRenderMode.BOT_STRUCTURE) {
-                loadedMode = ChartRenderMode.BOT_STRUCTURE
-                botHtmlReady = false
-                lastStructureFullKey = ""
-                lastStructureTickKey = ""
-                val activePos = state.positions.firstOrNull {
-                    it.symbol.equals(state.activeSymbol, ignoreCase = true)
-                }
-                val initialJson = ChartStructureOverlayBuilder.buildPayloadJson(
-                    symbol = state.activeSymbol,
-                    timeframe = state.timeframe,
-                    candles = state.candles,
-                    livePrice = state.livePrice,
-                    recommendation = state.recommendation,
-                    activePosition = activePos,
-                    exnessQuote = exnessQuote
-                )
-                val html = TradingViewLightweightHtml.buildHtml(requireContext(), initialJson)
-                web.loadDataWithBaseURL(
-                    TradingViewLightweightHtml.BASE_URL,
-                    html,
-                    "text/html",
-                    "UTF-8",
-                    null
-                )
-            } else if (botHtmlReady) {
-                pushBotStructureToWebView(web, state)
-            }
-        } else {
-            // Binance platform (Spot & Futures)
+        if (!botHtmlLoaded) {
+            botHtmlLoaded = true
             botHtmlReady = false
             lastStructureFullKey = ""
             lastStructureTickKey = ""
-            val tvKey = "TV_WEB|${state.tradingViewSymbol}|${state.timeframe}"
-            if (loadedMode != ChartRenderMode.TV_WEB || tvKey != lastTvKey) {
-                loadedMode = ChartRenderMode.TV_WEB
-                lastTvKey = tvKey
-                val html = UiExtensions.buildTradingViewEmbedHtml(
-                    tvSymbol = state.tradingViewSymbol,
-                    timeframe = state.timeframe,
-                    showSideToolbar = false
-                )
-                web.loadDataWithBaseURL("https://s3.tradingview.com", html, "text/html", "UTF-8", null)
+            val activePos = state.positions.firstOrNull {
+                it.symbol.equals(state.activeSymbol, ignoreCase = true)
             }
+            val initialJson = ChartStructureOverlayBuilder.buildPayloadJson(
+                symbol = state.activeSymbol,
+                timeframe = state.timeframe,
+                candles = state.candles,
+                livePrice = state.livePrice,
+                recommendation = state.recommendation,
+                activePosition = activePos,
+                exnessQuote = exnessQuote
+            )
+            val html = TradingViewLightweightHtml.buildHtml(ctx, initialJson)
+            web.loadDataWithBaseURL(
+                TradingViewLightweightHtml.BASE_URL,
+                html,
+                "text/html",
+                "UTF-8",
+                null
+            )
+        } else if (botHtmlReady) {
+            pushBotStructureToWebView(web, state)
         }
     }
 
-    private fun onWebViewPageReady(url: String?) {
+    private fun onWebViewPageReady() {
         val web = lazyWebView ?: return
-        if (_binding == null || fullscreenDialogOpen || !latestState.tradingViewAllowed) return
-        if (loadedMode == ChartRenderMode.BOT_STRUCTURE) {
-            if (url != null && url.contains("tradingview.com", ignoreCase = true)) return
-            botHtmlReady = true
-            lastStructureFullKey = ""
-            lastStructureTickKey = ""
-            pushBotStructureToWebView(web, latestState)
-        }
+        if (_binding == null || fullscreenDialogOpen) return
+        botHtmlReady = true
+        lastStructureFullKey = ""
+        lastStructureTickKey = ""
+        pushBotStructureToWebView(web, latestState)
     }
 
     private fun pushBotStructureToWebView(web: WebView, state: TradeUiState) {
@@ -877,7 +800,7 @@ class TradeFragment : Fragment() {
         }
         val rec = state.recommendation
         val lastCandle = state.candles.lastOrNull()
-        val exnessQuote = if (state.platform.isMt5) state.exnessQuote else null
+        val exnessQuote = if (state.platform.isLotBased) state.exnessQuote else null
 
         val recKey = if (rec == null) {
             "none"
@@ -938,9 +861,8 @@ class TradeFragment : Fragment() {
     private fun destroyLazyWebView() {
         val web = lazyWebView
         lazyWebView = null
-        loadedMode = null
+        botHtmlLoaded = false
         botHtmlReady = false
-        lastTvKey = ""
         lastStructureFullKey = ""
         lastStructureTickKey = ""
         if (web == null) return
@@ -1114,7 +1036,7 @@ class TradeFragment : Fragment() {
             3 -> rec.tp3Price
             else -> rec.tp2Price
         }
-        val isLot = rec.isLotUnit || latestState.marketLimits.isLotUnit || latestState.platform.isMt5
+        val isLot = rec.isLotUnit || latestState.marketLimits.isLotUnit || latestState.platform.isLotBased
         val safeAmount = if (rec.suggestedAmount.isFinite() && rec.suggestedAmount > 0.0) {
             rec.suggestedAmount
         } else {
@@ -1151,7 +1073,7 @@ class TradeFragment : Fragment() {
         }
 
         val lev = if (state.marketMode == MarketMode.SPOT) 1 else state.leverage.coerceAtLeast(1)
-        val isLot = limits.isLotUnit || state.platform.isMt5
+        val isLot = limits.isLotUnit || state.platform.isLotBased
         val marginBudget = avail * pct
 
         val contractSize = limits.contractSize.takeIf { it.isFinite() && it > 0.0 } ?: 1.0
@@ -1204,7 +1126,7 @@ class TradeFragment : Fragment() {
         val risk = if (amount > 0.0 && price > 0.0 && sl > 0.0) abs(price - sl) * amount * vpp else 0.0
         val reward = if (amount > 0.0 && price > 0.0 && tp > 0.0) abs(tp - price) * amount * vpp else 0.0
         val rr = if (risk > 0.0001) reward / risk else 0.0
-        val isLot = limits.isLotUnit || state.platform.isMt5
+        val isLot = limits.isLotUnit || state.platform.isLotBased
 
         binding.tvPreviewMargin.text = "${PriceFormatter.formatUsdt(margin)} $quote"
         if (isLot && price > 0.0) {
@@ -1240,7 +1162,7 @@ class TradeFragment : Fragment() {
             return
         }
 
-        val isLot = state.marketLimits.isLotUnit || state.platform.isMt5
+        val isLot = state.marketLimits.isLotUnit || state.platform.isLotBased
         val unitLabel = if (isLot) "Lot" else state.platform.unitLabel
         val executeOrder = {
             if (isAdded) {

@@ -3,11 +3,10 @@ package com.example.mybot
 import com.example.mybot.core.common.AppResult
 import com.example.mybot.core.common.DispatcherProvider
 import com.example.mybot.core.common.getOrNull
-import com.example.mybot.core.config.FeatureFlags
+import com.example.mybot.core.config.FeatureFlagKey
 import com.example.mybot.core.contracts.AccountEnv
 import com.example.mybot.core.contracts.AdvisorNarrative
 import com.example.mybot.core.contracts.Candle
-import com.example.mybot.core.contracts.ChartRenderMode
 import com.example.mybot.core.contracts.DefaultAppNavigationBus
 import com.example.mybot.core.contracts.ExnessQuoteSnapshot
 import com.example.mybot.core.contracts.IctAnalysis
@@ -64,6 +63,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
@@ -1022,7 +1022,7 @@ class Phase1GuardianExnessLiquidityManualTfTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun tradeViewModel_chartModeGuard_bansTvWebOnMt5_andAllowsToggleOnAllFourCryptoExchanges() = runBlocking {
+    fun tradeViewModel_unifiedLightweightChart_operatesCleanlyAcrossBinanceExnessAndMt5() = runBlocking {
         val mainDispatcher = UnconfinedTestDispatcher()
         Dispatchers.setMain(mainDispatcher)
         val tempDir = Files.createTempDirectory("phase1_chart_guard").toFile()
@@ -1040,7 +1040,6 @@ class Phase1GuardianExnessLiquidityManualTfTest {
                 marketRepository = container.marketRepository,
                 portfolioRepository = container.portfolioRepository,
                 autoBotRepository = container.autoBotRepository,
-                featureFlags = FeatureFlags(),
                 navigationBus = container.navigationBus,
                 selectTradingSettingsUseCase = container.selectTradingSettingsUseCase,
                 placeManualOrderUseCase = container.placeManualOrderUseCase,
@@ -1048,57 +1047,28 @@ class Phase1GuardianExnessLiquidityManualTfTest {
                 resolveTradeChartSymbolUseCase = container.resolveTradeChartSymbolUseCase,
                 logger = container.logger
             )
-            val effects = CopyOnWriteArrayList<TradeUiEffect>()
             val stateJob = scope.launch { vm.uiState.collect {} }
-            val effectJob = scope.launch { vm.effects.collect { effects.add(it) } }
             try {
-                // 1) Binance crypto platform allows clean BOT_STRUCTURE <-> TV_WEB toggle
-                for (platform in listOf(TradingPlatform.BINANCE)) {
-                    assertTrue(container.marketRepository.switchPlatform(platform, AccountEnv.TESTNET).isSuccess)
-                    vm.onEvent(TradeUiEvent.SetChartMode(ChartRenderMode.BOT_STRUCTURE))
-                    assertEquals("Initial mode on $platform", ChartRenderMode.BOT_STRUCTURE, vm.uiState.value.chartMode)
-
-                    vm.onEvent(TradeUiEvent.ToggleChartMode)
-                    assertEquals("Toggle to TV_WEB must work on $platform", ChartRenderMode.TV_WEB, vm.uiState.value.chartMode)
-
-                    vm.onEvent(TradeUiEvent.ToggleChartMode)
-                    assertEquals("Toggle back to BOT_STRUCTURE must work on $platform", ChartRenderMode.BOT_STRUCTURE, vm.uiState.value.chartMode)
-                }
-
-                // 2) Leaving Binance in TV_WEB and switching to MT5 must immediately force BOT_STRUCTURE
+                // 1) Binance uses unified Lightweight Charts with non-lot crypto quote
                 assertTrue(container.marketRepository.switchPlatform(TradingPlatform.BINANCE, AccountEnv.TESTNET).isSuccess)
-                vm.onEvent(TradeUiEvent.SetChartMode(ChartRenderMode.TV_WEB))
-                assertEquals(ChartRenderMode.TV_WEB, vm.uiState.value.chartMode)
+                assertEquals(TradingPlatform.BINANCE, vm.uiState.value.platform)
+                assertEquals("BTC/USDT", vm.uiState.value.activeSymbol)
+                assertFalse("Binance must not report isExnessLiveFeed", vm.uiState.value.isExnessLiveFeed)
+                assertNull("Binance must not expose Exness quote snapshot", vm.uiState.value.exnessQuote)
 
+                // 2) EXNESS Direct API uses unified Lightweight Charts on XAU/USD with lot economics
+                assertTrue(container.marketRepository.switchPlatform(TradingPlatform.EXNESS, AccountEnv.TESTNET).isSuccess)
+                assertEquals(TradingPlatform.EXNESS, vm.uiState.value.platform)
+                assertEquals("XAU/USD", vm.uiState.value.activeSymbol)
+                assertTrue("EXNESS must use lot-based market limits", vm.uiState.value.marketLimits.isLotUnit)
+
+                // 3) MT5 PC/VPS Bridge uses unified Lightweight Charts on XAU/USD with lot economics
                 assertTrue(container.marketRepository.switchPlatform(TradingPlatform.MT5, AccountEnv.TESTNET).isSuccess)
                 assertEquals(TradingPlatform.MT5, vm.uiState.value.platform)
-                assertEquals(
-                    "MT5 must NEVER expose TV_WEB even if previous crypto session was in TV_WEB",
-                    ChartRenderMode.BOT_STRUCTURE,
-                    vm.uiState.value.chartMode
-                )
-
-                // 3) ToggleChartMode on MT5 stays BOT_STRUCTURE and emits Exness notice
-                effects.clear()
-                vm.onEvent(TradeUiEvent.ToggleChartMode)
-                assertEquals(ChartRenderMode.BOT_STRUCTURE, vm.uiState.value.chartMode)
-                val toggleNotice = effects.filterIsInstance<TradeUiEffect.ShowMessage>().lastOrNull()
-                assertNotNull("Expected notice effect when attempting ToggleChartMode on MT5", toggleNotice)
-                assertFalse(toggleNotice!!.isError)
-                assertTrue("Notice must explain Exness MT5 chart usage, got: ${toggleNotice.message}",
-                    toggleNotice.message.contains("Exness", ignoreCase = true) ||
-                        toggleNotice.message.contains("MT5", ignoreCase = true))
-
-                // 4) SetChartMode(TV_WEB) on MT5 stays BOT_STRUCTURE and emits notice
-                effects.clear()
-                vm.onEvent(TradeUiEvent.SetChartMode(ChartRenderMode.TV_WEB))
-                assertEquals(ChartRenderMode.BOT_STRUCTURE, vm.uiState.value.chartMode)
-                val setNotice = effects.filterIsInstance<TradeUiEffect.ShowMessage>().lastOrNull()
-                assertNotNull("Expected notice effect when attempting SetChartMode(TV_WEB) on MT5", setNotice)
-                assertFalse(setNotice!!.isError)
+                assertEquals("XAU/USD", vm.uiState.value.activeSymbol)
+                assertTrue("MT5 must use lot-based market limits", vm.uiState.value.marketLimits.isLotUnit)
             } finally {
                 stateJob.cancel()
-                effectJob.cancel()
             }
         } finally {
             scope.cancel()
@@ -1264,7 +1234,6 @@ class Phase1GuardianExnessLiquidityManualTfTest {
                 marketRepository = container.marketRepository,
                 portfolioRepository = container.portfolioRepository,
                 autoBotRepository = container.autoBotRepository,
-                featureFlags = FeatureFlags(),
                 navigationBus = container.navigationBus,
                 selectTradingSettingsUseCase = container.selectTradingSettingsUseCase,
                 placeManualOrderUseCase = container.placeManualOrderUseCase,
@@ -1336,11 +1305,11 @@ class Phase1GuardianExnessLiquidityManualTfTest {
                 assertTrue("Failed switching to $platform: $switchRes", switchRes.isSuccess)
                 assertEquals(platform, container.marketRepository.session.value.platform)
 
-                val isMt5 = platform.isMt5
-                val entryPrice = if (isMt5) 2_650.0 else 92_000.0
-                val sl = if (isMt5) 2_630.0 else 90_500.0
-                val tp = if (isMt5) 2_700.0 else 95_500.0
-                val amount = if (isMt5) 0.05 else 0.02
+                val isLotBased = platform.isLotBased
+                val entryPrice = if (isLotBased) 2_650.0 else 92_000.0
+                val sl = if (isLotBased) 2_630.0 else 90_500.0
+                val tp = if (isLotBased) 2_700.0 else 95_500.0
+                val amount = if (isLotBased) 0.05 else 0.02
 
                 val openRes = container.placeManualOrderUseCase(
                     side = TradeSide.LONG,
@@ -1458,10 +1427,16 @@ class Phase1GuardianExnessLiquidityManualTfTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun tradeViewModel_enableChartEvent_emitsExnessCopyOnMt5_andTradingViewCopyOnBinance() = runBlocking {
+    fun tradeViewModel_removedTradingViewWebViewFlagAndRamSaver_unifiedChartAlwaysReady() = runBlocking {
+        // v5.9.0 removes TradingView public WebView & RAM Saver toggle in favor of unified offline Lightweight Charts
+        assertFalse(
+            "TRADINGVIEW_WEBVIEW_ENABLED must be permanently removed in v5.9.0",
+            FeatureFlagKey.entries.any { it.name.contains("TRADINGVIEW", ignoreCase = true) }
+        )
+
         val mainDispatcher = UnconfinedTestDispatcher()
         Dispatchers.setMain(mainDispatcher)
-        val tempDir = Files.createTempDirectory("phase1_ram_saver_copy").toFile()
+        val tempDir = Files.createTempDirectory("phase1_unified_chart").toFile()
         val client = buildStandardOfflineMarketClient()
         val scope = CoroutineScope(SupervisorJob() + mainDispatcher)
         val container = AppContainer(
@@ -1472,12 +1447,10 @@ class Phase1GuardianExnessLiquidityManualTfTest {
             httpClient = client
         )
         try {
-            val flags = FeatureFlags()
             val vm = TradeViewModel(
                 marketRepository = container.marketRepository,
                 portfolioRepository = container.portfolioRepository,
                 autoBotRepository = container.autoBotRepository,
-                featureFlags = flags,
                 navigationBus = container.navigationBus,
                 selectTradingSettingsUseCase = container.selectTradingSettingsUseCase,
                 placeManualOrderUseCase = container.placeManualOrderUseCase,
@@ -1485,25 +1458,15 @@ class Phase1GuardianExnessLiquidityManualTfTest {
                 resolveTradeChartSymbolUseCase = container.resolveTradeChartSymbolUseCase,
                 logger = container.logger
             )
-            val effects = CopyOnWriteArrayList<TradeUiEffect>()
-            val effJob = scope.launch { vm.effects.collect { effects.add(it) } }
+            val stateJob = scope.launch { vm.uiState.collect {} }
             try {
-                // On MT5: MUST emit Exness copy (zero "TradingView" mention)
-                assertTrue(container.marketRepository.switchPlatform(TradingPlatform.MT5, AccountEnv.TESTNET).isSuccess)
-                effects.clear()
-                vm.onEvent(TradeUiEvent.EnableTradingViewChart)
-                val mt5Msg = effects.filterIsInstance<TradeUiEffect.ShowMessage>().lastOrNull()?.message.orEmpty()
-                assertTrue("Expected Exness MT5 copy on MT5, got: $mt5Msg", mt5Msg.contains("Exness", ignoreCase = true))
-                assertFalse("MT5 must NEVER mention TradingView in enable-chart message, got: $mt5Msg", mt5Msg.contains("TradingView", ignoreCase = true))
-
-                // On BINANCE: MUST preserve TradingView copy
-                assertTrue(container.marketRepository.switchPlatform(TradingPlatform.BINANCE, AccountEnv.TESTNET).isSuccess)
-                effects.clear()
-                vm.onEvent(TradeUiEvent.EnableTradingViewChart)
-                val binanceMsg = effects.filterIsInstance<TradeUiEffect.ShowMessage>().lastOrNull()?.message.orEmpty()
-                assertTrue("Expected TradingView copy on Binance, got: $binanceMsg", binanceMsg.contains("TradingView", ignoreCase = true))
+                for (platform in TradingPlatform.entries) {
+                    assertTrue(container.marketRepository.switchPlatform(platform, AccountEnv.TESTNET).isSuccess)
+                    assertEquals(platform, vm.uiState.value.platform)
+                    assertTrue("Candles must load immediately without RAM Saver gating on $platform", vm.uiState.value.candles.isNotEmpty())
+                }
             } finally {
-                effJob.cancel()
+                stateJob.cancel()
             }
         } finally {
             scope.cancel()

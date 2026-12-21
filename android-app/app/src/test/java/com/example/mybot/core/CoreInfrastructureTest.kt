@@ -63,6 +63,7 @@ import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -397,15 +398,22 @@ class CoreInfrastructureTest {
     }
 
     @Test
-    fun v58Contracts_twoExchangeOptimization_metaApiVault_redaction_andBreakevenDeclinedPersistence() {
-        // 1. Narrowed 2-exchange TradingPlatform + safe legacy fromId fallback
-        assertEquals(listOf(TradingPlatform.BINANCE, TradingPlatform.MT5), TradingPlatform.entries)
+    fun v59Contracts_threePlatformArchitecture_exnessVault_redaction_andBreakevenDeclinedPersistence() {
+        // 1. Clean 3-platform TradingPlatform (BINANCE, EXNESS, MT5) + safe legacy fromId fallback
+        assertEquals(
+            listOf(TradingPlatform.BINANCE, TradingPlatform.EXNESS, TradingPlatform.MT5),
+            TradingPlatform.entries
+        )
         assertEquals(TradingPlatform.BINANCE, TradingPlatform.fromId("BYBIT"))
         assertEquals(TradingPlatform.BINANCE, TradingPlatform.fromId("OKX"))
         assertEquals(TradingPlatform.BINANCE, TradingPlatform.fromId("BITGET"))
         assertEquals(TradingPlatform.BINANCE, TradingPlatform.fromId("UNKNOWN_EXCHANGE"))
         assertEquals(TradingPlatform.BINANCE, TradingPlatform.fromId(null))
+        assertEquals(TradingPlatform.EXNESS, TradingPlatform.fromId("exness"))
         assertEquals(TradingPlatform.MT5, TradingPlatform.fromId("mt5"))
+        assertTrue(TradingPlatform.EXNESS.isExness && TradingPlatform.EXNESS.isLotBased)
+        assertTrue(TradingPlatform.MT5.isMt5 && TradingPlatform.MT5.isLotBased)
+        assertFalse(TradingPlatform.BINANCE.isLotBased)
 
         // 2. FeatureFlagKey.UPDATES_LOG_ENABLED & AppNavCommand.OpenUpdates
         val flags = FeatureFlags()
@@ -415,45 +423,73 @@ class CoreInfrastructureTest {
         val navCmd: AppNavCommand = AppNavCommand.OpenUpdates
         assertEquals(AppNavCommand.OpenUpdates, navCmd)
 
-        // 3. MetaApi Cloud Direct CredentialVault persistence + AccountScopeKey hashing + Mt5Diagnostics defaults
+        // 3. Exness Direct API & MT5 Bridge CredentialVault persistence + AccountScopeKey hashing + Mt5Diagnostics defaults
         val logger = DefaultAppLogger(isDebugBuild = true)
         val vault = CredentialVault.inMemory(logger)
-        val cloudCreds = PlatformCredentials(
-            mt5ApiToken = "  \"meta_api_secret_tok_999\"  ",
-            mt5AccountId = "  acc-uuid-1234-5678  ",
-            mt5Region = "  NEW-YORK  "
+        val hexSeed = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"
+        val exnessCreds = PlatformCredentials(
+            apiKey = "  \"exn_live_key_999\"  ",
+            apiSecret = "  $hexSeed  ",
+            exnessAccountId = "  123456789  ",
+            exnessBaseUrl = "  https://api.exness.com  ",
+            exnessWsBaseUrl = "  wss://ws.api.exness.com  "
         )
-        vault.saveCredentials(TradingPlatform.MT5, AccountEnv.MAINNET, cloudCreds)
-        val loaded = vault.loadCredentials(TradingPlatform.MT5, AccountEnv.MAINNET)
-        assertEquals("meta_api_secret_tok_999", loaded.mt5ApiToken)
-        assertEquals("acc-uuid-1234-5678", loaded.mt5AccountId)
-        assertEquals("new-york", loaded.mt5Region)
+        vault.saveCredentials(TradingPlatform.EXNESS, AccountEnv.MAINNET, exnessCreds)
+        val loaded = vault.loadCredentials(TradingPlatform.EXNESS, AccountEnv.MAINNET)
+        assertEquals("exn_live_key_999", loaded.apiKey)
+        assertEquals(hexSeed, loaded.apiSecret)
+        assertEquals("123456789", loaded.exnessAccountId)
+        assertEquals("https://api.exness.com", loaded.exnessBaseUrl)
+        assertEquals("wss://ws.api.exness.com", loaded.exnessWsBaseUrl)
+        assertTrue(vault.isConfigured(TradingPlatform.EXNESS, AccountEnv.MAINNET))
+        val exnessScopeId = AccountScopeKey.resolveAccountId(TradingPlatform.EXNESS, AccountEnv.MAINNET, loaded)
+        assertTrue(Regex("^acc_[0-9a-f]{12}$").matches(exnessScopeId))
+        assertFalse(exnessScopeId.contains("exn_live_key"))
+
+        val mt5BridgeCreds = PlatformCredentials(
+            mt5Login = "88990011",
+            mt5Server = "Exness-MT5Real7",
+            mt5BridgeUrl = "http://127.0.0.1:8787"
+        )
+        vault.saveCredentials(TradingPlatform.MT5, AccountEnv.MAINNET, mt5BridgeCreds)
+        val loadedMt5 = vault.loadCredentials(TradingPlatform.MT5, AccountEnv.MAINNET)
         assertTrue(vault.isConfigured(TradingPlatform.MT5, AccountEnv.MAINNET))
-        val scopeId = AccountScopeKey.resolveAccountId(TradingPlatform.MT5, AccountEnv.MAINNET, loaded)
-        assertTrue(Regex("^acc_[0-9a-f]{12}$").matches(scopeId))
-        assertFalse(scopeId.contains("meta_api_secret_tok"))
+        val mt5ScopeId = AccountScopeKey.resolveAccountId(TradingPlatform.MT5, AccountEnv.MAINNET, loadedMt5)
+        assertTrue(Regex("^acc_[0-9a-f]{12}$").matches(mt5ScopeId))
+        assertNotEquals(exnessScopeId, mt5ScopeId)
 
         val defaultDiag = Mt5Diagnostics()
-        assertFalse(defaultDiag.hasCloudApiConnected)
-        assertEquals("london", defaultDiag.cloudRegion)
+        assertFalse(defaultDiag.bridgeConnected)
+        assertFalse(defaultDiag.bridgeWsConnected)
+        assertFalse(defaultDiag.exnessLiveFeedActive)
+        assertEquals("m", defaultDiag.exnessSymbolSuffix)
 
-        // 4. CredentialSanitizer + DefaultAppLogger mask mt5ApiToken / auth-token / Bearer tokens
-        val rawLine = "mt5ApiToken=META_SECRET_XYZ auth-token: AUTH_HDR_123 Bearer jwt_secret_token_456"
+        // 4. CredentialSanitizer + DefaultAppLogger mask EXN-* / private_key / auth-token / Bearer / PEM secrets
+        val rawLine = "EXN-API-KEY: EXN_KEY_XYZ EXN-SIGN: EXN_SIG_123 EXN-DATA: EXN_DAT_456 auth-token: AUTH_HDR_123 Bearer jwt_secret_token_456"
         val maskedSanitizer = CredentialSanitizer.maskSensitiveText(rawLine)
-        assertFalse(maskedSanitizer.contains("META_SECRET_XYZ"))
+        assertFalse(maskedSanitizer.contains("EXN_KEY_XYZ"))
+        assertFalse(maskedSanitizer.contains("EXN_SIG_123"))
+        assertFalse(maskedSanitizer.contains("EXN_DAT_456"))
         assertFalse(maskedSanitizer.contains("AUTH_HDR_123"))
         assertFalse(maskedSanitizer.contains("jwt_secret_token_456"))
         logger.w(
-            feature = "MT5",
-            layer = "CLOUD",
+            feature = "EXNESS",
+            layer = "API",
             message = rawLine,
-            context = mapOf("mt5ApiToken" to "CTX_META_HIDE", "auth-token" to "CTX_AUTH_HIDE")
+            context = mapOf(
+                "EXN-API-KEY" to "CTX_EXN_KEY",
+                "EXN-SIGN" to "CTX_EXN_SIGN",
+                "auth-token" to "CTX_AUTH_HIDE"
+            )
         )
         val logged = logger.logs.value.first().message
-        assertFalse(logged.contains("META_SECRET_XYZ"))
+        assertFalse(logged.contains("EXN_KEY_XYZ"))
+        assertFalse(logged.contains("EXN_SIG_123"))
+        assertFalse(logged.contains("EXN_DAT_456"))
         assertFalse(logged.contains("AUTH_HDR_123"))
         assertFalse(logged.contains("jwt_secret_token_456"))
-        assertFalse(logged.contains("CTX_META_HIDE"))
+        assertFalse(logged.contains("CTX_EXN_KEY"))
+        assertFalse(logged.contains("CTX_EXN_SIGN"))
         assertFalse(logged.contains("CTX_AUTH_HIDE"))
 
         // 5. PendingBreakevenRequest + BreakevenRequested + breakevenPromptDeclined persistence

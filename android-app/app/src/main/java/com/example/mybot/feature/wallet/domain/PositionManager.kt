@@ -26,7 +26,7 @@ import kotlin.math.abs
 /**
  * Pure-Kotlin thread-safe multi-position risk & settlement engine implementing [PositionEnginePort].
  * Preserves 100% of audited math invariants:
- * - Crypto Coin units & MT5 Lot contract sizes (Gold XAU/USD = 100 oz, Forex = 100,000 units)
+ * - Crypto Coin units & Exness/MT5 Lot contract sizes (Gold XAU/USD = 100 oz, Forex = 100,000 units)
  * - Dynamic USD/XXX FX value-per-point conversion (USD/JPY, USD/CAD, USD/CHF)
  * - 3-second anti-spike guard after entry
  * - Automatic TP1 Breakeven SL relocation

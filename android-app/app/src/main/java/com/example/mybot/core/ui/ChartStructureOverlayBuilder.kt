@@ -16,7 +16,7 @@ import kotlin.math.min
 
 /**
  * Pure-Kotlin (ZERO `android.*` imports) structure & pullback overlay builder for
- * TradingView Lightweight Charts™ (`ChartRenderMode.BOT_STRUCTURE`).
+ * TradingView Lightweight Charts™ v4.2.1 (unified offline chart engine across Binance, Exness & MT5).
  *
  * Enforces Lightweight Charts v4 invariants:
  * - Strictly ascending Unix timestamps (`t[i] > t[i - 1]`) across all series and markers.

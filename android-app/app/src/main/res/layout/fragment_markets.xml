@@ -231,7 +231,6 @@
 
     <!-- Live Count & Scanning Banner -->
     <LinearLayout
-        android:id="@+id/layoutStatusStrip"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
