@@ -16,7 +16,6 @@ data class SettingsUiState(
     val isBusy: Boolean = false,
     val feedbackMessage: String? = null,
     val feedbackIsSuccess: Boolean = true,
-    val ramSaverEnabled: Boolean = false,
     val updatesLogEnabled: Boolean = true,
     val guardianKeepAliveEnabled: Boolean = true,
     val remoteCloudConfig: RemoteCloudConfig = RemoteCloudConfig(),
@@ -36,7 +35,6 @@ sealed interface SettingsUiEvent {
     data object SkipOnboardingDemo : SettingsUiEvent
     data object ClearCredentials : SettingsUiEvent
     data object ActivateInstantMt5Demo : SettingsUiEvent
-    data class SetRamSaverMode(val enabled: Boolean) : SettingsUiEvent
     data class SetGuardianKeepAlive(val enabled: Boolean) : SettingsUiEvent
     data class SaveRemoteCloudConfig(val serverUrl: String, val apiToken: String) : SettingsUiEvent
     data class TestRemoteCloudConnection(val serverUrl: String, val apiToken: String) : SettingsUiEvent

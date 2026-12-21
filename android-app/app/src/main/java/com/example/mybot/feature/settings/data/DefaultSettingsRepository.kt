@@ -4,6 +4,7 @@ import com.example.mybot.core.common.AppError
 import com.example.mybot.core.common.AppResult
 import com.example.mybot.core.common.CredentialSanitizer
 import com.example.mybot.core.common.DispatcherProvider
+import com.example.mybot.core.common.ExnessApiSigner
 import com.example.mybot.core.contracts.AccountEnv
 import com.example.mybot.core.contracts.AuthStatusSnapshot
 import com.example.mybot.core.contracts.ExchangeStrategyRegistry
@@ -174,27 +175,13 @@ class DefaultSettingsRepository(
         val savedCreds = CredentialSanitizer.sanitize(vault.loadCredentials(platform, env))
         val effectiveCreds = when {
             isEmptyInput(platform, cleanInput) && !isEmptyInput(platform, savedCreds) -> savedCreds
-            platform.isMt5 &&
-                cleanInput.mt5BridgeUrl.isBlank() &&
-                cleanInput.mt5AccountId.isNotBlank() &&
-                cleanInput.mt5ApiToken.isBlank() &&
-                savedCreds.mt5ApiToken.isNotBlank() &&
-                savedCreds.mt5AccountId.equals(cleanInput.mt5AccountId, ignoreCase = true) ->
-                cleanInput.copy(mt5ApiToken = savedCreds.mt5ApiToken)
+            shouldPreserveSavedExnessSecret(platform, cleanInput, savedCreds) ->
+                cleanInput.copy(apiSecret = savedCreds.apiSecret)
             else -> cleanInput
         }
 
-        if (platform.isMt5 &&
-            effectiveCreds.mt5BridgeUrl.isBlank() &&
-            (effectiveCreds.mt5ApiToken.isNotBlank() xor effectiveCreds.mt5AccountId.isNotBlank())
-        ) {
-            return@withContext AppResult.Failure(
-                AppError.ValidationError(
-                    errorCode = "METAAPI_INCOMPLETE_CREDS",
-                    technicalMessage = "MetaApi Cloud requires both mt5ApiToken and mt5AccountId",
-                    userMessage = "Vui lòng nhập đầy đủ cả MetaApi Cloud Auth Token và MetaApi Account ID."
-                )
-            )
+        validateExnessPreProbe(platform, env, effectiveCreds)?.let { err ->
+            return@withContext AppResult.Failure(err)
         }
 
         val result = strategyRegistry.get(platform).verifyCredentials(env, effectiveCreds)
@@ -226,30 +213,14 @@ class DefaultSettingsRepository(
     ): AppResult<String> = withContext(dispatchers.io) {
         val rawClean = CredentialSanitizer.sanitize(creds)
         val existingSaved = CredentialSanitizer.sanitize(vault.loadCredentials(platform, env))
-        val cleanCreds = if (
-            platform.isMt5 &&
-            rawClean.mt5BridgeUrl.isBlank() &&
-            rawClean.mt5AccountId.isNotBlank() &&
-            rawClean.mt5ApiToken.isBlank() &&
-            existingSaved.mt5ApiToken.isNotBlank() &&
-            existingSaved.mt5AccountId.equals(rawClean.mt5AccountId, ignoreCase = true)
-        ) {
-            rawClean.copy(mt5ApiToken = existingSaved.mt5ApiToken)
+        val cleanCreds = if (shouldPreserveSavedExnessSecret(platform, rawClean, existingSaved)) {
+            rawClean.copy(apiSecret = existingSaved.apiSecret)
         } else {
             rawClean
         }
 
-        if (platform.isMt5 &&
-            cleanCreds.mt5BridgeUrl.isBlank() &&
-            (cleanCreds.mt5ApiToken.isNotBlank() xor cleanCreds.mt5AccountId.isNotBlank())
-        ) {
-            return@withContext AppResult.Failure(
-                AppError.ValidationError(
-                    errorCode = "METAAPI_INCOMPLETE_CREDS",
-                    technicalMessage = "MetaApi Cloud requires both mt5ApiToken and mt5AccountId",
-                    userMessage = "Vui lòng nhập đầy đủ cả MetaApi Cloud Auth Token và MetaApi Account ID."
-                )
-            )
+        validateExnessPreProbe(platform, env, cleanCreds)?.let { err ->
+            return@withContext AppResult.Failure(err)
         }
 
         val verifyResult = strategyRegistry.get(platform).verifyCredentials(env, cleanCreds)
@@ -284,10 +255,10 @@ class DefaultSettingsRepository(
                 AppResult.Success(msg)
             }
             is AppResult.Failure -> {
-                if (autoFallbackToDemo && platform.isMt5) {
+                if (autoFallbackToDemo && platform.isLotBased) {
                     val errCode = verifyResult.error.errorCode
-                    val isTransportReject = errCode.startsWith("METAAPI_") || errCode.startsWith("MT5_BRIDGE_")
-                    if (!isEmptyInput(platform, cleanCreds) && !isTransportReject) {
+                    val isTransportReject = errCode.startsWith("MT5_BRIDGE_") || errCode.startsWith("EXNESS_")
+                    if (platform.isMt5 && !isEmptyInput(platform, cleanCreds) && !isTransportReject) {
                         try {
                             vault.saveCredentials(platform, env, cleanCreds)
                             onCredentialsChanged?.invoke(platform, env, activate)
@@ -312,15 +283,76 @@ class DefaultSettingsRepository(
         }
     }
 
+    private fun shouldPreserveSavedExnessSecret(
+        platform: TradingPlatform,
+        input: PlatformCredentials,
+        saved: PlatformCredentials
+    ): Boolean = platform.isExness &&
+        input.exnessAccountId.isNotBlank() &&
+        input.apiSecret.isBlank() &&
+        saved.apiSecret.isNotBlank() &&
+        saved.exnessAccountId.equals(input.exnessAccountId, ignoreCase = true) &&
+        saved.apiKey == input.apiKey
+
+    private fun validateExnessPreProbe(
+        platform: TradingPlatform,
+        env: AccountEnv,
+        creds: PlatformCredentials
+    ): AppError.ValidationError? {
+        if (!platform.isExness) return null
+        val isAllEmpty = isEmptyInput(platform, creds)
+        if (isAllEmpty) {
+            return null
+        }
+        val accId = creds.exnessAccountId.trim()
+        if (accId.isEmpty()) {
+            return AppError.ValidationError(
+                errorCode = "EXNESS_MISSING_ACCOUNT_ID",
+                technicalMessage = "Exness Account ID is required alongside API Key/Secret",
+                userMessage = "Vui lòng nhập đầy đủ Exness Account ID (mã số tài khoản Exness)."
+            )
+        }
+        val key = creds.apiKey.trim()
+        val secret = creds.apiSecret.trim()
+        if (secret.isEmpty()) {
+            return AppError.ValidationError(
+                errorCode = "EXNESS_MISSING_SECRET",
+                technicalMessage = "Exness Ed25519 Private Key or Bearer token is required",
+                userMessage = "Vui lòng dán Ed25519 Private/Secret Key (PEM/Hex/Base64) hoặc Bearer Token từ Exness Personal Area -> Quản lý API."
+            )
+        }
+        if (key.isNotEmpty() && !secret.startsWith("Bearer ", ignoreCase = true)) {
+            val seed = ExnessApiSigner.parsePrivateKeySeed(secret)
+            if (seed == null) {
+                return AppError.ValidationError(
+                    errorCode = "EXNESS_INVALID_PRIVATE_KEY",
+                    technicalMessage = "Invalid Ed25519 private key format for Exness",
+                    userMessage = "Khóa bí mật Exness không đúng định dạng Ed25519 (PEM/Hex/Base64). Hãy dán đúng Private Key từ Exness Personal Area -> Quản lý API, hoặc để trống API Key để dùng Bearer Token."
+                )
+            }
+            seed.fill(0)
+        }
+        if (ExnessApiSigner.detectAuthMode(key, secret) == null && !env.isTestnet) {
+            return AppError.ValidationError(
+                errorCode = "EXNESS_INVALID_PRIVATE_KEY",
+                technicalMessage = "Unsupported Exness authentication credential combination",
+                userMessage = "Thông tin xác thực Exness không hợp lệ. Vui lòng nhập API Key + Ed25519 Private Key hoặc Bearer Token."
+            )
+        }
+        return null
+    }
+
     private fun isEmptyInput(platform: TradingPlatform, creds: PlatformCredentials): Boolean =
-        if (platform.isMt5) {
-            creds.mt5BridgeUrl.isBlank() &&
+        when (platform) {
+            TradingPlatform.MT5 -> creds.mt5BridgeUrl.isBlank() &&
                 creds.mt5Login.isBlank() &&
-                creds.mt5Server.isBlank() &&
-                creds.mt5ApiToken.isBlank() &&
-                creds.mt5AccountId.isBlank()
-        } else {
-            creds.apiKey.isBlank() && creds.apiSecret.isBlank() && creds.passphrase.isBlank()
+                creds.mt5Server.isBlank()
+            TradingPlatform.EXNESS -> creds.exnessAccountId.isBlank() &&
+                creds.apiKey.isBlank() &&
+                creds.apiSecret.isBlank()
+            TradingPlatform.BINANCE -> creds.apiKey.isBlank() &&
+                creds.apiSecret.isBlank() &&
+                creds.passphrase.isBlank()
         }
 
     override fun clearCredentials(platform: TradingPlatform, env: AccountEnv): AppResult<String> {
@@ -346,15 +378,12 @@ class DefaultSettingsRepository(
     override fun refreshAuthSnapshot() {
         val (activePlatform, activeEnv) = activeSessionProvider()
         val mt5MainCreds = vault.loadCredentials(TradingPlatform.MT5, AccountEnv.MAINNET)
-        val mt5CredsForDiag = if (
-            mt5MainCreds.mt5BridgeUrl.isNotBlank() ||
-            (mt5MainCreds.mt5ApiToken.isNotBlank() && mt5MainCreds.mt5AccountId.isNotBlank())
-        ) {
+        val mt5CredsForDiag = if (mt5MainCreds.mt5BridgeUrl.isNotBlank()) {
             mt5MainCreds
         } else {
             vault.loadCredentials(TradingPlatform.MT5, AccountEnv.TESTNET)
         }
-        val demoBal = if (activePlatform.isMt5 && activeEnv.isTestnet) demoBalanceProvider() else 10000.0
+        val demoBal = if (activePlatform.isLotBased && activeEnv.isTestnet) demoBalanceProvider() else 10000.0
         val diagnostics = strategyRegistry.get(TradingPlatform.MT5)
             .getDiagnostics(mt5CredsForDiag, demoBal)
             ?: Mt5Diagnostics(demoBalanceUsd = demoBal)

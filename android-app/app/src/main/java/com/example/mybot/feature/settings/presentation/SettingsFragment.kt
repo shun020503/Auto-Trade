@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.text.method.PasswordTransformationMethod
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -32,19 +33,20 @@ import java.util.Locale
 
 /**
  * Dedicated Settings (`⚙️ Cài Đặt`) screen managing:
- * - 2 Optimized Platforms (Binance & MetaTrader 5 / Exness) with Testnet/Mainnet Android Keystore AES-256-GCM API Vault
- * - RAM Saver Mode toggling `FeatureFlagKey.TRADINGVIEW_WEBVIEW_ENABLED`
- * - Live MT5 Diagnostics (`-10003`) & 2-Way 4-Step Guide
+ * - 3 Streamlined Platforms (`Binance`, `Exness Direct API`, `MT5 PC/VPS Bridge`) with
+ *   Testnet/Demo & Mainnet/Live Android Keystore AES-256-GCM API Vault
+ * - 24/7 Background Guardian & Remote Cloud/VPS Configuration
+ * - Live MT5 Bridge Diagnostics (`-10003`) & Exness Suffix Controls
  */
 class SettingsFragment : Fragment() {
 
     private var _binding: FragmentSettingsBinding? = null
     private val binding get() = _binding!!
 
-    private var isSyncingRamSwitch: Boolean = false
     private var isSyncingGuardianSwitch: Boolean = false
+    private var isExnessSecretVisible: Boolean = false
     private var selectedExnessSuffix: String = "m"
-    private var lastLoadedMt5EnvKey: String = ""
+    private var lastLoadedFormEnvKey: String = ""
     private var cloudUrlInitialized: Boolean = false
 
     private val viewModel: SettingsViewModel by viewModels {
@@ -77,6 +79,7 @@ class SettingsFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
+        applyExnessSecretMaskState()
         setupPlatformPills()
         setupEnvCards()
         setupActions()
@@ -103,8 +106,9 @@ class SettingsFragment : Fragment() {
 
     private fun setupPlatformPills() {
         listOf(
-            TradingPlatform.BINANCE to binding.pillPlatBinance,
-            TradingPlatform.MT5 to binding.pillPlatMt5
+            TradingPlatform.BINANCE to binding.btnPlatBinance,
+            TradingPlatform.EXNESS to binding.btnPlatExness,
+            TradingPlatform.MT5 to binding.btnPlatMt5
         ).forEach { (plat, pill) ->
             pill.setOnClickListener {
                 if (viewModel.uiState.value.selectedPlatform != plat) {
@@ -150,13 +154,18 @@ class SettingsFragment : Fragment() {
                 onConfirm = { viewModel.onEvent(SettingsUiEvent.ClearCredentials) }
             )
         }
+        binding.btnToggleExnessSecret.setOnClickListener {
+            isExnessSecretVisible = !isExnessSecretVisible
+            applyExnessSecretMaskState()
+        }
+        binding.tvMt5ExnessSwitchTip.setOnClickListener {
+            if (viewModel.uiState.value.selectedPlatform != TradingPlatform.EXNESS) {
+                clearInputFields()
+                viewModel.onEvent(SettingsUiEvent.SelectPlatform(TradingPlatform.EXNESS))
+            }
+        }
         binding.btnInstantMt5Demo.setOnClickListener {
             viewModel.onEvent(SettingsUiEvent.ActivateInstantMt5Demo)
-        }
-        binding.switchRamSaver.setOnCheckedChangeListener { _, isChecked ->
-            if (!isSyncingRamSwitch) {
-                viewModel.onEvent(SettingsUiEvent.SetRamSaverMode(isChecked))
-            }
         }
         binding.switchGuardianKeepAlive.setOnCheckedChangeListener { _, isChecked ->
             if (!isSyncingGuardianSwitch) {
@@ -202,6 +211,20 @@ class SettingsFragment : Fragment() {
         }
     }
 
+    private fun applyExnessSecretMaskState() {
+        val b = _binding ?: return
+        val selStart = b.etExnessApiSecret.selectionStart.coerceAtLeast(0)
+        val selEnd = b.etExnessApiSecret.selectionEnd.coerceAtLeast(0)
+        b.etExnessApiSecret.transformationMethod = if (isExnessSecretVisible) {
+            null
+        } else {
+            PasswordTransformationMethod.getInstance()
+        }
+        val len = b.etExnessApiSecret.text?.length ?: 0
+        b.etExnessApiSecret.setSelection(selStart.coerceAtMost(len), selEnd.coerceAtMost(len))
+        b.btnToggleExnessSecret.text = if (isExnessSecretVisible) "🙈 Ẩn" else "👁️ Hiện"
+    }
+
     private fun openBatteryOptimizationSettings() {
         val ctx = requireContext()
         try {
@@ -240,43 +263,47 @@ class SettingsFragment : Fragment() {
     }
 
     private fun collectCredentials(): PlatformCredentials {
-        val currentState = viewModel.uiState.value
-        val savedRegion = if (currentState.selectedPlatform.isMt5) {
-            viewModel.loadSavedCredentials(TradingPlatform.MT5, currentState.selectedEnv)
-                .mt5Region
-                .trim()
-                .ifBlank { "london" }
-        } else {
-            "london"
-        }
-        val inputRegion = binding.etMt5Region.text?.toString().orEmpty().trim()
-        return CredentialSanitizer.sanitize(
-            PlatformCredentials(
-                apiKey = binding.etApiKey.text?.toString().orEmpty(),
-                apiSecret = binding.etApiSecret.text?.toString().orEmpty(),
+        val plat = viewModel.uiState.value.selectedPlatform
+        val raw = when (plat) {
+            TradingPlatform.EXNESS -> PlatformCredentials(
+                apiKey = binding.etExnessApiKey.text?.toString().orEmpty(),
+                apiSecret = binding.etExnessApiSecret.text?.toString().orEmpty(),
+                exnessAccountId = binding.etExnessAccountId.text?.toString().orEmpty(),
+                exnessBaseUrl = binding.etExnessBaseUrl.text?.toString().orEmpty()
+                    .trim()
+                    .ifBlank { PlatformCredentials.DEFAULT_EXNESS_API_URL },
+                exnessWsBaseUrl = binding.etExnessWsBaseUrl.text?.toString().orEmpty()
+            )
+            TradingPlatform.MT5 -> PlatformCredentials(
                 mt5Login = binding.etMt5Login.text?.toString().orEmpty(),
                 mt5Password = binding.etMt5Password.text?.toString().orEmpty(),
                 mt5Server = binding.etMt5Server.text?.toString().orEmpty(),
                 mt5BridgeUrl = binding.etMt5BridgeUrl.text?.toString().orEmpty(),
-                exnessSymbolSuffix = selectedExnessSuffix,
-                mt5ApiToken = binding.etMt5ApiToken.text?.toString().orEmpty(),
-                mt5AccountId = binding.etMt5AccountId.text?.toString().orEmpty(),
-                mt5Region = inputRegion.ifBlank { savedRegion }
+                exnessSymbolSuffix = selectedExnessSuffix
             )
-        )
+            TradingPlatform.BINANCE -> PlatformCredentials(
+                apiKey = binding.etApiKey.text?.toString().orEmpty(),
+                apiSecret = binding.etApiSecret.text?.toString().orEmpty()
+            )
+        }
+        return CredentialSanitizer.sanitize(raw)
     }
 
     private fun clearInputFields() {
-        lastLoadedMt5EnvKey = ""
+        lastLoadedFormEnvKey = ""
+        isExnessSecretVisible = false
+        applyExnessSecretMaskState()
         binding.etApiKey.setText("")
         binding.etApiSecret.setText("")
+        binding.etExnessApiKey.setText("")
+        binding.etExnessApiSecret.setText("")
+        binding.etExnessAccountId.setText("")
+        binding.etExnessBaseUrl.setText("")
+        binding.etExnessWsBaseUrl.setText("")
         binding.etMt5Login.setText("")
         binding.etMt5Password.setText("")
         binding.etMt5Server.setText("")
         binding.etMt5BridgeUrl.setText("")
-        binding.etMt5ApiToken.setText("")
-        binding.etMt5AccountId.setText("")
-        binding.etMt5Region.setText("")
     }
 
     private fun render(state: SettingsUiState) {
@@ -284,8 +311,9 @@ class SettingsFragment : Fragment() {
         val plat = state.selectedPlatform
         val env = state.selectedEnv
 
-        UiExtensions.applySelectablePill(binding.pillPlatBinance, plat == TradingPlatform.BINANCE)
-        UiExtensions.applySelectablePill(binding.pillPlatMt5, plat == TradingPlatform.MT5)
+        UiExtensions.applySelectablePill(binding.btnPlatBinance, plat == TradingPlatform.BINANCE)
+        UiExtensions.applySelectablePill(binding.btnPlatExness, plat == TradingPlatform.EXNESS)
+        UiExtensions.applySelectablePill(binding.btnPlatMt5, plat == TradingPlatform.MT5)
 
         binding.cardEnvTestnet.setBackgroundResource(
             if (env == AccountEnv.TESTNET) R.drawable.bg_card_selected_gold else R.drawable.bg_card_dark
@@ -294,8 +322,16 @@ class SettingsFragment : Fragment() {
             if (env == AccountEnv.MAINNET) R.drawable.bg_card_selected_gold else R.drawable.bg_card_dark
         )
 
-        binding.tvEnvTestnetTitle.text = if (plat.isMt5) "🧪 MT5 DEMO ($10k)" else "🧪 TESTNET (Thử Nghiệm)"
-        binding.tvEnvMainnetTitle.text = if (plat.isMt5) "🏦 MT5 LIVE (Thật)" else "🏦 MAINNET (Tiền Thật)"
+        binding.tvEnvTestnetTitle.text = when (plat) {
+            TradingPlatform.BINANCE -> "🧪 TESTNET (Tiền Ảo)"
+            TradingPlatform.EXNESS -> "🧪 EXNESS DEMO (\$10k)"
+            TradingPlatform.MT5 -> "🧪 MT5 DEMO (\$10k)"
+        }
+        binding.tvEnvMainnetTitle.text = when (plat) {
+            TradingPlatform.BINANCE -> "🏦 MAINNET (Tiền Thật)"
+            TradingPlatform.EXNESS -> "🏦 EXNESS LIVE (API Thật)"
+            TradingPlatform.MT5 -> "🏦 MT5 LIVE (Bridge)"
+        }
 
         val testInfo = state.authStatus.envMap[plat to AccountEnv.TESTNET]
         val mainInfo = state.authStatus.envMap[plat to AccountEnv.MAINNET]
@@ -318,7 +354,7 @@ class SettingsFragment : Fragment() {
             binding.tvEnvTestnetVault.setTextColor(ContextCompat.getColor(ctx, R.color.bull_green))
             binding.tvEnvTestnetMask.text = testInfo.maskedKey.ifBlank { testInfo.sourceLabel }
         } else {
-            binding.tvEnvTestnetVault.text = if (plat.isMt5) "✅ Sẵn sàng Demo ($10k)" else "Chưa lưu khóa riêng"
+            binding.tvEnvTestnetVault.text = if (plat.isLotBased) "✅ Sẵn sàng Demo (\$10k)" else "Chưa lưu khóa riêng"
             binding.tvEnvTestnetVault.setTextColor(ContextCompat.getColor(ctx, R.color.info_blue))
             binding.tvEnvTestnetMask.text = "Paper / Testnet sẵn sàng"
         }
@@ -341,8 +377,9 @@ class SettingsFragment : Fragment() {
         }
 
         binding.tvCredFormTitle.text = "🔑 Cấu Hình • ${plat.shortBadge} (${env.labelFor(plat)})"
-        binding.layoutCryptoFields.visibility = if (plat.isMt5) View.GONE else View.VISIBLE
-        binding.layoutMt5Fields.visibility = if (plat.isMt5) View.VISIBLE else View.GONE
+        binding.layoutCryptoFields.visibility = if (plat == TradingPlatform.BINANCE) View.VISIBLE else View.GONE
+        binding.layoutExnessFields.visibility = if (plat == TradingPlatform.EXNESS) View.VISIBLE else View.GONE
+        binding.layoutMt5Fields.visibility = if (plat == TradingPlatform.MT5) View.VISIBLE else View.GONE
 
         binding.btnVerifyConn.isEnabled = !state.isBusy
         binding.btnSaveActivateConn.isEnabled = !state.isBusy
@@ -357,16 +394,6 @@ class SettingsFragment : Fragment() {
             binding.tvSettingsFeedback.setTextColor(
                 ContextCompat.getColor(ctx, if (state.feedbackIsSuccess) R.color.bull_green else R.color.binance_gold)
             )
-        }
-
-        // RAM Saver Switch
-        if (binding.switchRamSaver.isChecked != state.ramSaverEnabled) {
-            isSyncingRamSwitch = true
-            try {
-                binding.switchRamSaver.isChecked = state.ramSaverEnabled
-            } finally {
-                isSyncingRamSwitch = false
-            }
         }
 
         // Guardian 24/7 Switch & Remote Cloud/VPS Section
@@ -398,65 +425,110 @@ class SettingsFragment : Fragment() {
         // Updates Log Shortcut Card (reactive StateFlow feature-flag controlled)
         binding.cardOpenUpdates.visibility = if (state.updatesLogEnabled) View.VISIBLE else View.GONE
 
-        // MT5 Diagnostics (-10003), MetaApi Cloud Direct, Exness Suffix & Guide Card
-        binding.cardMt5Guide.visibility = if (plat.isMt5) View.VISIBLE else View.GONE
-        if (plat.isMt5) {
+        val formKey = "${plat.id}_${env.id}"
+        val registry = ctx.appContainer.exchangeStrategyRegistry
+
+        // Exness Direct Trading API section hints & live feed badge
+        if (plat == TradingPlatform.EXNESS) {
+            val savedExness = viewModel.loadSavedCredentials(TradingPlatform.EXNESS, env)
+            if (lastLoadedFormEnvKey != formKey) {
+                lastLoadedFormEnvKey = formKey
+                if (!binding.etExnessBaseUrl.hasFocus() && binding.etExnessBaseUrl.text.isNullOrBlank()) {
+                    val savedBase = savedExness.exnessBaseUrl.trim()
+                    if (savedBase.isNotBlank() && savedBase != PlatformCredentials.DEFAULT_EXNESS_API_URL) {
+                        binding.etExnessBaseUrl.setText(savedBase)
+                    }
+                }
+                if (!binding.etExnessWsBaseUrl.hasFocus() && binding.etExnessWsBaseUrl.text.isNullOrBlank()) {
+                    val savedWs = savedExness.exnessWsBaseUrl.trim()
+                    if (savedWs.isNotBlank()) {
+                        binding.etExnessWsBaseUrl.setText(savedWs)
+                    }
+                }
+            }
+            binding.etExnessApiKey.hint = if (savedExness.apiKey.isNotBlank()) {
+                "Đã lưu Keystore: ${CredentialVault.maskSecret(savedExness.apiKey)} (nhập mới để đổi)"
+            } else {
+                "Dán Exness API Key (EXN-API-KEY)"
+            }
+            binding.etExnessApiSecret.hint = if (savedExness.apiSecret.isNotBlank()) {
+                "Đã lưu Secret/Private Key Keystore (nhập mới để đổi)"
+            } else {
+                "Dán Ed25519 Private Key (PEM / Hex / Base64) hoặc Bearer Token"
+            }
+            binding.etExnessAccountId.hint = if (savedExness.exnessAccountId.isNotBlank()) {
+                "Đã lưu: ${CredentialVault.maskSecret(savedExness.exnessAccountId)} (nhập mới để đổi)"
+            } else {
+                "VD: 15000044623"
+            }
+            binding.etExnessBaseUrl.hint =
+                "Mặc định: ${savedExness.exnessBaseUrl.ifBlank { PlatformCredentials.DEFAULT_EXNESS_API_URL }}"
+            binding.etExnessWsBaseUrl.hint = if (savedExness.exnessWsBaseUrl.isNotBlank()) {
+                "Đã lưu: ${savedExness.exnessWsBaseUrl}"
+            } else {
+                "Để trống để tự động nhận diện WSS từ Exness API"
+            }
+
+            val exnessDirectLive = if (TradingPlatform.EXNESS in registry.allPlatforms()) {
+                registry.get(TradingPlatform.EXNESS).isExnessLiveFeedActive()
+            } else {
+                false
+            }
+            if (exnessDirectLive) {
+                binding.tvExnessDirectFeedStatus.text = "⚡ Nguồn Chart: Exness Direct WS (Live API)"
+                binding.tvExnessDirectFeedStatus.setBackgroundResource(R.drawable.bg_pill_bull)
+                binding.tvExnessDirectFeedStatus.setTextColor(ContextCompat.getColor(ctx, R.color.bull_green))
+            } else {
+                binding.tvExnessDirectFeedStatus.text = "📡 Nguồn Chart: Exness Demo • Swissquote Spot BBO + Binance WS"
+                binding.tvExnessDirectFeedStatus.setBackgroundResource(R.drawable.bg_pill_info)
+                binding.tvExnessDirectFeedStatus.setTextColor(ContextCompat.getColor(ctx, R.color.info_blue))
+            }
+        }
+
+        // MT5 Diagnostics (-10003), PC/VPS Bridge (150ms WS), Exness Suffix & Guide Card
+        binding.cardMt5Guide.visibility = if (plat == TradingPlatform.MT5) View.VISIBLE else View.GONE
+        if (plat == TradingPlatform.MT5) {
             val diag = state.authStatus.mt5Diagnostics
-            val mt5Key = "${plat.id}_${env.id}"
             val savedCreds = viewModel.loadSavedCredentials(TradingPlatform.MT5, env)
-            if (lastLoadedMt5EnvKey != mt5Key) {
-                lastLoadedMt5EnvKey = mt5Key
+            if (lastLoadedFormEnvKey != formKey) {
+                lastLoadedFormEnvKey = formKey
                 val rawSuffix = savedCreds.exnessSymbolSuffix.trim().lowercase(Locale.US)
                 selectedExnessSuffix = when (rawSuffix) {
                     "c" -> "c"
                     "" -> ""
                     else -> "m"
                 }
-                if (!binding.etMt5Region.hasFocus() && binding.etMt5Region.text.isNullOrBlank()) {
-                    binding.etMt5Region.setText(savedCreds.mt5Region.ifBlank { "london" })
-                }
             }
-            binding.etMt5ApiToken.hint = if (savedCreds.mt5ApiToken.isNotBlank()) {
-                "Đã lưu MetaApi Token Keystore (nhập mới để thay đổi)"
-            } else {
-                "Dán MetaApi Cloud Auth Token (mã hóa Keystore)"
-            }
-            binding.etMt5AccountId.hint = if (savedCreds.mt5AccountId.isNotBlank()) {
-                "Đã lưu: ${CredentialVault.maskSecret(savedCreds.mt5AccountId)} (nhập lại để đổi)"
-            } else {
-                "VD: e2f4a6b8-1122-3344-5566-778899aabbcc"
-            }
-            binding.etMt5Region.hint = "Mặc định: ${savedCreds.mt5Region.ifBlank { "london" }} (london / singapore / new-york)"
             syncExnessSuffixPills()
 
-            val exnessLiveActive = diag.exnessLiveFeedActive ||
-                ctx.appContainer.exchangeStrategyRegistry.get(TradingPlatform.MT5).isExnessLiveFeedActive()
+            val mt5LiveActive = diag.exnessLiveFeedActive || (
+                TradingPlatform.MT5 in registry.allPlatforms() &&
+                    registry.get(TradingPlatform.MT5).isExnessLiveFeedActive()
+                )
             when {
-                diag.hasCloudApiConnected -> {
-                    binding.tvMt5ExnessFeedStatus.text = "☁️ Nguồn Chart: MetaApi Cloud → Exness Live (${diag.cloudRegion})"
-                    binding.tvMt5ExnessFeedStatus.setBackgroundResource(R.drawable.bg_pill_bull)
-                    binding.tvMt5ExnessFeedStatus.setTextColor(ContextCompat.getColor(ctx, R.color.bull_green))
-                }
-                exnessLiveActive -> {
-                    binding.tvMt5ExnessFeedStatus.text = "⚡ Nguồn Chart: Exness MT5 Live"
+                diag.bridgeWsConnected || mt5LiveActive || diag.bridgeConnected -> {
+                    binding.tvMt5ExnessFeedStatus.text = "⚡ MT5 Bridge WS (150ms)"
                     binding.tvMt5ExnessFeedStatus.setBackgroundResource(R.drawable.bg_pill_bull)
                     binding.tvMt5ExnessFeedStatus.setTextColor(ContextCompat.getColor(ctx, R.color.bull_green))
                 }
                 else -> {
-                    binding.tvMt5ExnessFeedStatus.text = "📡 Nguồn Chart: Swissquote Spot BBO + Binance WS"
+                    binding.tvMt5ExnessFeedStatus.text = "📡 Swissquote Spot BBO + Binance WS"
                     binding.tvMt5ExnessFeedStatus.setBackgroundResource(R.drawable.bg_pill_info)
                     binding.tvMt5ExnessFeedStatus.setTextColor(ContextCompat.getColor(ctx, R.color.info_blue))
                 }
             }
 
             val transportState = when {
-                diag.bridgeConnected -> "Đã kết nối PC Bridge (${diag.bridgeUrl})"
-                diag.hasCloudApiConnected -> "Đã kết nối MetaApi Cloud Direct (Region: ${diag.cloudRegion})"
-                else -> "Chưa nối MetaApi Cloud / PC Bridge (Đang dùng MT5 Demo Engine)"
+                diag.bridgeConnected && diag.bridgeWsConnected ->
+                    "Đã kết nối PC/VPS Bridge WS 150ms (${diag.bridgeUrl})"
+                diag.bridgeConnected ->
+                    "Đã kết nối PC/VPS Bridge REST (${diag.bridgeUrl})"
+                else ->
+                    "Chưa nối PC/VPS Bridge (Đang dùng MT5 Demo Engine)"
             }
             binding.tvMt5DiagLive.text =
                 "• Nguồn dữ liệu: ${diag.liveFeedSource}\n" +
-                    "• MT5 Demo Engine: $${PriceFormatter.formatUsdt(diag.demoBalanceUsd)} USD\n" +
+                    "• MT5 Demo Engine: \$${PriceFormatter.formatUsdt(diag.demoBalanceUsd)} USD\n" +
                     "• Kết nối MT5: $transportState\n" +
                     "• Chẩn đoán (${diag.errorCode}): ${diag.diagnosisVi}"
         }
@@ -473,8 +545,8 @@ class SettingsFragment : Fragment() {
             binding.tvCloudServerStatus.text = buildString {
                 append(status.messageVi.ifBlank { "✅ Đã kết nối máy chủ Cloud/VPS 24/7" })
                 append("\n• Hệ thống$verPart$platPart • AutoBot: $autoTag")
-                append("\n• Vị thế: ${status.openPositionsCount} • Equity: $${PriceFormatter.formatUsdt(status.totalEquityUsd)} • PnL: $pnlStr")
-                append("\n• Exness MT5 Live: $exnessTag")
+                append("\n• Vị thế: ${status.openPositionsCount} • Equity: \$${PriceFormatter.formatUsdt(status.totalEquityUsd)} • PnL: $pnlStr")
+                append("\n• Exness / MT5 Live: $exnessTag")
             }
             binding.tvCloudServerStatus.setTextColor(ContextCompat.getColor(ctx, R.color.bull_green))
         } else {
@@ -489,9 +561,8 @@ class SettingsFragment : Fragment() {
     }
 
     override fun onDestroyView() {
-        binding.switchRamSaver.setOnCheckedChangeListener(null)
         binding.switchGuardianKeepAlive.setOnCheckedChangeListener(null)
-        lastLoadedMt5EnvKey = ""
+        lastLoadedFormEnvKey = ""
         cloudUrlInitialized = false
         _binding = null
         super.onDestroyView()

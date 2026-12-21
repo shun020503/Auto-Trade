@@ -1,9 +1,10 @@
 import glob
 import logging
+import math
 import os
 import threading
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 try:
     import MetaTrader5 as mt5
@@ -125,6 +126,8 @@ class MT5PlatformAdapter(BasePlatformAdapter):
 
         self._broker_symbols_cache: List[str] = []
         self._last_resolved_broker_symbol: str = ""
+        self._selected_broker_symbols: Set[str] = set()
+        self._resolved_symbol_cache: Dict[Tuple[str, str], str] = {}
         self._terminal_account_info: Dict[str, Any] = {}
         self._demo_balance_usd: float = 10000.0
         self._tickers_cache: Dict[str, Dict[str, Any]] = {}
@@ -326,6 +329,10 @@ class MT5PlatformAdapter(BasePlatformAdapter):
         with self._lock:
             self.live_terminal_connected = False
             self.futures_account = None
+            if hasattr(self, "_selected_broker_symbols"):
+                self._selected_broker_symbols.clear()
+            if hasattr(self, "_resolved_symbol_cache"):
+                self._resolved_symbol_cache.clear()
         return False
 
     def switch_account_mode(self, use_testnet: bool) -> bool:
@@ -1040,10 +1047,19 @@ class MT5PlatformAdapter(BasePlatformAdapter):
         avail_map = {s.lower(): s for s in self._broker_symbols_cache if s}
 
         if mt5 is not None and self._try_connect_mt5_terminal(force=False):
+            selected_set = getattr(self, "_selected_broker_symbols", None)
+            if selected_set is None:
+                selected_set = set()
+                self._selected_broker_symbols = selected_set
+
             for cand in candidates:
                 probe_sym = avail_map.get(cand.lower(), cand)
+                if probe_sym in selected_set:
+                    self._last_resolved_broker_symbol = probe_sym
+                    return probe_sym
                 try:
                     if mt5.symbol_select(probe_sym, True):
+                        selected_set.add(probe_sym)
                         self._last_resolved_broker_symbol = probe_sym
                         return probe_sym
                 except Exception:
@@ -1051,7 +1067,8 @@ class MT5PlatformAdapter(BasePlatformAdapter):
 
             fallback_sym = resolve_mt5_broker_symbol(canonical, self._broker_symbols_cache)
             try:
-                mt5.symbol_select(fallback_sym, True)
+                if mt5.symbol_select(fallback_sym, True):
+                    selected_set.add(fallback_sym)
             except Exception:
                 pass
             self._last_resolved_broker_symbol = fallback_sym
@@ -1087,7 +1104,10 @@ class MT5PlatformAdapter(BasePlatformAdapter):
         try:
             canonical = normalize_mt5_canonical_symbol(symbol)
             b_sym = self.resolve_broker_symbol_with_suffix(canonical, suffix=suffix)
-            mt5.symbol_select(b_sym, True)
+            selected_set = getattr(self, "_selected_broker_symbols", None)
+            if selected_set is None or b_sym not in selected_set:
+                if mt5.symbol_select(b_sym, True) and selected_set is not None:
+                    selected_set.add(b_sym)
             mt5_tf = self._map_mt5_timeframe(timeframe)
             safe_limit = max(1, min(2000, int(limit or 160)))
             rates = mt5.copy_rates_from_pos(b_sym, mt5_tf, 0, safe_limit)
@@ -1198,6 +1218,145 @@ class MT5PlatformAdapter(BasePlatformAdapter):
             "tickers": tickers,
             "message": "OK" if tickers else "Không đọc được giá Tick live từ Exness MT5 Terminal.",
         }
+
+    def fetch_live_tick_for_bridge(
+        self,
+        symbol: str,
+        suffix: str = "m",
+    ) -> Dict[str, Any]:
+        """
+        Đọc nhanh 1 Tick Bid/Ask/Mid/Spread trực tiếp từ Exness MT5 Terminal qua mt5.symbol_info_tick(...).
+        Cache ánh xạ broker_symbol & trạng thái symbol_select theo từng mã để polling 150ms gần như 0ms lag.
+        Tuyệt đối KHÔNG sinh giá giả (100.0 / synthetic) khi MT5 Terminal ngắt kết nối hoặc không có tick.
+        """
+        canonical = normalize_mt5_canonical_symbol(symbol)
+        clean_suffix = str("" if suffix is None else suffix).strip()
+
+        if mt5 is None:
+            return {
+                "ok": False,
+                "source": "EXNESS_MT5_LIVE",
+                "symbol": canonical,
+                "message": self._build_vietnamese_mt5_diagnosis(),
+            }
+
+        if not self.live_terminal_connected:
+            if not self._try_connect_mt5_terminal(force=False):
+                return {
+                    "ok": False,
+                    "source": "EXNESS_MT5_LIVE",
+                    "symbol": canonical,
+                    "message": self._build_vietnamese_mt5_diagnosis(),
+                }
+
+        cache_key = (canonical, clean_suffix)
+        with self._lock:
+            resolved_cache = getattr(self, "_resolved_symbol_cache", None)
+            if resolved_cache is None:
+                resolved_cache = {}
+                self._resolved_symbol_cache = resolved_cache
+            selected_set = getattr(self, "_selected_broker_symbols", None)
+            if selected_set is None:
+                selected_set = set()
+                self._selected_broker_symbols = selected_set
+            broker_sym = resolved_cache.get(cache_key)
+
+        try:
+            if not broker_sym:
+                broker_sym = self.resolve_broker_symbol_with_suffix(canonical, suffix=clean_suffix)
+                with self._lock:
+                    resolved_cache[cache_key] = broker_sym
+
+            with self._lock:
+                is_selected = broker_sym in selected_set
+            if not is_selected:
+                if mt5.symbol_select(broker_sym, True):
+                    with self._lock:
+                        selected_set.add(broker_sym)
+
+            tick = mt5.symbol_info_tick(broker_sym)
+            if tick is None:
+                # Thử chọn lại symbol đúng 1 lần phòng trường hợp Market Watch vừa reset
+                with self._lock:
+                    selected_set.discard(broker_sym)
+                if mt5.symbol_select(broker_sym, True):
+                    with self._lock:
+                        selected_set.add(broker_sym)
+                    tick = mt5.symbol_info_tick(broker_sym)
+
+            if tick is None:
+                self._record_mt5_last_error()
+                if hasattr(mt5, "terminal_info"):
+                    try:
+                        if mt5.terminal_info() is None:
+                            with self._lock:
+                                self.live_terminal_connected = False
+                                selected_set.clear()
+                                resolved_cache.clear()
+                    except Exception:
+                        pass
+                return {
+                    "ok": False,
+                    "source": "EXNESS_MT5_LIVE",
+                    "symbol": canonical,
+                    "broker_symbol": broker_sym,
+                    "message": f"Không có dữ liệu tick trực tiếp từ Exness MT5 cho {broker_sym}.",
+                }
+
+            bid = float(getattr(tick, "bid", 0.0) or 0.0)
+            ask = float(getattr(tick, "ask", 0.0) or 0.0)
+            last = float(getattr(tick, "last", 0.0) or 0.0)
+            if bid <= 0.0 and ask <= 0.0:
+                if last > 0.0:
+                    bid = last
+                    ask = last
+                else:
+                    return {
+                        "ok": False,
+                        "source": "EXNESS_MT5_LIVE",
+                        "symbol": canonical,
+                        "broker_symbol": broker_sym,
+                        "message": f"Giá tick Exness MT5 cho {broker_sym} chưa sẵn sàng (bid=0, ask=0).",
+                    }
+            elif bid <= 0.0:
+                bid = ask
+            elif ask <= 0.0:
+                ask = bid
+
+            if not (math.isfinite(bid) and math.isfinite(ask)) or bid <= 0.0 or ask <= 0.0:
+                return {
+                    "ok": False,
+                    "source": "EXNESS_MT5_LIVE",
+                    "symbol": canonical,
+                    "broker_symbol": broker_sym,
+                    "message": f"Giá tick Exness MT5 cho {broker_sym} không hợp lệ.",
+                }
+
+            tick_time_ms = int(getattr(tick, "time_msc", 0) or 0)
+            if tick_time_ms <= 0:
+                raw_time = int(getattr(tick, "time", 0) or 0)
+                tick_time_ms = raw_time * 1000 if raw_time > 0 else int(time.time() * 1000)
+
+            self._last_resolved_broker_symbol = broker_sym
+            return {
+                "ok": True,
+                "source": "EXNESS_MT5_LIVE",
+                "symbol": canonical,
+                "broker_symbol": broker_sym,
+                "bid": bid,
+                "ask": ask,
+                "mid": round((bid + ask) / 2.0, 6),
+                "spread": round(max(0.0, ask - bid), 6),
+                "time_ms": tick_time_ms,
+            }
+        except Exception as e:
+            self.logger.warning(f"Lỗi đọc Tick Exness MT5 Live cho {canonical}: {e}")
+            return {
+                "ok": False,
+                "source": "EXNESS_MT5_LIVE",
+                "symbol": canonical,
+                "message": f"Lỗi đọc Tick Exness MT5 cho {canonical}: {e}",
+            }
 
     def modify_position_sltp_for_bridge(
         self,

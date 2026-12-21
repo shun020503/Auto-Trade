@@ -75,7 +75,7 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- Step 1: 2 Platform Pills (Binance & MetaTrader 5 / Exness) -->
+        <!-- Step 1: 3 Platform Pills (Binance, Exness Direct API & MT5 Bridge) -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -99,13 +99,34 @@
                 android:layout_weight="1"
                 android:background="@drawable/bg_pill_gold"
                 android:clickable="true"
+                android:ellipsize="end"
                 android:focusable="true"
                 android:gravity="center"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
+                android:maxLines="1"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
                 android:text="🟡 Binance"
                 android:textColor="@color/binance_gold"
-                android:textSize="12sp"
+                android:textSize="11.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/onbPlatExness"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_pill_surface"
+                android:clickable="true"
+                android:ellipsize="end"
+                android:focusable="true"
+                android:gravity="center"
+                android:maxLines="1"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:text="⚡ Exness API"
+                android:textColor="@color/text_secondary"
+                android:textSize="11.5sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -115,13 +136,15 @@
                 android:layout_weight="1"
                 android:background="@drawable/bg_pill_surface"
                 android:clickable="true"
+                android:ellipsize="end"
                 android:focusable="true"
                 android:gravity="center"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:text="📈 MT5 (Exness)"
+                android:maxLines="1"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:text="📈 MT5 Bridge"
                 android:textColor="@color/text_secondary"
-                android:textSize="12sp"
+                android:textSize="11.5sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -270,7 +293,134 @@
                         tools:targetApi="o" />
                 </LinearLayout>
 
-                <!-- MT5 Inputs -->
+                <!-- Exness Direct API Inputs -->
+                <LinearLayout
+                    android:id="@+id/onbLayoutExnessFields"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_input_box"
+                        android:lineSpacingMultiplier="1.2"
+                        android:padding="9dp"
+                        android:text="⚡ Kết nối trực tiếp tới Exness Public Trader API (REST + WebSocket 100–500ms, không cần PC/MT5 Bridge). Tạo API Key &amp; Secret/Private Key trong Exness Personal Area → Quản lý API."
+                        android:textColor="@color/bull_green"
+                        android:textSize="11sp" />
+
+                    <TextView
+                        style="@style/QuantInputLabel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="Exness API Key (EXN-API-KEY — có thể để trống nếu dùng Bearer Token)" />
+
+                    <EditText
+                        android:id="@+id/onbEtExnessApiKey"
+                        style="@style/QuantInputField"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="monospace"
+                        android:hint="Dán Exness API Key (EXN-API-KEY)"
+                        android:importantForAutofill="no"
+                        android:inputType="textNoSuggestions"
+                        tools:targetApi="o" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            style="@style/QuantInputLabel"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Exness Secret / Private Key (Ed25519 PEM / Hex / Base64 hoặc Bearer Token)" />
+
+                        <TextView
+                            android:id="@+id/onbBtnToggleExnessSecret"
+                            android:layout_width="wrap_content"
+                            android:layout_height="24dp"
+                            android:layout_marginStart="6dp"
+                            android:background="@drawable/bg_pill_surface"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:paddingStart="8dp"
+                            android:paddingEnd="8dp"
+                            android:text="👁️ Hiện"
+                            android:textColor="@color/binance_gold"
+                            android:textSize="10.5sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <EditText
+                        android:id="@+id/onbEtExnessApiSecret"
+                        style="@style/QuantInputField"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="monospace"
+                        android:gravity="top|start"
+                        android:hint="Dán Ed25519 Private Key hoặc Bearer Token"
+                        android:importantForAutofill="no"
+                        android:inputType="textMultiLine|textNoSuggestions"
+                        android:maxLines="4"
+                        android:minHeight="52dp"
+                        android:paddingTop="10dp"
+                        android:paddingBottom="10dp"
+                        android:scrollbars="vertical"
+                        tools:targetApi="o" />
+
+                    <TextView
+                        style="@style/QuantInputLabel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="Exness Account ID" />
+
+                    <EditText
+                        android:id="@+id/onbEtExnessAccountId"
+                        style="@style/QuantInputField"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="monospace"
+                        android:hint="VD: 15000044623"
+                        android:importantForAutofill="no"
+                        android:inputType="textNoSuggestions"
+                        tools:targetApi="o" />
+
+                    <TextView
+                        style="@style/QuantInputLabel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="Exness API Base URL (Mặc định: https://api.exness.com)" />
+
+                    <EditText
+                        android:id="@+id/onbEtExnessBaseUrl"
+                        style="@style/QuantInputField"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="monospace"
+                        android:hint="https://api.exness.com"
+                        android:importantForAutofill="no"
+                        android:inputType="textUri"
+                        android:textColor="@color/info_blue"
+                        tools:targetApi="o" />
+                </LinearLayout>
+
+                <!-- MT5 PC/VPS Bridge Inputs (Zero MetaApi Clutter) -->
                 <LinearLayout
                     android:id="@+id/onbLayoutMt5"
                     android:layout_width="match_parent"
@@ -280,72 +430,17 @@
                     android:visibility="gone">
 
                     <TextView
-                        android:id="@+id/onbTvMt5ExnessApiNote"
+                        android:id="@+id/onbTvMt5ExnessSwitchTip"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:background="@drawable/bg_input_box"
+                        android:clickable="true"
+                        android:focusable="true"
                         android:lineSpacingMultiplier="1.2"
                         android:padding="9dp"
-                        android:text="ℹ️ Lưu ý về API Key Exness: API Key từ Exness Personal Area là Partner/PA API (không mở cổng đặt lệnh MT5). Để chạy Exness MT5 Real trên Android, dùng MetaApi Cloud Token + Account ID (không cần PC) hoặc Exness PC/VPS Bridge."
+                        android:text="💡 Nếu bạn đã có API Key &amp; Secret Key trong Exness Personal Area, hãy chọn tab Exness API ở trên để đánh trực tiếp không cần PC!"
                         android:textColor="@color/binance_gold"
                         android:textSize="11sp" />
-
-                    <TextView
-                        style="@style/QuantInputLabel"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:text="MetaApi Cloud Auth Token (Kết nối Exness không cần PC)" />
-
-                    <EditText
-                        android:id="@+id/onbEtMt5ApiToken"
-                        style="@style/QuantInputField"
-                        android:layout_width="match_parent"
-                        android:layout_height="44dp"
-                        android:layout_marginTop="4dp"
-                        android:fontFamily="monospace"
-                        android:hint="Dán MetaApi Cloud Auth Token"
-                        android:importantForAutofill="no"
-                        android:inputType="textPassword"
-                        tools:targetApi="o" />
-
-                    <TextView
-                        style="@style/QuantInputLabel"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:text="MetaApi Account ID" />
-
-                    <EditText
-                        android:id="@+id/onbEtMt5AccountId"
-                        style="@style/QuantInputField"
-                        android:layout_width="match_parent"
-                        android:layout_height="44dp"
-                        android:layout_marginTop="4dp"
-                        android:fontFamily="monospace"
-                        android:hint="VD: e2f4a6b8-1122-3344-5566-778899aabbcc"
-                        android:importantForAutofill="no"
-                        android:inputType="textNoSuggestions"
-                        tools:targetApi="o" />
-
-                    <TextView
-                        style="@style/QuantInputLabel"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:text="MetaApi Region (Tùy chọn — Mặc định: london)" />
-
-                    <EditText
-                        android:id="@+id/onbEtMt5Region"
-                        style="@style/QuantInputField"
-                        android:layout_width="match_parent"
-                        android:layout_height="44dp"
-                        android:layout_marginTop="4dp"
-                        android:fontFamily="monospace"
-                        android:hint="london / singapore / new-york"
-                        android:importantForAutofill="no"
-                        android:inputType="textNoSuggestions"
-                        tools:targetApi="o" />
 
                     <TextView
                         style="@style/QuantInputLabel"
@@ -408,7 +503,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:text="PC Bridge URL" />
+                        android:text="PC/VPS Bridge URL (REST + 150ms WS)" />
 
                     <EditText
                         android:id="@+id/onbEtMt5BridgeUrl"

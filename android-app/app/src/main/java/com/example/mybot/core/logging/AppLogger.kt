@@ -50,7 +50,7 @@ class DefaultAppLogger(
         const val LOGCAT_TAG = "QuantBot"
 
         private val SECRET_KEY_REGEX = Regex(
-            "(?i)(mt5[_-]?api[_-]?token|auth[_-]?token|api[_-]?key|api[_-]?secret|secret|passphrase|password|mt5password|signature|token|x-mbx-apikey|authorization)"
+            "(?i)(mt5[_-]?api[_-]?token|auth[_-]?token|api[_-]?key|api[_-]?secret|exn[_-]?api[_-]?key|exn[_-]?sign|exn[_-]?data|private[_-]?key|secret|passphrase|password|mt5password|signature|token|x-mbx-apikey|authorization)"
         )
         private val LONG_TOKEN_REGEX = Regex(
             """\b(?:[0-9a-fA-F]{24,}|(?=[A-Za-z0-9+/=_-]{24,}\b)(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9+/=_-]{24,})\b"""

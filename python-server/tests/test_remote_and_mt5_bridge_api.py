@@ -1,7 +1,12 @@
+import base64
+import hashlib
 import json
 import logging
 import os
+import socket
+import struct
 import threading
+import time
 import types
 import unittest
 import urllib.error
@@ -12,7 +17,17 @@ from unittest.mock import patch
 import src.exchange.mt5_adapter as mt5_adapter_mod
 from src.engine.bot_controller import API_VERSION
 from src.exchange.mt5_adapter import MT5PlatformAdapter
-from src.web.server import DashboardRequestHandler, ReusableThreadingHTTPServer
+import src.web.server as web_server_mod
+from src.web.server import (
+    DashboardRequestHandler,
+    ReusableThreadingHTTPServer,
+    WS_MAGIC_GUID,
+    WS_OPCODE_CLOSE,
+    WS_OPCODE_PING,
+    WS_OPCODE_PONG,
+    WS_OPCODE_TEXT,
+    try_decode_websocket_frame,
+)
 
 
 class _FakeMT5Adapter:
@@ -22,6 +37,9 @@ class _FakeMT5Adapter:
         self.live_terminal_connected = connected
         self._last_resolved_broker_symbol = "XAUUSDm"
         self.modify_calls: List[Dict[str, Any]] = []
+        self._tick_lock = threading.Lock()
+        self._tick_seq: int = 0
+        self.freeze_ticks: bool = False
 
     def resolve_broker_symbol_with_suffix(self, symbol: str, suffix: str = "m") -> str:
         bare = str(symbol or "XAU/USD").replace("/", "").upper()
@@ -89,6 +107,45 @@ class _FakeMT5Adapter:
                     "time_msc": 1730000912345,
                 }
             },
+        }
+
+    def fetch_live_tick_for_bridge(
+        self,
+        symbol: str,
+        suffix: str = "m",
+    ) -> Dict[str, Any]:
+        canonical = str(symbol or "XAU/USD").strip().upper()
+        if not self.live_terminal_connected:
+            return {
+                "ok": False,
+                "source": "EXNESS_MT5_LIVE",
+                "symbol": canonical,
+                "message": "MetaTrader 5 Terminal chưa kết nối",
+            }
+
+        bsym = self.resolve_broker_symbol_with_suffix(canonical, suffix=suffix)
+        with self._tick_lock:
+            if not self.freeze_ticks:
+                self._tick_seq += 1
+            step = max(1, self._tick_seq)
+
+        if canonical == "EUR/USD":
+            bid = round(1.08420 + step * 0.00005, 5)
+            ask = round(bid + 0.00010, 5)
+        else:
+            bid = round(2918.35 + step * 0.05, 2)
+            ask = round(bid + 0.30, 2)
+
+        return {
+            "ok": True,
+            "source": "EXNESS_MT5_LIVE",
+            "symbol": canonical,
+            "broker_symbol": bsym,
+            "bid": bid,
+            "ask": ask,
+            "mid": round((bid + ask) / 2.0, 6),
+            "spread": round(max(0.0, ask - bid), 6),
+            "time_ms": 1730000912000 + step * 100,
         }
 
     def fetch_live_futures_positions(self) -> List[Dict[str, Any]]:
@@ -497,6 +554,362 @@ class TestRemoteAndMT5BridgeHTTPAPI(unittest.TestCase):
         self.assertTrue(data_a["ok"])
         self.assertEqual(data_a["cmd"], "scan")
 
+    def _ws_raw_handshake(
+        self,
+        path: str,
+        ws_key: str = "dGhlIHNhbXBsZSBub25jZQ==",
+        headers: Optional[Dict[str, str]] = None,
+        include_upgrade_headers: bool = True,
+    ) -> Tuple[socket.socket, int, Dict[str, str], bytearray]:
+        sock = socket.create_connection(("127.0.0.1", self.port), timeout=5.0)
+        sock.settimeout(5.0)
+        lines = [
+            f"GET {path} HTTP/1.1",
+            f"Host: 127.0.0.1:{self.port}",
+        ]
+        if include_upgrade_headers:
+            lines.extend([
+                "Upgrade: websocket",
+                "Connection: Upgrade",
+                f"Sec-WebSocket-Key: {ws_key}",
+                "Sec-WebSocket-Version: 13",
+            ])
+        for k, v in (headers or {}).items():
+            lines.append(f"{k}: {v}")
+        raw_req = ("\r\n".join(lines) + "\r\n\r\n").encode("ascii")
+        sock.sendall(raw_req)
+
+        buf = bytearray()
+        while b"\r\n\r\n" not in buf:
+            chunk = sock.recv(4096)
+            if not chunk:
+                break
+            buf.extend(chunk)
+
+        sep_idx = buf.find(b"\r\n\r\n")
+        self.assertNotEqual(sep_idx, -1, "Missing HTTP header terminator in WebSocket handshake response")
+        header_block = bytes(buf[:sep_idx]).decode("iso-8859-1")
+        trailing = bytearray(buf[sep_idx + 4 :])
+
+        header_lines = header_block.split("\r\n")
+        status_parts = header_lines[0].split(" ", 2)
+        status_code = int(status_parts[1])
+        resp_headers: Dict[str, str] = {}
+        for line in header_lines[1:]:
+            if ":" in line:
+                hk, hv = line.split(":", 1)
+                resp_headers[hk.strip().lower()] = hv.strip()
+        return sock, status_code, resp_headers, trailing
+
+    @staticmethod
+    def _ws_send_client_frame(sock: socket.socket, opcode: int, payload: bytes = b"") -> None:
+        mask_key = b"\x37\xfa\x21\x3d"
+        first_byte = 0x80 | (opcode & 0x0F)
+        length = len(payload)
+        if length < 126:
+            header = struct.pack("!BB", first_byte, 0x80 | length)
+        elif length < 65536:
+            header = struct.pack("!BBH", first_byte, 0x80 | 126, length)
+        else:
+            header = struct.pack("!BBQ", first_byte, 0x80 | 127, length)
+        masked = bytes(b ^ mask_key[i & 3] for i, b in enumerate(payload))
+        sock.sendall(header + mask_key + masked)
+
+    @staticmethod
+    def _ws_recv_server_frame(
+        sock: socket.socket,
+        buf: bytearray,
+        timeout: float = 3.0,
+    ) -> Tuple[int, bytes]:
+        deadline = time.monotonic() + timeout
+        while True:
+            frame, err = try_decode_websocket_frame(buf)
+            if err is not None:
+                raise AssertionError(f"Server sent invalid WebSocket frame: {err}")
+            if frame is not None:
+                _fin, opcode, payload = frame
+                return opcode, payload
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("Timed out waiting for WebSocket server frame")
+            sock.settimeout(min(remaining, 1.0))
+            chunk = sock.recv(4096)
+            if not chunk:
+                raise EOFError("WebSocket server closed connection before frame arrived")
+            buf.extend(chunk)
+
+    def test_mt5_tick_rest_endpoint_with_mocked_mt5_disconnect_and_auth(self) -> None:
+        # Dùng MT5PlatformAdapter thật với mt5.symbol_info_tick được mock để kiểm tra end-to-end
+        real_adapter = MT5PlatformAdapter.__new__(MT5PlatformAdapter)
+        real_adapter.logger = logging.getLogger("test_mt5_tick_rest")
+        real_adapter._lock = threading.RLock()
+        real_adapter._is_testnet = False
+        real_adapter.live_terminal_connected = True
+        real_adapter._last_init_attempt_ts = time.time()
+        real_adapter._init_retry_cooldown = 10.0
+        real_adapter._last_error_code = 0
+        real_adapter._last_error_desc = ""
+        real_adapter._broker_symbols_cache = ["XAUUSDm", "EURUSDm"]
+        real_adapter._last_resolved_broker_symbol = ""
+        real_adapter._selected_broker_symbols = set()
+        real_adapter._resolved_symbol_cache = {}
+        real_adapter._terminal_account_info = {"login": 12345, "server": "Exness-MT5Real"}
+        real_adapter._demo_balance_usd = 10000.0
+
+        fake_mt5 = types.SimpleNamespace(
+            symbol_select=lambda sym, enable=True: sym in ("XAUUSDm", "EURUSDm"),
+            symbol_info_tick=lambda sym: types.SimpleNamespace(
+                bid=2925.40, ask=2925.70, last=0.0, time=1730001000, time_msc=1730001000456
+            ),
+            last_error=lambda: (0, "OK"),
+        )
+
+        prev_adapter = self.controller.mt5_adapter
+        self.controller.mt5_adapter = real_adapter
+        try:
+            with patch.object(mt5_adapter_mod, "mt5", fake_mt5), patch.object(
+                real_adapter, "_try_connect_mt5_terminal", return_value=True
+            ):
+                code, data = self._http_request("GET", "/api/mt5/tick?symbol=XAU/USD&suffix=m")
+                self.assertEqual(code, 200)
+                self.assertTrue(data["ok"])
+                self.assertEqual(data["source"], "EXNESS_MT5_LIVE")
+                self.assertEqual(data["symbol"], "XAU/USD")
+                self.assertEqual(data["broker_symbol"], "XAUUSDm")
+                self.assertAlmostEqual(data["bid"], 2925.40, places=4)
+                self.assertAlmostEqual(data["ask"], 2925.70, places=4)
+                self.assertAlmostEqual(data["mid"], 2925.55, places=6)
+                self.assertAlmostEqual(data["spread"], 0.30, places=6)
+                self.assertEqual(data["time_ms"], 1730001000456)
+
+                # Hỗ trợ truyền trực tiếp mã Exness broker (XAUUSDm)
+                code_raw, data_raw = self._http_request("GET", "/api/mt5/tick?symbol=XAUUSDm&suffix=m")
+                self.assertEqual(code_raw, 200)
+                self.assertEqual(data_raw["symbol"], "XAU/USD")
+                self.assertEqual(data_raw["broker_symbol"], "XAUUSDm")
+
+                # Xác thực QUANT_SERVER_TOKEN (thiếu -> 401, sai -> 401, đúng -> 200)
+                os.environ["QUANT_SERVER_TOKEN"] = "tick-secret-token"
+                code_401, err_401 = self._http_request("GET", "/api/mt5/tick?symbol=XAU/USD&suffix=m")
+                self.assertEqual(code_401, 401)
+                self.assertFalse(err_401["ok"])
+
+                code_wrong, _ = self._http_request(
+                    "GET",
+                    "/api/mt5/tick?symbol=XAU/USD&suffix=m",
+                    headers={"X-Quant-Token": "wrong-secret"},
+                )
+                self.assertEqual(code_wrong, 401)
+
+                code_ok, data_ok = self._http_request(
+                    "GET",
+                    "/api/mt5/tick?symbol=XAU/USD&suffix=m",
+                    headers={"Authorization": "Bearer tick-secret-token"},
+                )
+                self.assertEqual(code_ok, 200)
+                self.assertTrue(data_ok["ok"])
+                os.environ.pop("QUANT_SERVER_TOKEN", None)
+
+            # Ngắt kết nối MT5 Terminal -> 503 sạch, không sinh giá giả 100.0
+            real_adapter.live_terminal_connected = False
+            with patch.object(mt5_adapter_mod, "mt5", fake_mt5), patch.object(
+                real_adapter, "_try_connect_mt5_terminal", return_value=False
+            ):
+                code_503, data_503 = self._http_request("GET", "/api/mt5/tick?symbol=XAU/USD&suffix=m")
+                self.assertEqual(code_503, 503)
+                self.assertFalse(data_503["ok"])
+                self.assertEqual(data_503["source"], "EXNESS_MT5_LIVE")
+                self.assertNotIn("bid", data_503)
+                self.assertNotIn("ask", data_503)
+        finally:
+            os.environ.pop("QUANT_SERVER_TOKEN", None)
+            self.controller.mt5_adapter = prev_adapter
+
+    def test_mt5_ticks_websocket_handshake_streaming_switch_ping_pong_and_close(self) -> None:
+        ws_key = "dGhlIHNhbXBsZSBub25jZQ=="
+        expected_accept = base64.b64encode(
+            hashlib.sha1((ws_key + WS_MAGIC_GUID).encode("ascii")).digest()
+        ).decode("ascii")
+        self.assertEqual(expected_accept, "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
+
+        sock, status_code, resp_headers, recv_buf = self._ws_raw_handshake(
+            "/ws/mt5/ticks?symbol=XAU/USD&suffix=m&interval_ms=100",
+            ws_key=ws_key,
+        )
+        try:
+            # 1. Xác minh RFC-6455 Handshake 101 Switching Protocols + Sec-WebSocket-Accept chính xác
+            self.assertEqual(status_code, 101)
+            self.assertEqual(resp_headers.get("upgrade", "").lower(), "websocket")
+            self.assertEqual(resp_headers.get("connection", "").lower(), "upgrade")
+            self.assertEqual(resp_headers.get("sec-websocket-accept"), expected_accept)
+
+            # 2. Xác minh nhiều khung Tick live đến theo nhịp ~100ms
+            xau_ticks: List[Dict[str, Any]] = []
+            t_start = time.monotonic()
+            for _ in range(3):
+                opcode, payload = self._ws_recv_server_frame(sock, recv_buf, timeout=2.5)
+                self.assertEqual(opcode, WS_OPCODE_TEXT)
+                tick = json.loads(payload.decode("utf-8"))
+                self.assertTrue(tick["ok"])
+                self.assertEqual(tick["source"], "EXNESS_MT5_LIVE")
+                self.assertEqual(tick["symbol"], "XAU/USD")
+                self.assertEqual(tick["broker_symbol"], "XAUUSDm")
+                self.assertAlmostEqual(tick["mid"], round((tick["bid"] + tick["ask"]) / 2.0, 6), places=6)
+                self.assertAlmostEqual(tick["spread"], round(tick["ask"] - tick["bid"], 6), places=6)
+                self.assertGreater(tick["time_ms"], 0)
+                xau_ticks.append(tick)
+            elapsed = time.monotonic() - t_start
+            self.assertGreaterEqual(elapsed, 0.12)
+            self.assertLess(elapsed, 2.0)
+            self.assertLess(xau_ticks[0]["bid"], xau_ticks[1]["bid"])
+            self.assertLess(xau_ticks[1]["bid"], xau_ticks[2]["bid"])
+
+            # 3. Đổi symbol trực tiếp (live subscription update) không cần ngắt kết nối
+            self._ws_send_client_frame(
+                sock,
+                WS_OPCODE_TEXT,
+                json.dumps({"symbol": "EUR/USD", "suffix": "m"}).encode("utf-8"),
+            )
+            eur_ticks: List[Dict[str, Any]] = []
+            deadline = time.monotonic() + 2.5
+            while len(eur_ticks) < 2 and time.monotonic() < deadline:
+                opcode, payload = self._ws_recv_server_frame(sock, recv_buf, timeout=1.5)
+                if opcode == WS_OPCODE_TEXT:
+                    tick = json.loads(payload.decode("utf-8"))
+                    if tick.get("symbol") == "EUR/USD":
+                        eur_ticks.append(tick)
+            self.assertEqual(len(eur_ticks), 2, "Expected live ticks after switching symbol to EUR/USD")
+            self.assertEqual(eur_ticks[0]["broker_symbol"], "EURUSDm")
+            self.assertEqual(eur_ticks[0]["source"], "EXNESS_MT5_LIVE")
+            self.assertLess(eur_ticks[0]["bid"], 2.0)
+            self.assertLess(eur_ticks[0]["bid"], eur_ticks[1]["bid"])
+
+            # 4. Kiểm tra RFC-6455 Ping (0x9) -> nhận Pong (0xA) với nguyên payload
+            ping_payload = b"exness-mt5-ping"
+            self._ws_send_client_frame(sock, WS_OPCODE_PING, ping_payload)
+            pong_received: Optional[bytes] = None
+            deadline = time.monotonic() + 2.0
+            while time.monotonic() < deadline:
+                opcode, payload = self._ws_recv_server_frame(sock, recv_buf, timeout=1.5)
+                if opcode == WS_OPCODE_PONG:
+                    pong_received = payload
+                    break
+            self.assertEqual(pong_received, ping_payload)
+
+            # 5. Kiểm tra RFC-6455 Close (0x8) -> server phản hồi Close (0x8) và đóng sạch
+            self._ws_send_client_frame(sock, WS_OPCODE_CLOSE, struct.pack("!H", 1000))
+            close_received = False
+            deadline = time.monotonic() + 2.0
+            while time.monotonic() < deadline:
+                opcode, payload = self._ws_recv_server_frame(sock, recv_buf, timeout=1.5)
+                if opcode == WS_OPCODE_CLOSE:
+                    close_received = True
+                    if len(payload) >= 2:
+                        self.assertEqual(struct.unpack("!H", payload[:2])[0], 1000)
+                    break
+            self.assertTrue(close_received, "Expected Close (0x8) frame reply from server")
+        finally:
+            sock.close()
+
+    def test_mt5_ticks_websocket_token_auth_and_invalid_upgrade(self) -> None:
+        ws_token = "ws-bridge-secret-token-150ms"
+        os.environ["QUANT_SERVER_TOKEN"] = ws_token
+
+        # 1. Thiếu token -> 401 Unauthorized
+        sock_no, status_no, _, _ = self._ws_raw_handshake("/ws/mt5/ticks?symbol=XAU/USD&suffix=m")
+        sock_no.close()
+        self.assertEqual(status_no, 401)
+
+        # 2. Sai token query -> 401 Unauthorized
+        sock_bad, status_bad, _, _ = self._ws_raw_handshake(
+            "/ws/mt5/ticks?symbol=XAU/USD&suffix=m&token=invalid-token"
+        )
+        sock_bad.close()
+        self.assertEqual(status_bad, 401)
+
+        # 3. Đúng Authorization: Bearer <token> -> 101 Switching Protocols + nhận tick
+        sock_bearer, status_bearer, _, buf_bearer = self._ws_raw_handshake(
+            "/ws/mt5/ticks?symbol=XAU/USD&suffix=m&interval_ms=100",
+            headers={"Authorization": f"Bearer {ws_token}"},
+        )
+        try:
+            self.assertEqual(status_bearer, 101)
+            opcode, payload = self._ws_recv_server_frame(sock_bearer, buf_bearer, timeout=2.0)
+            self.assertEqual(opcode, WS_OPCODE_TEXT)
+            tick = json.loads(payload.decode("utf-8"))
+            self.assertTrue(tick["ok"])
+            self.assertEqual(tick["broker_symbol"], "XAUUSDm")
+            self._ws_send_client_frame(sock_bearer, WS_OPCODE_CLOSE, struct.pack("!H", 1000))
+        finally:
+            sock_bearer.close()
+
+        # 4. Đúng ?token=<token> -> 101 Switching Protocols + nhận tick
+        sock_q, status_q, _, buf_q = self._ws_raw_handshake(
+            f"/ws/mt5/ticks?symbol=XAU/USD&suffix=m&interval_ms=100&token={ws_token}",
+        )
+        try:
+            self.assertEqual(status_q, 101)
+            opcode, payload = self._ws_recv_server_frame(sock_q, buf_q, timeout=2.0)
+            self.assertEqual(opcode, WS_OPCODE_TEXT)
+            tick = json.loads(payload.decode("utf-8"))
+            self.assertTrue(tick["ok"])
+            self.assertEqual(tick["broker_symbol"], "XAUUSDm")
+            self._ws_send_client_frame(sock_q, WS_OPCODE_CLOSE, struct.pack("!H", 1000))
+        finally:
+            sock_q.close()
+
+        # 5. Đúng X-Quant-Token -> 101 Switching Protocols
+        sock_x, status_x, _, buf_x = self._ws_raw_handshake(
+            "/ws/mt5/ticks?symbol=XAU/USD&suffix=m&interval_ms=100",
+            headers={"X-Quant-Token": ws_token},
+        )
+        try:
+            self.assertEqual(status_x, 101)
+            opcode, _ = self._ws_recv_server_frame(sock_x, buf_x, timeout=2.0)
+            self.assertEqual(opcode, WS_OPCODE_TEXT)
+            self._ws_send_client_frame(sock_x, WS_OPCODE_CLOSE, struct.pack("!H", 1000))
+        finally:
+            sock_x.close()
+
+        # 6. Thiếu Upgrade: websocket header -> 400 Bad Request
+        sock_400, status_400, _, _ = self._ws_raw_handshake(
+            f"/ws/mt5/ticks?symbol=XAU/USD&token={ws_token}",
+            include_upgrade_headers=False,
+        )
+        sock_400.close()
+        self.assertEqual(status_400, 400)
+
+    def test_mt5_ticks_websocket_deduplicates_idle_ticks_and_sends_heartbeat(self) -> None:
+        self.controller.mt5_adapter.freeze_ticks = True
+        try:
+            with patch.object(web_server_mod, "WS_HEARTBEAT_INTERVAL_SEC", 0.35):
+                sock, status_code, _, recv_buf = self._ws_raw_handshake(
+                    "/ws/mt5/ticks?symbol=XAU/USD&suffix=m&interval_ms=100",
+                )
+                try:
+                    self.assertEqual(status_code, 101)
+                    # Frame 1: gửi ngay lập tức khi kết nối
+                    op1, p1 = self._ws_recv_server_frame(sock, recv_buf, timeout=1.5)
+                    t1 = time.monotonic()
+                    self.assertEqual(op1, WS_OPCODE_TEXT)
+                    tick1 = json.loads(p1.decode("utf-8"))
+                    self.assertTrue(tick1["ok"])
+
+                    # Frame 2: giá đứng yên -> KHÔNG spam mỗi 100ms, chỉ gửi lại khi đủ chu kỳ heartbeat (~0.35s)
+                    op2, p2 = self._ws_recv_server_frame(sock, recv_buf, timeout=1.5)
+                    t2 = time.monotonic()
+                    self.assertEqual(op2, WS_OPCODE_TEXT)
+                    tick2 = json.loads(p2.decode("utf-8"))
+                    self.assertEqual(tick1["bid"], tick2["bid"])
+                    self.assertEqual(tick1["time_ms"], tick2["time_ms"])
+                    self.assertGreaterEqual(t2 - t1, 0.25)
+
+                    self._ws_send_client_frame(sock, WS_OPCODE_CLOSE, struct.pack("!H", 1000))
+                finally:
+                    sock.close()
+        finally:
+            self.controller.mt5_adapter.freeze_ticks = False
+
 
 class TestMT5AdapterBridgeMethods(unittest.TestCase):
     def _make_adapter_without_init(self) -> MT5PlatformAdapter:
@@ -528,6 +941,13 @@ class TestMT5AdapterBridgeMethods(unittest.TestCase):
             tickers = adapter.fetch_live_tickers_for_bridge(["XAU/USD"], suffix="m")
             self.assertFalse(tickers["ok"])
             self.assertEqual(tickers["tickers"], {})
+
+            single_tick = adapter.fetch_live_tick_for_bridge("XAU/USD", suffix="m")
+            self.assertFalse(single_tick["ok"])
+            self.assertEqual(single_tick["source"], "EXNESS_MT5_LIVE")
+            self.assertEqual(single_tick["symbol"], "XAU/USD")
+            self.assertNotIn("bid", single_tick)
+            self.assertNotIn("ask", single_tick)
 
             mod = adapter.modify_position_sltp_for_bridge("XAU/USD", "LONG", 2900.0, 2950.0, suffix="m")
             self.assertFalse(mod["ok"])
@@ -597,6 +1017,81 @@ class TestMT5AdapterBridgeMethods(unittest.TestCase):
             self.assertEqual(sent_orders[0]["symbol"], "XAUUSDm")
             self.assertAlmostEqual(sent_orders[0]["sl"], 2902.0)
             self.assertAlmostEqual(sent_orders[0]["tp"], 2948.0)
+
+    def test_fetch_live_tick_for_bridge_caches_symbol_select_and_blocks_fake_prices(self) -> None:
+        adapter = self._make_adapter_without_init()
+        adapter.live_terminal_connected = True
+
+        select_calls: List[str] = []
+        tick_seq = [0]
+
+        def _fake_select(sym: str, enable: bool = True) -> bool:
+            select_calls.append(sym)
+            return sym in ("XAUUSDm", "EURUSDm")
+
+        def _fake_tick(sym: str):
+            tick_seq[0] += 1
+            step = tick_seq[0]
+            if sym == "XAUUSDm":
+                return types.SimpleNamespace(
+                    bid=2918.20 + step * 0.05,
+                    ask=2918.50 + step * 0.05,
+                    last=0.0,
+                    time=1730000905 + step,
+                    time_msc=1730000905000 + step * 150,
+                )
+            if sym == "EURUSDm":
+                return types.SimpleNamespace(
+                    bid=1.08420,
+                    ask=1.08432,
+                    last=0.0,
+                    time=1730000910,
+                    time_msc=1730000910150,
+                )
+            return None
+
+        fake_mt5 = types.SimpleNamespace(
+            symbol_select=_fake_select,
+            symbol_info_tick=_fake_tick,
+            last_error=lambda: (0, "OK"),
+        )
+
+        with patch.object(mt5_adapter_mod, "mt5", fake_mt5), patch.object(
+            adapter, "_try_connect_mt5_terminal", return_value=True
+        ):
+            for idx in range(5):
+                res = adapter.fetch_live_tick_for_bridge("XAU/USD" if idx % 2 == 0 else "XAUUSDm", suffix="m")
+                self.assertTrue(res["ok"])
+                self.assertEqual(res["source"], "EXNESS_MT5_LIVE")
+                self.assertEqual(res["symbol"], "XAU/USD")
+                self.assertEqual(res["broker_symbol"], "XAUUSDm")
+                self.assertAlmostEqual(res["mid"], round((res["bid"] + res["ask"]) / 2.0, 6), places=6)
+                self.assertAlmostEqual(res["spread"], round(res["ask"] - res["bid"], 6), places=6)
+                self.assertEqual(res["time_ms"], 1730000905000 + (idx + 1) * 150)
+
+            # symbol_select phải được cache: chỉ gọi ĐÚNG 1 LẦN cho XAUUSDm qua 5 lần polling 150ms!
+            self.assertEqual(select_calls, ["XAUUSDm"])
+
+            eur_res = adapter.fetch_live_tick_for_bridge("EUR/USD", suffix="m")
+            self.assertTrue(eur_res["ok"])
+            self.assertEqual(eur_res["broker_symbol"], "EURUSDm")
+            self.assertAlmostEqual(eur_res["spread"], 0.00012, places=6)
+            self.assertEqual(select_calls, ["XAUUSDm", "EURUSDm"])
+
+        # Khi symbol_info_tick trả về None -> trả ok=False, KHÔNG bao giờ tạo giá giả 100.0
+        none_mt5 = types.SimpleNamespace(
+            symbol_select=lambda sym, enable=True: True,
+            symbol_info_tick=lambda sym: None,
+            terminal_info=lambda: types.SimpleNamespace(connected=True),
+            last_error=lambda: (-1, "No tick"),
+        )
+        with patch.object(mt5_adapter_mod, "mt5", none_mt5):
+            miss = adapter.fetch_live_tick_for_bridge("XAU/USD", suffix="m")
+            self.assertFalse(miss["ok"])
+            self.assertEqual(miss["source"], "EXNESS_MT5_LIVE")
+            self.assertEqual(miss["symbol"], "XAU/USD")
+            self.assertNotIn("bid", miss)
+            self.assertNotIn("ask", miss)
 
 
 if __name__ == "__main__":

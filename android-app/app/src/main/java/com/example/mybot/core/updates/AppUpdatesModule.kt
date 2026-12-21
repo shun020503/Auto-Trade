@@ -61,10 +61,38 @@ object AppReleaseNotesProvider {
 
     val releases: List<AppReleaseNote> = listOf(
         AppReleaseNote(
-            version = "v5.8.0",
+            version = "v5.9.0",
             dateText = "Phiên bản hiện tại",
-            headlineVi = "Real-Time MT5 Vàng/Forex, Exness MetaApi Cloud Direct & Bảo vệ SL 15 giây",
+            headlineVi = "Exness Direct Trading API, MT5 Bridge WS 150ms & Hợp nhất Lightweight Charts",
             isLatest = true,
+            items = listOf(
+                AppUpdateItem(
+                    category = UpdateChangeCategory.FEATURE,
+                    titleVi = "Đăng nhập & giao dịch trực tiếp tài khoản Exness (Song song với MT5)",
+                    detailVi = "Tích hợp chính thức Exness Public Trader API (REST + WebSocket exness-ws-protocol 100–500ms, bộ ký Ed25519 chuẩn RFC-8032 & tự đồng bộ lệch đồng hồ máy chủ) dùng ngay API Key + Secret/Private Key + Account ID từ Exness Personal Area mà không cần PC hay trung gian thứ 3."
+                ),
+                AppUpdateItem(
+                    category = UpdateChangeCategory.FEATURE,
+                    titleVi = "WebSocket 150ms trên MT5 PC/VPS Bridge (/ws/mt5/ticks)",
+                    detailVi = "Nâng cấp cầu nối Python MT5 đẩy giá mt5.symbol_info_tick() mỗi 150ms kết hợp REST /api/mt5/candles (mt5.copy_rates_from_pos()), giúp nến & râu nến trên app nhảy từng pip khớp bảng Market Watch MT5 Windows."
+                ),
+                AppUpdateItem(
+                    category = UpdateChangeCategory.OPTIMIZATION,
+                    titleVi = "Thay thế hoàn toàn TradingView WebView công khai bằng Lightweight Charts nội bộ",
+                    detailVi = "Gỡ bỏ widget s3.tradingview.com/tv.js nặng RAM và công tắc tạm dừng RAM Saver dư thừa; toàn bộ 3 sàn (Binance, Exness, MT5) chạy chung một động cơ TradingView Lightweight Charts v4.2.1 mở tức thì và mượt khi chuyển tab."
+                ),
+                AppUpdateItem(
+                    category = UpdateChangeCategory.FIX,
+                    titleVi = "Dọn sạch mã thừa & tinh gọn Cài Đặt MT5",
+                    detailVi = "Loại bỏ hoàn toàn phần MetaApi bên thứ 3 dư thừa và các hàm/cờ không sử dụng, giúp ứng dụng nhẹ hơn, rõ ràng hơn và tuân thủ tuyệt đối chuẩn SOLID."
+                )
+            )
+        ),
+        AppReleaseNote(
+            version = "v5.8.0",
+            dateText = "Bản phát hành v5.8",
+            headlineVi = "Real-Time MT5 Vàng/Forex, Exness MetaApi Cloud Direct & Bảo vệ SL 15 giây",
+            isLatest = false,
             items = listOf(
                 AppUpdateItem(
                     category = UpdateChangeCategory.FIX,

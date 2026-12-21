@@ -103,7 +103,6 @@ class SettingsViewModel(
             isBusy = form.isBusy,
             feedbackMessage = form.feedbackMessage,
             feedbackIsSuccess = form.feedbackIsSuccess,
-            ramSaverEnabled = !flags.isEnabled(FeatureFlagKey.TRADINGVIEW_WEBVIEW_ENABLED),
             updatesLogEnabled = flags.isEnabled(FeatureFlagKey.UPDATES_LOG_ENABLED),
             guardianKeepAliveEnabled = gc.guardianKeepAliveEnabled,
             remoteCloudConfig = gc.remoteCloudConfig,
@@ -116,7 +115,6 @@ class SettingsViewModel(
         initialValue = SettingsUiState(
             selectedPlatform = initialPlatform ?: marketRepository.session.value.platform,
             selectedEnv = marketRepository.session.value.env,
-            ramSaverEnabled = !featureFlags.isEnabled(FeatureFlagKey.TRADINGVIEW_WEBVIEW_ENABLED),
             updatesLogEnabled = featureFlags.isEnabled(FeatureFlagKey.UPDATES_LOG_ENABLED),
             guardianKeepAliveEnabled = settingsRepository.guardianKeepAliveEnabled.value,
             remoteCloudConfig = settingsRepository.remoteCloudConfig.value,
@@ -283,15 +281,6 @@ class SettingsViewModel(
                     )
                 }
             }
-            is SettingsUiEvent.SetRamSaverMode -> {
-                featureFlags.setFlag(FeatureFlagKey.TRADINGVIEW_WEBVIEW_ENABLED, !event.enabled)
-                val msg = if (event.enabled) {
-                    "⚡ Đã BẬT chế độ tiết kiệm RAM (Tắt TradingView WebView)"
-                } else {
-                    "📈 Đã bật lại TradingView WebView (Lazy Load)"
-                }
-                _effects.tryEmit(SettingsUiEffect.ShowMessage(msg, false))
-            }
             is SettingsUiEvent.SetGuardianKeepAlive -> {
                 settingsRepository.setGuardianKeepAliveEnabled(event.enabled)
                 val msg = if (event.enabled) {
@@ -358,14 +347,13 @@ class SettingsViewModel(
     fun loadSavedCredentials(platform: TradingPlatform, env: AccountEnv): PlatformCredentials =
         settingsRepository.loadCredentials(platform, env)
 
-    private fun isEmptyCredentials(platform: TradingPlatform, creds: PlatformCredentials): Boolean =
-        if (platform.isMt5) {
-            creds.mt5Login.isBlank() &&
-                creds.mt5Password.isBlank() &&
-                creds.mt5BridgeUrl.isBlank() &&
-                creds.mt5ApiToken.isBlank() &&
-                creds.mt5AccountId.isBlank()
-        } else {
-            creds.apiKey.isBlank() && creds.apiSecret.isBlank()
-        }
+    private fun isEmptyCredentials(platform: TradingPlatform, creds: PlatformCredentials): Boolean = when (platform) {
+        TradingPlatform.MT5 -> creds.mt5Login.isBlank() &&
+            creds.mt5Password.isBlank() &&
+            creds.mt5BridgeUrl.isBlank()
+        TradingPlatform.EXNESS -> creds.apiKey.isBlank() &&
+            creds.apiSecret.isBlank() &&
+            creds.exnessAccountId.isBlank()
+        TradingPlatform.BINANCE -> creds.apiKey.isBlank() && creds.apiSecret.isBlank()
+    }
 }

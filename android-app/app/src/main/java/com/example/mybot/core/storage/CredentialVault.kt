@@ -10,6 +10,8 @@ import android.security.keystore.StrongBoxUnavailableException
 import androidx.annotation.RequiresApi
 import androidx.core.content.edit
 import com.example.mybot.core.common.CredentialSanitizer
+import com.example.mybot.core.common.ExnessApiSigner
+import com.example.mybot.core.common.ExnessAuthMode
 import com.example.mybot.core.contracts.AccountEnv
 import com.example.mybot.core.contracts.AuthStatusSnapshot
 import com.example.mybot.core.contracts.EnvAuthInfo
@@ -24,7 +26,6 @@ import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.ProviderException
 import java.security.SecureRandom
-import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -199,9 +200,9 @@ class CredentialVault(
             put("mt5Server", clean.mt5Server)
             put("mt5BridgeUrl", clean.mt5BridgeUrl)
             put("exnessSymbolSuffix", clean.exnessSymbolSuffix.trim().take(8))
-            put("mt5ApiToken", clean.mt5ApiToken)
-            put("mt5AccountId", clean.mt5AccountId)
-            put("mt5Region", clean.mt5Region.trim().lowercase(Locale.US).ifBlank { "london" })
+            put("exnessAccountId", clean.exnessAccountId)
+            put("exnessBaseUrl", clean.exnessBaseUrl.trim().ifBlank { PlatformCredentials.DEFAULT_EXNESS_API_URL })
+            put("exnessWsBaseUrl", clean.exnessWsBaseUrl)
         }.toString()
 
         val plaintextBytes = json.toByteArray(Charsets.UTF_8)
@@ -242,9 +243,11 @@ class CredentialVault(
                     mt5Server = obj.optString("mt5Server", ""),
                     mt5BridgeUrl = obj.optString("mt5BridgeUrl", ""),
                     exnessSymbolSuffix = obj.optString("exnessSymbolSuffix", "m"),
-                    mt5ApiToken = obj.optString("mt5ApiToken", ""),
-                    mt5AccountId = obj.optString("mt5AccountId", ""),
-                    mt5Region = obj.optString("mt5Region", "london").trim().lowercase(Locale.US).ifBlank { "london" }
+                    exnessAccountId = obj.optString("exnessAccountId", "").trim(),
+                    exnessBaseUrl = obj.optString("exnessBaseUrl", PlatformCredentials.DEFAULT_EXNESS_API_URL)
+                        .trim()
+                        .ifBlank { PlatformCredentials.DEFAULT_EXNESS_API_URL },
+                    exnessWsBaseUrl = obj.optString("exnessWsBaseUrl", "").trim()
                 )
             } finally {
                 decrypted.fill(0)
@@ -298,12 +301,22 @@ class CredentialVault(
         return isConfigured(platform, creds)
     }
 
-    fun isConfigured(platform: TradingPlatform, creds: PlatformCredentials): Boolean {
-        return if (platform.isMt5) {
+    fun isConfigured(platform: TradingPlatform, creds: PlatformCredentials): Boolean = when (platform) {
+        TradingPlatform.MT5 -> {
             creds.mt5BridgeUrl.isNotBlank() ||
-                (creds.mt5ApiToken.isNotBlank() && creds.mt5AccountId.isNotBlank()) ||
                 (creds.mt5Login.isNotBlank() && creds.mt5Server.isNotBlank())
-        } else {
+        }
+        TradingPlatform.EXNESS -> {
+            val hasAccount = creds.exnessAccountId.isNotBlank()
+            val cleanSecret = creds.apiSecret.trim()
+            val hasEd25519 = creds.apiKey.isNotBlank() && cleanSecret.isNotBlank()
+            val isExplicitBearer = cleanSecret.startsWith("Bearer ", ignoreCase = true)
+            val bearerBody = if (isExplicitBearer) cleanSecret.substring(7).trim() else cleanSecret
+            val hasBearer = (creds.apiKey.isBlank() && bearerBody.isNotBlank()) ||
+                (isExplicitBearer && bearerBody.isNotBlank())
+            hasAccount && (hasEd25519 || hasBearer)
+        }
+        TradingPlatform.BINANCE -> {
             creds.apiKey.isNotBlank() &&
                 creds.apiSecret.isNotBlank() &&
                 (!platform.needsPassphrase || creds.passphrase.isNotBlank())
@@ -320,41 +333,68 @@ class CredentialVault(
             for (env in AccountEnv.entries) {
                 val creds = loadCredentials(platform, env)
                 val configured = isConfigured(platform, creds)
-                val info = if (platform.isMt5) {
-                    val hasCloud = creds.mt5ApiToken.isNotBlank() && creds.mt5AccountId.isNotBlank()
-                    val masked = when {
-                        hasCloud -> "${maskSecret(creds.mt5AccountId)}@${creds.mt5Region.ifBlank { "london" }}"
-                        creds.mt5Login.isNotBlank() ->
-                            "${maskSecret(creds.mt5Login)}@${creds.mt5Server.ifBlank { "MT5" }}"
-                        creds.mt5BridgeUrl.isNotBlank() ->
-                            creds.mt5BridgeUrl.trim()
-                        else -> ""
+                val info = when (platform) {
+                    TradingPlatform.MT5 -> {
+                        val masked = when {
+                            creds.mt5Login.isNotBlank() ->
+                                "${maskSecret(creds.mt5Login)}@${creds.mt5Server.ifBlank { "MT5" }}"
+                            creds.mt5BridgeUrl.isNotBlank() ->
+                                creds.mt5BridgeUrl.trim()
+                            else -> ""
+                        }
+                        val source = when {
+                            creds.mt5BridgeUrl.isNotBlank() -> "MT5 PC/VPS Bridge (Keystore AES-256)"
+                            configured -> "MT5 Account (Keystore AES-256)"
+                            env.isTestnet -> "MT5 Demo Engine (\$10k)"
+                            else -> "Chưa cấu hình (Cần MT5 PC/VPS Bridge)"
+                        }
+                        EnvAuthInfo(
+                            configured = configured,
+                            maskedKey = masked,
+                            sourceLabel = source
+                        )
                     }
-                    val source = when {
-                        hasCloud -> "MetaApi Cloud Direct (Keystore AES-256)"
-                        creds.mt5BridgeUrl.isNotBlank() -> "MT5 PC Bridge (Keystore AES-256)"
-                        configured -> "MT5 Account (Keystore AES-256)"
-                        env.isTestnet -> "MT5 Demo Engine (\$10k)"
-                        else -> "Chưa cấu hình (Cần MetaApi Cloud hoặc MT5 Bridge)"
+                    TradingPlatform.EXNESS -> {
+                        val authMode = ExnessApiSigner.detectAuthMode(creds.apiKey, creds.apiSecret)
+                        val masked = when {
+                            creds.apiKey.isNotBlank() && creds.exnessAccountId.isNotBlank() ->
+                                "${maskSecret(creds.apiKey)}#${maskSecret(creds.exnessAccountId)}"
+                            creds.exnessAccountId.isNotBlank() && configured ->
+                                "Bearer#${maskSecret(creds.exnessAccountId)}"
+                            creds.apiKey.isNotBlank() -> maskSecret(creds.apiKey)
+                            else -> ""
+                        }
+                        val source = when {
+                            configured && authMode == ExnessAuthMode.SIGNED_ED25519 && strongBoxBacked ->
+                                "Exness Direct Ed25519 (StrongBox AES-256-GCM)"
+                            configured && authMode == ExnessAuthMode.SIGNED_ED25519 ->
+                                "Exness Direct Ed25519 (Keystore AES-256-GCM)"
+                            configured && authMode == ExnessAuthMode.BEARER_TOKEN ->
+                                "Exness Direct Bearer (Keystore AES-256-GCM)"
+                            configured -> "Exness Direct API (Keystore AES-256-GCM)"
+                            env.isTestnet -> "Exness Demo Engine (\$10k)"
+                            else -> "Chưa cấu hình (Cần Exness API Key + Secret + Account ID)"
+                        }
+                        EnvAuthInfo(
+                            configured = configured,
+                            maskedKey = masked,
+                            sourceLabel = source
+                        )
                     }
-                    EnvAuthInfo(
-                        configured = configured,
-                        maskedKey = masked,
-                        sourceLabel = source
-                    )
-                } else {
-                    val masked = if (creds.apiKey.isNotBlank()) maskSecret(creds.apiKey) else ""
-                    val source = when {
-                        configured && strongBoxBacked -> "Android StrongBox Keystore AES-256-GCM"
-                        configured -> "Android Keystore AES-256-GCM"
-                        env.isTestnet -> "Paper Wallet (\$10k Testnet)"
-                        else -> "Chưa cấu hình"
+                    TradingPlatform.BINANCE -> {
+                        val masked = if (creds.apiKey.isNotBlank()) maskSecret(creds.apiKey) else ""
+                        val source = when {
+                            configured && strongBoxBacked -> "Android StrongBox Keystore AES-256-GCM"
+                            configured -> "Android Keystore AES-256-GCM"
+                            env.isTestnet -> "Paper Wallet (\$10k Testnet)"
+                            else -> "Chưa cấu hình"
+                        }
+                        EnvAuthInfo(
+                            configured = configured,
+                            maskedKey = masked,
+                            sourceLabel = source
+                        )
                     }
-                    EnvAuthInfo(
-                        configured = configured,
-                        maskedKey = masked,
-                        sourceLabel = source
-                    )
                 }
                 map[platform to env] = info
             }

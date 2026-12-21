@@ -1,6 +1,7 @@
 package com.example.mybot.feature.settings.presentation
 
 import android.os.Bundle
+import android.text.method.PasswordTransformationMethod
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -24,6 +25,7 @@ import kotlinx.coroutines.launch
 /**
  * Full-screen One-Time First-Launch API Setup screen shown ONLY when
  * `checkOnboardingUseCase()` returns `true` (`!settingsRepository.isOnboardingCompleted()`).
+ * Supports all 3 streamlined platforms: `Binance`, `Exness Direct API`, and `MT5 PC/VPS Bridge`.
  */
 class FirstLaunchSetupFragment : Fragment() {
 
@@ -31,6 +33,7 @@ class FirstLaunchSetupFragment : Fragment() {
     private val binding get() = _binding!!
 
     private var onCompletedCallback: (() -> Unit)? = null
+    private var isExnessSecretVisible: Boolean = false
 
     private val viewModel: SettingsViewModel by viewModels {
         val c = requireContext().appContainer
@@ -60,6 +63,7 @@ class FirstLaunchSetupFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
+        applyExnessSecretMaskState()
         setupPlatformPills()
         setupEnvCards()
         setupActions()
@@ -89,6 +93,7 @@ class FirstLaunchSetupFragment : Fragment() {
     private fun setupPlatformPills() {
         listOf(
             TradingPlatform.BINANCE to binding.onbPlatBinance,
+            TradingPlatform.EXNESS to binding.onbPlatExness,
             TradingPlatform.MT5 to binding.onbPlatMt5
         ).forEach { (plat, pill) ->
             pill.setOnClickListener {
@@ -116,18 +121,45 @@ class FirstLaunchSetupFragment : Fragment() {
     }
 
     private fun clearInputFields() {
+        isExnessSecretVisible = false
+        applyExnessSecretMaskState()
         binding.onbEtApiKey.setText("")
         binding.onbEtApiSecret.setText("")
-        binding.onbEtMt5ApiToken.setText("")
-        binding.onbEtMt5AccountId.setText("")
-        binding.onbEtMt5Region.setText("")
+        binding.onbEtExnessApiKey.setText("")
+        binding.onbEtExnessApiSecret.setText("")
+        binding.onbEtExnessAccountId.setText("")
+        binding.onbEtExnessBaseUrl.setText("")
         binding.onbEtMt5Login.setText("")
         binding.onbEtMt5Password.setText("")
         binding.onbEtMt5Server.setText("")
         binding.onbEtMt5BridgeUrl.setText("")
     }
 
+    private fun applyExnessSecretMaskState() {
+        val b = _binding ?: return
+        val selStart = b.onbEtExnessApiSecret.selectionStart.coerceAtLeast(0)
+        val selEnd = b.onbEtExnessApiSecret.selectionEnd.coerceAtLeast(0)
+        b.onbEtExnessApiSecret.transformationMethod = if (isExnessSecretVisible) {
+            null
+        } else {
+            PasswordTransformationMethod.getInstance()
+        }
+        val len = b.onbEtExnessApiSecret.text?.length ?: 0
+        b.onbEtExnessApiSecret.setSelection(selStart.coerceAtMost(len), selEnd.coerceAtMost(len))
+        b.onbBtnToggleExnessSecret.text = if (isExnessSecretVisible) "🙈 Ẩn" else "👁️ Hiện"
+    }
+
     private fun setupActions() {
+        binding.onbBtnToggleExnessSecret.setOnClickListener {
+            isExnessSecretVisible = !isExnessSecretVisible
+            applyExnessSecretMaskState()
+        }
+        binding.onbTvMt5ExnessSwitchTip.setOnClickListener {
+            if (viewModel.uiState.value.selectedPlatform != TradingPlatform.EXNESS) {
+                clearInputFields()
+                viewModel.onEvent(SettingsUiEvent.SelectPlatform(TradingPlatform.EXNESS))
+            }
+        }
         binding.btnOnbVerify.setOnClickListener {
             viewModel.onEvent(SettingsUiEvent.VerifyCredentials(collectCredentials()))
         }
@@ -144,19 +176,30 @@ class FirstLaunchSetupFragment : Fragment() {
         }
     }
 
-    private fun collectCredentials(): PlatformCredentials = CredentialSanitizer.sanitize(
-        PlatformCredentials(
-            apiKey = binding.onbEtApiKey.text?.toString().orEmpty(),
-            apiSecret = binding.onbEtApiSecret.text?.toString().orEmpty(),
-            mt5Login = binding.onbEtMt5Login.text?.toString().orEmpty(),
-            mt5Password = binding.onbEtMt5Password.text?.toString().orEmpty(),
-            mt5Server = binding.onbEtMt5Server.text?.toString().orEmpty(),
-            mt5BridgeUrl = binding.onbEtMt5BridgeUrl.text?.toString().orEmpty(),
-            mt5ApiToken = binding.onbEtMt5ApiToken.text?.toString().orEmpty(),
-            mt5AccountId = binding.onbEtMt5AccountId.text?.toString().orEmpty(),
-            mt5Region = binding.onbEtMt5Region.text?.toString().orEmpty().ifBlank { "london" }
-        )
-    )
+    private fun collectCredentials(): PlatformCredentials {
+        val plat = viewModel.uiState.value.selectedPlatform
+        val raw = when (plat) {
+            TradingPlatform.EXNESS -> PlatformCredentials(
+                apiKey = binding.onbEtExnessApiKey.text?.toString().orEmpty(),
+                apiSecret = binding.onbEtExnessApiSecret.text?.toString().orEmpty(),
+                exnessAccountId = binding.onbEtExnessAccountId.text?.toString().orEmpty(),
+                exnessBaseUrl = binding.onbEtExnessBaseUrl.text?.toString().orEmpty()
+                    .trim()
+                    .ifBlank { PlatformCredentials.DEFAULT_EXNESS_API_URL }
+            )
+            TradingPlatform.MT5 -> PlatformCredentials(
+                mt5Login = binding.onbEtMt5Login.text?.toString().orEmpty(),
+                mt5Password = binding.onbEtMt5Password.text?.toString().orEmpty(),
+                mt5Server = binding.onbEtMt5Server.text?.toString().orEmpty(),
+                mt5BridgeUrl = binding.onbEtMt5BridgeUrl.text?.toString().orEmpty()
+            )
+            TradingPlatform.BINANCE -> PlatformCredentials(
+                apiKey = binding.onbEtApiKey.text?.toString().orEmpty(),
+                apiSecret = binding.onbEtApiSecret.text?.toString().orEmpty()
+            )
+        }
+        return CredentialSanitizer.sanitize(raw)
+    }
 
     private fun render(state: SettingsUiState) {
         val ctx = requireContext()
@@ -164,6 +207,7 @@ class FirstLaunchSetupFragment : Fragment() {
         val env = state.selectedEnv
 
         UiExtensions.applySelectablePill(binding.onbPlatBinance, plat == TradingPlatform.BINANCE)
+        UiExtensions.applySelectablePill(binding.onbPlatExness, plat == TradingPlatform.EXNESS)
         UiExtensions.applySelectablePill(binding.onbPlatMt5, plat == TradingPlatform.MT5)
 
         binding.onbCardTestnet.setBackgroundResource(
@@ -173,12 +217,21 @@ class FirstLaunchSetupFragment : Fragment() {
             if (env == AccountEnv.MAINNET) R.drawable.bg_card_selected_gold else R.drawable.bg_card_dark
         )
 
-        binding.onbTvTestnetTitle.text = if (plat.isMt5) "🧪 MT5 Demo ($10,000)" else "🧪 Testnet ($10,000)"
-        binding.onbTvMainnetTitle.text = if (plat.isMt5) "🏦 MT5 Live" else "🏦 Mainnet / Live"
+        binding.onbTvTestnetTitle.text = when (plat) {
+            TradingPlatform.BINANCE -> "🧪 TESTNET (Tiền Ảo)"
+            TradingPlatform.EXNESS -> "🧪 EXNESS DEMO (\$10k)"
+            TradingPlatform.MT5 -> "🧪 MT5 DEMO (\$10k)"
+        }
+        binding.onbTvMainnetTitle.text = when (plat) {
+            TradingPlatform.BINANCE -> "🏦 MAINNET (Tiền Thật)"
+            TradingPlatform.EXNESS -> "🏦 EXNESS LIVE (API Thật)"
+            TradingPlatform.MT5 -> "🏦 MT5 LIVE (Bridge)"
+        }
 
         binding.onbTvFormTitle.text = "Bước 3: Kết nối ${plat.shortBadge} (${env.labelFor(plat)})"
-        binding.onbLayoutCrypto.visibility = if (plat.isMt5) View.GONE else View.VISIBLE
-        binding.onbLayoutMt5.visibility = if (plat.isMt5) View.VISIBLE else View.GONE
+        binding.onbLayoutCrypto.visibility = if (plat == TradingPlatform.BINANCE) View.VISIBLE else View.GONE
+        binding.onbLayoutExnessFields.visibility = if (plat == TradingPlatform.EXNESS) View.VISIBLE else View.GONE
+        binding.onbLayoutMt5.visibility = if (plat == TradingPlatform.MT5) View.VISIBLE else View.GONE
 
         binding.btnOnbVerify.isEnabled = !state.isBusy
         binding.btnOnbSaveEnter.isEnabled = !state.isBusy

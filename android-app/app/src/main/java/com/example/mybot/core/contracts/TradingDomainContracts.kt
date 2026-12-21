@@ -21,9 +21,12 @@ enum class TradingPlatform(
     val needsPassphrase: Boolean = false
 ) {
     BINANCE("BINANCE", "Binance (Spot & Futures)", "BINANCE", "USDT", "Coin", "BTC/USDT"),
-    MT5("MT5", "MetaTrader 5 (Exness / Forex & Vàng)", "MT5", "USD", "Lot", "XAU/USD");
+    EXNESS("EXNESS", "Exness (Direct Trading API)", "EXNESS", "USD", "Lot", "XAU/USD"),
+    MT5("MT5", "MetaTrader 5 (PC/VPS Bridge)", "MT5", "USD", "Lot", "XAU/USD");
 
     val isMt5: Boolean get() = this == MT5
+    val isExness: Boolean get() = this == EXNESS
+    val isLotBased: Boolean get() = this == MT5 || this == EXNESS
 
     companion object {
         fun fromId(raw: String?): TradingPlatform {
@@ -40,6 +43,8 @@ enum class AccountEnv(val id: String) {
     val isTestnet: Boolean get() = this == TESTNET
 
     fun labelFor(platform: TradingPlatform): String = when {
+        platform.isExness && isTestnet -> "EXNESS DEMO (\$10k)"
+        platform.isExness && !isTestnet -> "EXNESS LIVE"
         platform.isMt5 && isTestnet -> "MT5 DEMO (\$10k)"
         platform.isMt5 && !isTestnet -> "MT5 LIVE"
         isTestnet -> "TESTNET (Tiền Ảo)"
@@ -85,16 +90,6 @@ enum class WalletCategory(val id: String, val labelVi: String) {
             val key = raw?.trim()?.uppercase() ?: "FUTURES"
             return entries.firstOrNull { it.id == key } ?: FUTURES
         }
-    }
-}
-
-enum class ChartRenderMode(val id: String, val labelVi: String) {
-    BOT_STRUCTURE("BOT_STRUCTURE", "🤖 TV Cấu Trúc"),
-    TV_WEB("TV_WEB", "🌐 TV Web");
-
-    companion object {
-        fun fromId(raw: String?): ChartRenderMode =
-            if (raw?.trim()?.uppercase() == "TV_WEB") TV_WEB else BOT_STRUCTURE
     }
 }
 
@@ -846,10 +841,15 @@ data class PlatformCredentials(
     val mt5Server: String = "",
     val mt5BridgeUrl: String = "",
     val exnessSymbolSuffix: String = "m",
-    val mt5ApiToken: String = "",
-    val mt5AccountId: String = "",
-    val mt5Region: String = "london"
-)
+    val exnessAccountId: String = "",
+    val exnessBaseUrl: String = DEFAULT_EXNESS_API_URL,
+    val exnessWsBaseUrl: String = ""
+) {
+    companion object {
+        const val DEFAULT_EXNESS_API_URL = "https://api.exness.com"
+        const val DEFAULT_EXNESS_WS_URL = "https://ws.api.exness.com"
+    }
+}
 
 data class RemoteCloudConfig(
     val enabled: Boolean = false,
@@ -879,14 +879,13 @@ data class Mt5Diagnostics(
     val demoEngineAvailable: Boolean = true,
     val demoBalanceUsd: Double = 10000.0,
     val bridgeConnected: Boolean = false,
+    val bridgeWsConnected: Boolean = false,
     val bridgeUrl: String = "",
     val liveFeedSource: String = "Live Gold/FX Price Engine + MT5 Demo (\$10k)",
     val errorCode: Int = -10003,
-    val diagnosisVi: String = "Android không chạy trực tiếp tiến trình Windows terminal64.exe (IPC -10003). Bạn có thể giao dịch ngay trên MT5 Demo Engine (\$10,000 USD) với giá Vàng/Forex thực, hoặc kết nối Bridge tới máy tính Windows đang chạy ApexQuant MT5 Bridge.",
+    val diagnosisVi: String = "Android không chạy trực tiếp tiến trình Windows terminal64.exe (IPC -10003). Hướng A (MT5 Bridge): kết nối tới PC/VPS Windows chạy ApexQuant MT5 Bridge (tick 150ms & khớp lệnh thật). Hướng B (Không cần PC): chuyển sang sàn EXNESS Direct Trading API nếu bạn đã có Exness API Key + Secret Key, hoặc giao dịch ngay trên MT5 Demo (\$10,000 USD).",
     val exnessLiveFeedActive: Boolean = false,
-    val exnessSymbolSuffix: String = "m",
-    val hasCloudApiConnected: Boolean = false,
-    val cloudRegion: String = "london"
+    val exnessSymbolSuffix: String = "m"
 )
 
 data class AuthStatusSnapshot(
@@ -926,7 +925,7 @@ data class AccountScopeKey(
     val isDefaultDemo: Boolean get() = accountId == DEFAULT_ACCOUNT_ID
 
     fun shortLabel(): String {
-        val envTag = if (platform.isMt5 && env.isTestnet) "DEMO" else env.id
+        val envTag = if (platform.isLotBased && env.isTestnet) "DEMO" else env.id
         return "${platform.shortBadge} • $envTag"
     }
 
@@ -952,21 +951,25 @@ data class AccountScopeKey(
                 val server = creds.mt5Server.trim().uppercase(Locale.US)
                 val login = creds.mt5Login.trim()
                 val bridge = creds.mt5BridgeUrl.trim().lowercase(Locale.US)
-                val cloudAccountId = creds.mt5AccountId.trim().lowercase(Locale.US)
-                val cloudToken = creds.mt5ApiToken.trim()
-                val hasCloud = cloudAccountId.isNotEmpty() || cloudToken.isNotEmpty()
-                if (server.isEmpty() && login.isEmpty() && bridge.isEmpty() && !hasCloud) {
+                if (server.isEmpty() && login.isEmpty() && bridge.isEmpty()) {
                     return DEFAULT_ACCOUNT_ID
                 }
-                if (env.isTestnet && bridge.isEmpty() && login.isEmpty() && !hasCloud) {
+                if (env.isTestnet && bridge.isEmpty() && login.isEmpty()) {
                     return DEFAULT_ACCOUNT_ID
                 }
-                val hashInput = if (hasCloud) {
-                    val tokenDigest = if (cloudToken.isEmpty()) "" else sha256Hex(cloudToken)
-                    "MT5|${env.id}|$server|$login|$bridge|$cloudAccountId|$tokenDigest"
-                } else {
-                    "MT5|${env.id}|$server|$login|$bridge"
+                val hashInput = "MT5|${env.id}|$server|$login|$bridge"
+                return "acc_${sha256Hex(hashInput).take(12)}"
+            }
+
+            if (platform.isExness) {
+                val cleanApiKey = creds.apiKey.trim()
+                val cleanAccountId = creds.exnessAccountId.trim().lowercase(Locale.US)
+                val cleanBaseUrl = creds.exnessBaseUrl.trim().lowercase(Locale.US)
+                    .ifBlank { PlatformCredentials.DEFAULT_EXNESS_API_URL }
+                if (cleanApiKey.isEmpty() && cleanAccountId.isEmpty()) {
+                    return DEFAULT_ACCOUNT_ID
                 }
+                val hashInput = "EXNESS|${env.id}|$cleanApiKey|$cleanAccountId|$cleanBaseUrl"
                 return "acc_${sha256Hex(hashInput).take(12)}"
             }
 
@@ -1014,7 +1017,7 @@ data class BackgroundSessionSummary(
     val symbolsPreview: String = ""
 ) {
     val label: String
-        get() = "${platform.shortBadge} • ${if (platform.isMt5 && env.isTestnet) "DEMO" else env.id}"
+        get() = "${platform.shortBadge} • ${if (platform.isLotBased && env.isTestnet) "DEMO" else env.id}"
 }
 
 data class ExnessQuoteSnapshot(

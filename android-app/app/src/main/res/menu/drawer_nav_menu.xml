@@ -8,9 +8,13 @@
                     android:icon="@drawable/ic_exchange"
                     android:title="🟡 Binance (Spot &amp; Futures)" />
                 <item
+                    android:id="@+id/drawer_platform_exness"
+                    android:icon="@drawable/ic_exchange"
+                    android:title="⚡ Exness (Direct Trading API)" />
+                <item
                     android:id="@+id/drawer_platform_mt5"
                     android:icon="@drawable/ic_exchange"
-                    android:title="📈 MetaTrader 5 (Exness / Forex &amp; Vàng)" />
+                    android:title="📈 MetaTrader 5 (PC/VPS Bridge)" />
             </group>
         </menu>
     </item>

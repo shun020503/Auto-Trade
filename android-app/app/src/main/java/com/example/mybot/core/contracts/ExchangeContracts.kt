@@ -42,7 +42,8 @@ interface AccountSyncPort {
 
     /**
      * Fetches currently open positions directly from the user's exchange account
-     * (e.g., Binance Futures `/fapi/v2/positionRisk`, MT5 PC Bridge `/api/positions`).
+     * (e.g., Binance Futures `/fapi/v2/positionRisk`, Exness Direct API `/v1/trading/accounts/{id}/snapshot`,
+     * or MT5 PC/VPS Bridge `/api/positions`).
      */
     suspend fun fetchOpenPositions(
         env: AccountEnv,
@@ -130,6 +131,8 @@ interface ExchangeStrategy : MarketDataPort, AccountSyncPort, OrderExecutionPort
         creds.apiKey.isNotBlank() && creds.apiSecret.isNotBlank()
 
     fun configureLiveFeedBridge(bridgeUrl: String, exnessSuffix: String = "m") {}
+
+    fun configureCredentials(creds: PlatformCredentials) {}
 
     fun isExnessLiveFeedActive(): Boolean = false
 

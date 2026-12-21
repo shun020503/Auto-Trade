@@ -1,10 +1,16 @@
+import base64
 import copy
+import hashlib
 import hmac
 import inspect
 import json
 import math
 import os
+import select
+import socket
+import struct
 import sys
+import threading
 import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,6 +23,91 @@ from src.web.action_handler import ApiActionDispatcher, parse_optional_int, pars
 from src.web.workers import BackgroundWorkerManager
 
 STATIC_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "static"))
+
+WS_MAGIC_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+WS_OPCODE_CONTINUATION = 0x0
+WS_OPCODE_TEXT = 0x1
+WS_OPCODE_BINARY = 0x2
+WS_OPCODE_CLOSE = 0x8
+WS_OPCODE_PING = 0x9
+WS_OPCODE_PONG = 0xA
+WS_MAX_CLIENT_FRAME_BYTES = 65536
+WS_HEARTBEAT_INTERVAL_SEC = 2.0
+
+
+def compute_websocket_accept(sec_websocket_key: str) -> str:
+    """Tính toán header Sec-WebSocket-Accept theo chuẩn RFC-6455."""
+    raw = (str(sec_websocket_key).strip() + WS_MAGIC_GUID).encode("ascii")
+    return base64.b64encode(hashlib.sha1(raw).digest()).decode("ascii")
+
+
+def encode_websocket_frame(opcode: int, payload: bytes = b"") -> bytes:
+    """Đóng gói 1 frame RFC-6455 unmasked (server -> client, FIN=1)."""
+    length = len(payload)
+    first_byte = 0x80 | (opcode & 0x0F)
+    if length < 126:
+        header = struct.pack("!BB", first_byte, length)
+    elif length < 65536:
+        header = struct.pack("!BBH", first_byte, 126, length)
+    else:
+        header = struct.pack("!BBQ", first_byte, 127, length)
+    return header + payload
+
+
+def try_decode_websocket_frame(
+    buf: bytearray,
+    max_payload_bytes: int = WS_MAX_CLIENT_FRAME_BYTES,
+) -> Tuple[Optional[Tuple[bool, int, bytes]], Optional[str]]:
+    """
+    Giải mã 1 frame RFC-6455 từ bộ đệm nhận `buf` (tiêu thụ byte tại chỗ).
+    Trả về ((fin, opcode, payload), None) nếu đủ frame, (None, None) nếu thiếu dữ liệu,
+    hoặc (None, error_msg) nếu vi phạm giới hạn kích thước khung.
+    """
+    buf_len = len(buf)
+    if buf_len < 2:
+        return None, None
+
+    b0 = buf[0]
+    b1 = buf[1]
+    fin = bool(b0 & 0x80)
+    opcode = b0 & 0x0F
+    masked = bool(b1 & 0x80)
+    payload_len = b1 & 0x7F
+    offset = 2
+
+    if payload_len == 126:
+        if buf_len < offset + 2:
+            return None, None
+        payload_len = struct.unpack("!H", buf[offset : offset + 2])[0]
+        offset += 2
+    elif payload_len == 127:
+        if buf_len < offset + 8:
+            return None, None
+        payload_len = struct.unpack("!Q", buf[offset : offset + 8])[0]
+        offset += 8
+
+    if payload_len > max_payload_bytes:
+        return None, "Frame payload exceeds server limit"
+
+    mask_key = b""
+    if masked:
+        if buf_len < offset + 4:
+            return None, None
+        mask_key = bytes(buf[offset : offset + 4])
+        offset += 4
+
+    if buf_len < offset + payload_len:
+        return None, None
+
+    raw_payload = bytes(buf[offset : offset + payload_len])
+    del buf[: offset + payload_len]
+
+    if masked and payload_len > 0:
+        payload = bytes(b ^ mask_key[i & 3] for i, b in enumerate(raw_payload))
+    else:
+        payload = raw_payload
+
+    return (fin, opcode, payload), None
 
 CONTENT_TYPES = {
     ".js": "application/javascript; charset=utf-8",
@@ -46,7 +137,16 @@ class ReusableThreadingHTTPServer(ThreadingHTTPServer):
         self.controller = controller
         self.action_dispatcher = action_dispatcher
         self.started_at: float = time.time()
+        self._shutdown_event = threading.Event()
         super().__init__(server_address, handler_cls)
+
+    def shutdown(self) -> None:
+        self._shutdown_event.set()
+        super().shutdown()
+
+    def server_close(self) -> None:
+        self._shutdown_event.set()
+        super().server_close()
 
     def handle_error(self, request, client_address) -> None:
         exc_type, _exc_val, _tb = sys.exc_info()
@@ -62,7 +162,7 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
     Xử lý HTTP tĩnh (/static/*, /) và các API JSON:
     - Desktop/Web Dashboard: /api/health, /api/status, /api/action
     - 24/7 Remote Cloud Engine: /api/remote/health, /api/remote/state, /api/remote/action
-    - Exness MT5 Live Bridge: /api/mt5/candles, /api/mt5/tickers, /api/positions, /api/mt5/modify_sltp
+    - Exness MT5 Live Bridge: /api/mt5/candles, /api/mt5/tick, /api/mt5/tickers, /ws/mt5/ticks, /api/positions, /api/mt5/modify_sltp
     """
 
     def log_message(self, format, *args):
@@ -80,12 +180,13 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
             pass
 
-    def _check_remote_auth(self) -> bool:
+    def _check_remote_auth(self, query_token: str = "") -> bool:
         """
         Xác thực tùy chọn cho chế độ Cloud/VPS 24/7 bằng QUANT_SERVER_TOKEN:
         - Nếu QUANT_SERVER_TOKEN rỗng (chế độ Desktop Localhost): cho phép truy cập như cũ.
-        - Nếu QUANT_SERVER_TOKEN được thiết lập: bắt buộc khớp X-Quant-Token hoặc Authorization: Bearer <token>
-          bằng hmac.compare_digest; trả về HTTP 401 khi thiếu hoặc sai token.
+        - Nếu QUANT_SERVER_TOKEN được thiết lập: bắt buộc khớp X-Quant-Token, Authorization: Bearer <token>
+          (hoặc tham số ?token=... cho kết nối WebSocket /ws/mt5/ticks) bằng hmac.compare_digest;
+          trả về HTTP 401 khi thiếu hoặc sai token.
         """
         expected_token = os.environ.get("QUANT_SERVER_TOKEN", "").strip()
         if not expected_token:
@@ -101,6 +202,10 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
             bearer_token = auth_header[7:].strip()
             if bearer_token:
                 candidates.append(bearer_token)
+
+        q_token = str(query_token or "").strip()
+        if q_token:
+            candidates.append(q_token)
 
         expected_bytes = expected_token.encode("utf-8")
         for cand in candidates:
@@ -441,6 +546,316 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
             status=200,
         )
 
+    def _fetch_mt5_single_tick(
+        self,
+        mt5_adapter: Optional[Any],
+        symbol: str,
+        suffix: str = "m",
+    ) -> Dict[str, Any]:
+        canonical = normalize_mt5_canonical_symbol(symbol)
+        if mt5_adapter is None:
+            return {
+                "ok": False,
+                "source": "EXNESS_MT5_LIVE",
+                "symbol": canonical,
+                "message": "Bộ chuyển đổi Exness MT5 chưa khả dụng trên máy chủ này.",
+            }
+
+        if hasattr(mt5_adapter, "fetch_live_tick_for_bridge"):
+            try:
+                res = mt5_adapter.fetch_live_tick_for_bridge(symbol=canonical, suffix=suffix)
+                if isinstance(res, dict):
+                    return res
+            except Exception as e:
+                return {
+                    "ok": False,
+                    "source": "EXNESS_MT5_LIVE",
+                    "symbol": canonical,
+                    "message": f"Lỗi đọc Tick Exness MT5: {e}",
+                }
+
+        if hasattr(mt5_adapter, "fetch_live_tickers_for_bridge"):
+            try:
+                batch = mt5_adapter.fetch_live_tickers_for_bridge(symbols=[canonical], suffix=suffix)
+                if isinstance(batch, dict) and batch.get("ok"):
+                    t = (batch.get("tickers") or {}).get(canonical)
+                    if isinstance(t, dict):
+                        bid = float(t.get("bid", 0.0) or 0.0)
+                        ask = float(t.get("ask", 0.0) or 0.0)
+                        if bid > 0.0 and ask > 0.0:
+                            tick_ms = int(t.get("time_ms", t.get("time_msc", 0)) or int(time.time() * 1000))
+                            return {
+                                "ok": True,
+                                "source": str(batch.get("source") or "EXNESS_MT5_LIVE"),
+                                "symbol": canonical,
+                                "broker_symbol": str(t.get("broker_symbol") or ""),
+                                "bid": bid,
+                                "ask": ask,
+                                "mid": round((bid + ask) / 2.0, 6),
+                                "spread": round(max(0.0, ask - bid), 6),
+                                "time_ms": tick_ms,
+                            }
+                return {
+                    "ok": False,
+                    "source": "EXNESS_MT5_LIVE",
+                    "symbol": canonical,
+                    "message": str((batch or {}).get("message") or "MetaTrader 5 Terminal chưa kết nối."),
+                }
+            except Exception as e:
+                return {
+                    "ok": False,
+                    "source": "EXNESS_MT5_LIVE",
+                    "symbol": canonical,
+                    "message": f"Lỗi đọc Tick Exness MT5: {e}",
+                }
+
+        return {
+            "ok": False,
+            "source": "EXNESS_MT5_LIVE",
+            "symbol": canonical,
+            "message": "Bộ chuyển đổi Exness MT5 chưa hỗ trợ đọc Tick đơn lẻ.",
+        }
+
+    def _handle_mt5_tick_get(self, qs: Dict[str, List[str]]) -> None:
+        raw_symbol = (qs.get("symbol", ["XAU/USD"])[0] or "XAU/USD").strip()
+        canonical = normalize_mt5_canonical_symbol(raw_symbol)
+        suffix = qs["suffix"][0].strip() if "suffix" in qs else "m"
+
+        mt5_adapter = self._resolve_mt5_adapter(create_if_missing=True)
+        payload = self._fetch_mt5_single_tick(mt5_adapter, canonical, suffix=suffix)
+        status = 200 if payload.get("ok") else 503
+        self._send_json(payload, status=status)
+
+    @staticmethod
+    def _apply_ws_subscription_update(
+        raw_payload: bytes,
+        current_symbol: str,
+        current_suffix: str,
+        interval_sec: float,
+    ) -> Optional[Tuple[str, str, float]]:
+        try:
+            obj = json.loads(raw_payload.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return None
+        if not isinstance(obj, dict):
+            return None
+
+        changed = False
+        new_symbol = current_symbol
+        new_suffix = current_suffix
+        new_interval_sec = interval_sec
+
+        if "symbol" in obj and obj["symbol"] is not None:
+            sym_str = str(obj["symbol"]).strip()
+            if sym_str:
+                new_symbol = normalize_mt5_canonical_symbol(sym_str)
+                changed = True
+
+        if "suffix" in obj and obj["suffix"] is not None:
+            new_suffix = str(obj["suffix"]).strip()
+            changed = True
+
+        if "interval_ms" in obj and obj["interval_ms"] is not None:
+            try:
+                val_f = float(obj["interval_ms"])
+                if math.isfinite(val_f):
+                    clamped = max(100, min(1000, int(val_f)))
+                    new_interval_sec = clamped / 1000.0
+                    changed = True
+            except (TypeError, ValueError, OverflowError):
+                pass
+
+        if not changed:
+            return None
+        return new_symbol, new_suffix, new_interval_sec
+
+    def _handle_mt5_ticks_ws(self, qs: Dict[str, List[str]]) -> None:
+        query_token = (qs.get("token", [""])[0] or "").strip()
+        if not self._check_remote_auth(query_token=query_token):
+            return
+
+        upgrade_tokens = [
+            tok.strip().lower()
+            for tok in (self.headers.get("Upgrade") or "").split(",")
+            if tok.strip()
+        ]
+        ws_key = (self.headers.get("Sec-WebSocket-Key") or "").strip()
+        if "websocket" not in upgrade_tokens or not ws_key:
+            self._send_json(
+                {
+                    "ok": False,
+                    "message": "Invalid WebSocket upgrade — yêu cầu Upgrade: websocket và Sec-WebSocket-Key.",
+                },
+                status=400,
+            )
+            return
+
+        try:
+            accept_val = compute_websocket_accept(ws_key)
+        except UnicodeEncodeError:
+            self._send_json(
+                {"ok": False, "message": "Invalid Sec-WebSocket-Key header."},
+                status=400,
+            )
+            return
+
+        raw_symbol = (qs.get("symbol", ["XAU/USD"])[0] or "XAU/USD").strip()
+        current_symbol = normalize_mt5_canonical_symbol(raw_symbol)
+        current_suffix = qs["suffix"][0].strip() if "suffix" in qs else "m"
+        raw_interval, ok_interval = parse_optional_int(qs, "interval_ms", 150)
+        interval_ms = max(100, min(1000, raw_interval if ok_interval else 150))
+        interval_sec = interval_ms / 1000.0
+
+        sock = self.connection
+        self.close_connection = True
+        try:
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        except OSError:
+            pass
+        try:
+            sock.settimeout(5.0)
+        except OSError:
+            pass
+
+        handshake = (
+            "HTTP/1.1 101 Switching Protocols\r\n"
+            "Upgrade: websocket\r\n"
+            "Connection: Upgrade\r\n"
+            f"Sec-WebSocket-Accept: {accept_val}\r\n"
+            "\r\n"
+        ).encode("ascii")
+        try:
+            sock.sendall(handshake)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError, OSError):
+            return
+
+        mt5_adapter = self._resolve_mt5_adapter(create_if_missing=True)
+        shutdown_ev = getattr(self.server, "_shutdown_event", None)
+
+        last_sent_sig: Optional[Tuple[Any, ...]] = None
+        last_sent_mono: float = 0.0
+        next_poll_mono: float = 0.0
+        recv_buf = bytearray()
+        frag_opcode: Optional[int] = None
+        frag_chunks: List[bytes] = []
+
+        try:
+            while not (shutdown_ev is not None and shutdown_ev.is_set()):
+                now_mono = time.monotonic()
+                if now_mono >= next_poll_mono:
+                    next_poll_mono = now_mono + interval_sec
+                    if mt5_adapter is None:
+                        mt5_adapter = self._resolve_mt5_adapter(create_if_missing=True)
+                    tick = self._fetch_mt5_single_tick(mt5_adapter, current_symbol, suffix=current_suffix)
+                    sig = (
+                        tick.get("ok"),
+                        tick.get("symbol"),
+                        tick.get("broker_symbol"),
+                        tick.get("bid"),
+                        tick.get("ask"),
+                        tick.get("time_ms"),
+                        tick.get("message") if not tick.get("ok") else None,
+                    )
+                    if (
+                        last_sent_sig is None
+                        or sig != last_sent_sig
+                        or (now_mono - last_sent_mono) >= WS_HEARTBEAT_INTERVAL_SEC
+                    ):
+                        payload_bytes = json.dumps(tick, ensure_ascii=False, default=str).encode("utf-8")
+                        sock.sendall(encode_websocket_frame(WS_OPCODE_TEXT, payload_bytes))
+                        last_sent_sig = sig
+                        last_sent_mono = now_mono
+
+                remaining = next_poll_mono - time.monotonic()
+                wait_sec = max(0.005, min(remaining, 0.05)) if remaining > 0 else 0.0
+                try:
+                    readable, _, _ = select.select([sock], [], [], wait_sec)
+                except (ValueError, OSError):
+                    break
+
+                if not readable:
+                    continue
+
+                chunk = sock.recv(4096)
+                if not chunk:
+                    break
+                recv_buf.extend(chunk)
+
+                should_close = False
+                while True:
+                    frame, err = try_decode_websocket_frame(recv_buf)
+                    if err is not None:
+                        try:
+                            sock.sendall(encode_websocket_frame(WS_OPCODE_CLOSE, struct.pack("!H", 1009)))
+                        except OSError:
+                            pass
+                        should_close = True
+                        break
+                    if frame is None:
+                        break
+
+                    fin, opcode, payload = frame
+                    if opcode == WS_OPCODE_CLOSE:
+                        close_payload = payload[:2] if len(payload) >= 2 else struct.pack("!H", 1000)
+                        try:
+                            sock.sendall(encode_websocket_frame(WS_OPCODE_CLOSE, close_payload))
+                        except OSError:
+                            pass
+                        should_close = True
+                        break
+                    if opcode == WS_OPCODE_PING:
+                        sock.sendall(encode_websocket_frame(WS_OPCODE_PONG, payload[:125]))
+                        continue
+                    if opcode == WS_OPCODE_PONG:
+                        continue
+
+                    msg_opcode: Optional[int] = None
+                    msg_payload: Optional[bytes] = None
+                    if opcode in (WS_OPCODE_TEXT, WS_OPCODE_BINARY):
+                        if fin:
+                            msg_opcode = opcode
+                            msg_payload = payload
+                        else:
+                            frag_opcode = opcode
+                            frag_chunks = [payload]
+                    elif opcode == WS_OPCODE_CONTINUATION and frag_opcode is not None:
+                        frag_chunks.append(payload)
+                        if sum(len(c) for c in frag_chunks) > WS_MAX_CLIENT_FRAME_BYTES:
+                            try:
+                                sock.sendall(encode_websocket_frame(WS_OPCODE_CLOSE, struct.pack("!H", 1009)))
+                            except OSError:
+                                pass
+                            should_close = True
+                            break
+                        if fin:
+                            msg_opcode = frag_opcode
+                            msg_payload = b"".join(frag_chunks)
+                            frag_opcode = None
+                            frag_chunks.clear()
+
+                    if msg_opcode == WS_OPCODE_TEXT and msg_payload is not None:
+                        updated = self._apply_ws_subscription_update(
+                            msg_payload,
+                            current_symbol=current_symbol,
+                            current_suffix=current_suffix,
+                            interval_sec=interval_sec,
+                        )
+                        if updated is not None:
+                            current_symbol, current_suffix, interval_sec = updated
+                            last_sent_sig = None
+                            next_poll_mono = 0.0
+
+                if should_close:
+                    break
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError, OSError):
+            pass
+        finally:
+            if shutdown_ev is not None and shutdown_ev.is_set():
+                try:
+                    sock.sendall(encode_websocket_frame(WS_OPCODE_CLOSE, struct.pack("!H", 1001)))
+                except OSError:
+                    pass
+
     def _handle_positions_get(self) -> None:
         mt5_adapter = self._resolve_mt5_adapter(create_if_missing=True)
         raw_positions: List[Dict[str, Any]] = []
@@ -616,6 +1031,11 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
         try:
             parsed = urlparse(self.path)
 
+            if parsed.path == "/ws/mt5/ticks":
+                qs = parse_qs(parsed.query, keep_blank_values=True)
+                self._handle_mt5_ticks_ws(qs)
+                return
+
             if parsed.path.startswith("/api/"):
                 if not self._check_remote_auth():
                     return
@@ -653,6 +1073,11 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
             if parsed.path == "/api/mt5/candles":
                 qs = parse_qs(parsed.query, keep_blank_values=True)
                 self._handle_mt5_candles_get(qs)
+                return
+
+            if parsed.path == "/api/mt5/tick":
+                qs = parse_qs(parsed.query, keep_blank_values=True)
+                self._handle_mt5_tick_get(qs)
                 return
 
             if parsed.path == "/api/mt5/tickers":

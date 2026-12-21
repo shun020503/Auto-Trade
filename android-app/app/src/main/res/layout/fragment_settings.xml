@@ -14,7 +14,7 @@
         android:orientation="vertical"
         android:padding="12dp">
 
-        <!-- 1. 2-Platform Selector (Binance & MetaTrader 5 / Exness) -->
+        <!-- 1. 3-Platform Selector (Binance, Exness Direct API & MT5 Bridge) -->
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -30,36 +30,59 @@
             android:orientation="horizontal">
 
             <TextView
-                android:id="@+id/pillPlatBinance"
+                android:id="@+id/btnPlatBinance"
                 android:layout_width="0dp"
                 android:layout_height="36dp"
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_pill_gold"
                 android:clickable="true"
+                android:ellipsize="end"
                 android:focusable="true"
                 android:gravity="center"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:text="🟡 BINANCE"
+                android:maxLines="1"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:text="🟡 Binance"
                 android:textColor="@color/binance_gold"
-                android:textSize="12sp"
+                android:textSize="11.5sp"
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/pillPlatMt5"
+                android:id="@+id/btnPlatExness"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_pill_surface"
+                android:clickable="true"
+                android:ellipsize="end"
+                android:focusable="true"
+                android:gravity="center"
+                android:maxLines="1"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:text="⚡ Exness API"
+                android:textColor="@color/text_secondary"
+                android:textSize="11.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnPlatMt5"
                 android:layout_width="0dp"
                 android:layout_height="36dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_pill_surface"
                 android:clickable="true"
+                android:ellipsize="end"
                 android:focusable="true"
                 android:gravity="center"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:text="📈 MT5 (EXNESS)"
+                android:maxLines="1"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:text="📈 MT5 Bridge"
                 android:textColor="@color/text_secondary"
-                android:textSize="12sp"
+                android:textSize="11.5sp"
                 android:textStyle="bold" />
         </LinearLayout>
 
@@ -255,7 +278,171 @@
                         tools:targetApi="o" />
                 </LinearLayout>
 
-                <!-- MT5 Fields -->
+                <!-- Exness Direct Trading API Fields (Parallel with MT5 — Zero PC Required) -->
+                <LinearLayout
+                    android:id="@+id/layoutExnessFields"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:orientation="vertical"
+                    android:visibility="gone"
+                    tools:visibility="gone">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_input_box"
+                        android:lineSpacingMultiplier="1.25"
+                        android:padding="10dp"
+                        android:text="⚡ Kết nối trực tiếp tới Exness Public Trader API (REST + WebSocket thời gian thực 100–500ms, không cần PC/MT5 Bridge). Tạo API Key &amp; Secret/Private Key trong Exness Personal Area → Quản lý API."
+                        android:textColor="@color/bull_green"
+                        android:textSize="11.5sp" />
+
+                    <TextView
+                        style="@style/QuantInputLabel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="Exness API Key (EXN-API-KEY — có thể để trống nếu dùng Bearer Token)" />
+
+                    <EditText
+                        android:id="@+id/etExnessApiKey"
+                        style="@style/QuantInputField"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="monospace"
+                        android:hint="Dán Exness API Key (EXN-API-KEY)"
+                        android:importantForAutofill="no"
+                        android:inputType="textNoSuggestions"
+                        tools:targetApi="o" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            style="@style/QuantInputLabel"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="Exness Secret / Private Key (Ed25519 PEM / Hex / Base64 hoặc Bearer Token)" />
+
+                        <TextView
+                            android:id="@+id/btnToggleExnessSecret"
+                            android:layout_width="wrap_content"
+                            android:layout_height="24dp"
+                            android:layout_marginStart="6dp"
+                            android:background="@drawable/bg_pill_surface"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:paddingStart="8dp"
+                            android:paddingEnd="8dp"
+                            android:text="👁️ Hiện"
+                            android:textColor="@color/binance_gold"
+                            android:textSize="10.5sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+
+                    <EditText
+                        android:id="@+id/etExnessApiSecret"
+                        style="@style/QuantInputField"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="monospace"
+                        android:gravity="top|start"
+                        android:hint="Dán Ed25519 Private Key (PEM / Hex / Base64) hoặc Bearer Token"
+                        android:importantForAutofill="no"
+                        android:inputType="textMultiLine|textNoSuggestions"
+                        android:maxLines="4"
+                        android:minHeight="56dp"
+                        android:paddingTop="10dp"
+                        android:paddingBottom="10dp"
+                        android:scrollbars="vertical"
+                        tools:targetApi="o" />
+
+                    <TextView
+                        style="@style/QuantInputLabel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="Exness Account ID (Mã số tài khoản Exness API)" />
+
+                    <EditText
+                        android:id="@+id/etExnessAccountId"
+                        style="@style/QuantInputField"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="monospace"
+                        android:hint="VD: 15000044623"
+                        android:importantForAutofill="no"
+                        android:inputType="textNoSuggestions"
+                        tools:targetApi="o" />
+
+                    <TextView
+                        style="@style/QuantInputLabel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="Exness API Base URL (Mặc định: https://api.exness.com)" />
+
+                    <EditText
+                        android:id="@+id/etExnessBaseUrl"
+                        style="@style/QuantInputField"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="monospace"
+                        android:hint="https://api.exness.com"
+                        android:importantForAutofill="no"
+                        android:inputType="textUri"
+                        android:textColor="@color/info_blue"
+                        tools:targetApi="o" />
+
+                    <TextView
+                        style="@style/QuantInputLabel"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="Exness WebSocket URL (Tùy chọn — tự động phát hiện từ Access Point)" />
+
+                    <EditText
+                        android:id="@+id/etExnessWsBaseUrl"
+                        style="@style/QuantInputField"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="monospace"
+                        android:hint="Để trống để tự động nhận diện WSS từ Exness API"
+                        android:importantForAutofill="no"
+                        android:inputType="textUri"
+                        android:textColor="@color/info_blue"
+                        tools:targetApi="o" />
+
+                    <TextView
+                        android:id="@+id/tvExnessDirectFeedStatus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_pill_info"
+                        android:paddingStart="9dp"
+                        android:paddingTop="4dp"
+                        android:paddingEnd="9dp"
+                        android:paddingBottom="4dp"
+                        android:text="📡 Nguồn Chart: Exness Demo • Spot BBO"
+                        android:textColor="@color/info_blue"
+                        android:textSize="11sp"
+                        android:textStyle="bold"
+                        tools:text="⚡ Nguồn Chart: Exness Direct WS (Live API)" />
+                </LinearLayout>
+
+                <!-- MT5 PC/VPS Bridge Fields (Hướng A — Focused, Zero MetaApi Clutter) -->
                 <LinearLayout
                     android:id="@+id/layoutMt5Fields"
                     android:layout_width="match_parent"
@@ -266,93 +453,23 @@
                     tools:visibility="gone">
 
                     <TextView
-                        android:id="@+id/tvMt5ExnessApiNote"
+                        android:id="@+id/tvMt5ExnessSwitchTip"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:background="@drawable/bg_input_box"
+                        android:clickable="true"
+                        android:focusable="true"
                         android:lineSpacingMultiplier="1.25"
                         android:padding="10dp"
-                        android:text="ℹ️ Lưu ý về API Key Exness: API Key lấy từ Exness Personal Area là Partner/PA API (không cấp quyền đặt lệnh MT5 trực tiếp). Để chạy Exness MT5 Real trên Android, dùng MetaApi Cloud Token + Account ID (không cần PC) hoặc Exness PC/VPS Bridge."
+                        android:text="💡 Nếu bạn đã tạo API Key &amp; Secret Key trong Exness Personal Area, hãy chọn tab Exness API ở trên để đánh trực tiếp không cần PC!"
                         android:textColor="@color/binance_gold"
                         android:textSize="11.5sp" />
 
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:text="☁️ MetaApi Cloud Direct (Kết nối Exness Real không cần PC)"
-                        android:textColor="@color/bull_green"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        style="@style/QuantInputLabel"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:text="MetaApi Cloud Auth Token" />
-
-                    <EditText
-                        android:id="@+id/etMt5ApiToken"
-                        style="@style/QuantInputField"
-                        android:layout_width="match_parent"
-                        android:layout_height="44dp"
-                        android:layout_marginTop="4dp"
-                        android:fontFamily="monospace"
-                        android:hint="Dán MetaApi Cloud Auth Token (mã hóa Keystore)"
-                        android:importantForAutofill="no"
-                        android:inputType="textPassword"
-                        tools:targetApi="o" />
-
-                    <TextView
-                        style="@style/QuantInputLabel"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:text="MetaApi Account ID" />
-
-                    <EditText
-                        android:id="@+id/etMt5AccountId"
-                        style="@style/QuantInputField"
-                        android:layout_width="match_parent"
-                        android:layout_height="44dp"
-                        android:layout_marginTop="4dp"
-                        android:fontFamily="monospace"
-                        android:hint="VD: e2f4a6b8-1122-3344-5566-778899aabbcc"
-                        android:importantForAutofill="no"
-                        android:inputType="textNoSuggestions"
-                        tools:targetApi="o" />
-
-                    <TextView
-                        style="@style/QuantInputLabel"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:text="MetaApi Region (Tùy chọn — Mặc định: london)" />
-
-                    <EditText
-                        android:id="@+id/etMt5Region"
-                        style="@style/QuantInputField"
-                        android:layout_width="match_parent"
-                        android:layout_height="44dp"
-                        android:layout_marginTop="4dp"
-                        android:fontFamily="monospace"
-                        android:hint="london / singapore / new-york"
-                        android:importantForAutofill="no"
-                        android:inputType="textNoSuggestions"
-                        tools:targetApi="o" />
-
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:layout_marginTop="12dp"
-                        android:layout_marginBottom="10dp"
-                        android:background="@color/border_subtle" />
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="🖥️ Hoặc MT5 PC/VPS Bridge &amp; Thông Tin Tài Khoản"
+                        android:text="🖥️ Hướng A — MT5 PC/VPS Bridge (REST /api/mt5/candles + WS 150ms /ws/mt5/ticks)"
                         android:textColor="@color/info_blue"
                         android:textSize="12sp"
                         android:textStyle="bold" />
@@ -408,7 +525,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="44dp"
                         android:layout_marginTop="4dp"
-                        android:hint="VD: Exness-MT5Trial7"
+                        android:hint="VD: Exness-MT5Trial7 hoặc Exness-MT5Real7"
                         android:importantForAutofill="no"
                         android:inputType="textNoSuggestions"
                         tools:targetApi="o" />
@@ -418,7 +535,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:text="PC Bridge URL (Tùy chọn cho MT5 thật)" />
+                        android:text="PC/VPS Bridge URL (REST /api/mt5/candles + 150ms WS /ws/mt5/ticks)" />
 
                     <EditText
                         android:id="@+id/etMt5BridgeUrl"
@@ -501,11 +618,11 @@
                         android:paddingTop="4dp"
                         android:paddingEnd="9dp"
                         android:paddingBottom="4dp"
-                        android:text="📡 Nguồn Chart: MT5 Demo Feed"
+                        android:text="📡 Swissquote Spot BBO + Binance WS"
                         android:textColor="@color/info_blue"
                         android:textSize="11sp"
                         android:textStyle="bold"
-                        tools:text="⚡ Nguồn Chart: Exness MT5 Live" />
+                        tools:text="⚡ MT5 Bridge WS (150ms)" />
                 </LinearLayout>
 
                 <!-- Feedback Result Banner -->
@@ -562,70 +679,7 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- 4. RAM Optimization & Feature Performance Card -->
-        <com.google.android.material.card.MaterialCardView
-            style="@style/QuantCard"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="14dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="⚡ Tối Ưu Hiệu Năng &amp; Bộ Nhớ (RAM)"
-                    android:textColor="@color/binance_gold"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="10dp"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Chế độ tiết kiệm RAM (Tạm dừng TradingView WebView)"
-                            android:textColor="@color/text_primary"
-                            android:textSize="13sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:id="@+id/tvRamSaverDesc"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="3dp"
-                            android:text="Bật để tạm dừng biểu đồ TradingView WebView (tiết kiệm ~40–80 MB RAM). Tắt để hiển thị lại biểu đồ trực tiếp; phân tích bot &amp; bảng giá thời gian thực vẫn hoạt động 100%."
-                            android:textColor="@color/text_muted"
-                            android:textSize="11.5sp" />
-                    </LinearLayout>
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/switchRamSaver"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        app:thumbTint="@color/binance_gold"
-                        app:trackTint="@color/border_highlight" />
-                </LinearLayout>
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <!-- 4B. 24/7 Background Guardian & Cloud/VPS Server Card -->
+        <!-- 4. 24/7 Background Guardian & Cloud/VPS Server Card -->
         <com.google.android.material.card.MaterialCardView
             style="@style/QuantCard"
             android:layout_width="match_parent"
@@ -823,7 +877,7 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- 4C. App Changelog & Updates Log Card (v5.8) -->
+        <!-- 4C. App Changelog & Updates Log Card (v5.9) -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/cardOpenUpdates"
             style="@style/QuantCard"
@@ -850,7 +904,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:lineSpacingMultiplier="1.2"
-                    android:text="Xem chi tiết các bản vá lỗi, nâng cấp Swissquote Spot BBO, MetaApi Cloud Direct và tối ưu 2 sàn Binance + MT5."
+                    android:text="Xem chi tiết các tính năng mới &amp; bản vá lỗi: Exness Direct Trading API, MT5 Bridge WS 150ms và hợp nhất biểu đồ Lightweight Charts."
                     android:textColor="@color/text_muted"
                     android:textSize="11.5sp" />
 
@@ -861,7 +915,7 @@
                     android:layout_height="40dp"
                     android:layout_marginTop="8dp"
                     android:minHeight="40dp"
-                    android:text="🆕 Nhật Ký Cập Nhật &amp; Sửa Lỗi (v5.8)"
+                    android:text="🆕 Nhật Ký Cập Nhật &amp; Sửa Lỗi (v5.9)"
                     android:textSize="12sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -907,25 +961,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:text="☁️ Cách 1 (Exness MT5 Real trực tiếp trên Android — Không cần PC):"
-                    android:textColor="@color/bull_green"
-                    android:textSize="12.5sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:lineSpacingMultiplier="1.25"
-                    android:text="Dùng MetaApi Cloud Direct: dán MetaApi Cloud Auth Token + Account ID + Region (mặc định london) vào mục trên để kết nối thẳng tới máy chủ Exness-MT5Real7 mà không cần bật PC Windows. (Lưu ý: API Key lấy từ Exness Personal Area là Partner/PA API, không mở cổng đặt lệnh MT5 trực tiếp)."
-                    android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:text="🖥️ Cách 2 (Kết nối MT5 thật qua Windows PC/VPS Bridge — 4 Bước):"
+                    android:text="🖥️ Hướng A — Kết nối MT5 thật qua Windows PC/VPS Bridge (WS 150ms — 4 Bước):"
                     android:textColor="@color/binance_gold"
                     android:textSize="12.5sp"
                     android:textStyle="bold" />
@@ -935,7 +971,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:lineSpacingMultiplier="1.3"
-                    android:text="Bước 1: Mở MetaTrader 5 trên máy tính Windows, đăng nhập Broker và bật Algo Trading.\nBước 2: Chạy dịch vụ ApexQuant PC Bridge trên cùng mạng Wi-Fi (cổng 8080).\nBước 3: Nhập địa chỉ http://&lt;PC-IP&gt;:8080 vào ô PC Bridge URL ở trên.\nBước 4: Nhấn '🔌 Kiểm Tra' rồi chọn '🚀 Lưu &amp; Kích Hoạt'."
+                    android:text="Bước 1: Mở MetaTrader 5 trên máy tính/VPS Windows, đăng nhập Broker và bật Algo Trading.\nBước 2: Chạy dịch vụ ApexQuant MT5 Bridge (REST /api/mt5/candles + WebSocket 150ms /ws/mt5/ticks) trên cổng 8080.\nBước 3: Nhập địa chỉ http://&lt;PC-IP&gt;:8080 vào ô PC/VPS Bridge URL ở trên và chọn hậu tố mã (m / c / Pro).\nBước 4: Nhấn '🔌 Kiểm Tra' rồi chọn '🚀 Lưu &amp; Kích Hoạt'."
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp" />
 
@@ -943,7 +979,25 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:text="🧪 Cách 3 (Dùng ngay MT5 Demo Engine $10,000 USD):"
+                    android:text="⚡ Hướng B — Giao dịch trực tiếp không cần PC (Tab Exness API):"
+                    android:textColor="@color/bull_green"
+                    android:textSize="12.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:lineSpacingMultiplier="1.25"
+                    android:text="Nếu bạn đã tạo API Key &amp; Secret/Private Key (Ed25519) cùng Account ID trong Exness Personal Area → Quản lý API, hãy chọn tab ⚡ Exness API ở trên để kết nối trực tiếp tới Exness Public Trader API (REST + WebSocket 100–500ms) mà không cần bật PC."
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="🧪 Hoặc dùng ngay MT5 Demo Engine ($10,000 USD):"
                     android:textColor="@color/info_blue"
                     android:textSize="12.5sp"
                     android:textStyle="bold" />
@@ -953,7 +1007,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:lineSpacingMultiplier="1.25"
-                    android:text="Giao dịch ngay trên điện thoại với giá thực Vàng (XAU/USD), Bạc, Forex (Swissquote Spot BBO 1 giây) và Crypto CFD (Binance WebSocket) — tính toán chính xác Lot, Contract Size và Value-per-Point."
+                    android:text="Giao dịch ngay trên điện thoại với giá thực Vàng (XAU/USD), Bạc, Forex (Swissquote Spot BBO) và Crypto CFD (Binance WebSocket) — tính toán chính xác Lot, Contract Size và Value-per-Point."
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp" />
 
